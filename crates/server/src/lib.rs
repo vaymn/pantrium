@@ -458,11 +458,11 @@ async fn duplicate_recipe(
     State(s): State<AppState>,
     AuthUser(user): AuthUser,
     Path(id): Path<Uuid>,
-    Json(b): Json<DuplicateBody>,
+    b: Option<Json<DuplicateBody>>,
 ) -> Result<(StatusCode, Json<recipes::Recipe>), ApiError> {
     let d = recipes::DuplicateRecipe {
         recipe_id: id,
-        name: b.name,
+        name: b.and_then(|Json(b)| b.name),
     };
     Ok((
         StatusCode::CREATED,

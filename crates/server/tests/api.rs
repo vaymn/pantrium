@@ -375,6 +375,12 @@ async fn recipe_flow(pool: PgPool) {
     );
     assert_eq!(copy["steps"], json!(["Cuire", "Battre"]));
     assert_ne!(copy["id"], recipe["id"]);
+    // No body at all is accepted too.
+    let (st, copy2) = call(&t, "POST", &format!("/recipes/{id}/duplicate"), None).await;
+    assert_eq!(
+        (st, copy2["name"].as_str()),
+        (StatusCode::CREATED, Some("Omelette (copie 2)"))
+    );
     let (st, dish) = call(
         &t,
         "POST",
