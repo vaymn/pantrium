@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
 import { addDays, parse, r0, r1 } from '../format'
 import BarChart from './BarChart.vue'
+import type { TableColumn, TabsItem } from '@nuxt/ui'
 
 const g = (v: number) => r1(v).toLocaleString('fr-FR')
 
@@ -10,6 +11,8 @@ const g = (v: number) => r1(v).toLocaleString('fr-FR')
 const props = defineProps<{ today: string; revision: number }>()
 
 const span = ref<7 | 30>(7)
+const spans: TabsItem[] = [{ label: '7 jours', value: '7' }, { label: '30 jours', value: '30' }]
+const spanTab = computed({ get: () => String(span.value), set: (v) => (span.value = v === '30' ? 30 : 7) })
 const days = ref<DayTotal[]>([])
 const error = ref('')
 const showTable = ref(false)
@@ -42,59 +45,56 @@ const stats = computed(() => ({
 }))
 
 const series = (v: (d: DayTotal) => number, g: (d: DayTotal) => number) => days.value.map((d) => ({ day: d.day, value: v(d), goal: g(d) }))
+const tiles = computed(() => [
+  { label: 'Moyenne', value: r0(stats.value.kcal).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
+  { label: "Écart à l'objectif", value: (stats.value.gap > 0 ? '+' : '') + r0(stats.value.gap).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
+  { label: 'Jours notés', value: `${logged.value.length} / ${days.value.length}`, unit: '' },
+  { label: 'Activité', value: String(r0(stats.value.burned)), unit: 'kcal dépensées / jour' },
+  { label: 'Protéines', value: `${g(stats.value.protein)} g`, unit: '/ jour noté' },
+  { label: 'Glucides', value: `${g(stats.value.carbs)} g`, unit: '/ jour noté' },
+  { label: 'Lipides', value: `${g(stats.value.fat)} g`, unit: '/ jour noté' },
+])
+const rows = computed(() => [...days.value].reverse())
+const columns: TableColumn<DayTotal>[] = [
+  { accessorKey: 'day', header: 'Jour', cell: ({ row }) => short(row.original.day) },
+  { accessorKey: 'kcal', header: 'kcal', cell: ({ row }) => r0(row.original.kcal) },
+  { accessorKey: 'goal_kcal', header: 'Objectif', cell: ({ row }) => r0(row.original.goal_kcal) },
+  { accessorKey: 'protein', header: 'Prot. g', cell: ({ row }) => g(row.original.protein) },
+  { accessorKey: 'carbs', header: 'Gluc. g', cell: ({ row }) => g(row.original.carbs) },
+  { accessorKey: 'fat', header: 'Lip. g', cell: ({ row }) => g(row.original.fat) },
+  { accessorKey: 'burned', header: 'Activité', cell: ({ row }) => r0(row.original.burned) },
+]
 const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
 </script>
 
 <template>
-  <section class="history">
-    <div class="history-head">
-      <div class="segmented" role="group" aria-label="Période">
-        <button type="button" :aria-pressed="span === 7" @click="span = 7">7 jours</button>
-        <button type="button" :aria-pressed="span === 30" @click="span = 30">30 jours</button>
-      </div>
-      <button type="button" class="linkbtn" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</button>
+  <section class="flex flex-col gap-4">
+    <div class="flex items-center justify-between gap-3">
+      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
+      <UButton variant="ghost" :icon="showTable ? 'i-iconoir-stats-report' : 'i-iconoir-table'" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</UButton>
     </div>
-    <p v-if="error" class="notice">{{ error }}</p>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" />
 
     <div class="tiles">
-      <div class="tile"><span>Moyenne</span><b class="num">{{ r0(stats.kcal).toLocaleString('fr-FR') }}</b><small>kcal / jour noté</small></div>
-      <div class="tile">
-        <span>Écart à l'objectif</span><b class="num">{{ stats.gap > 0 ? '+' : '' }}{{ r0(stats.gap).toLocaleString('fr-FR') }}</b><small>kcal / jour noté</small>
-      </div>
-      <div class="tile"><span>Jours notés</span><b class="num">{{ logged.length }} / {{ days.length }}</b><small>&nbsp;</small></div>
-      <div class="tile"><span>Activité</span><b class="num">{{ r0(stats.burned) }}</b><small>kcal dépensées / jour</small></div>
-      <div class="tile"><span>Protéines</span><b class="num">{{ g(stats.protein) }} g</b><small>/ jour noté</small></div>
-      <div class="tile"><span>Glucides</span><b class="num">{{ g(stats.carbs) }} g</b><small>/ jour noté</small></div>
-      <div class="tile"><span>Lipides</span><b class="num">{{ g(stats.fat) }} g</b><small>/ jour noté</small></div>
+      <UCard v-for="t in tiles" :key="t.label" :ui="{ body: 'p-3 sm:p-4' }">
+        <div class="text-sm text-muted">{{ t.label }}</div>
+        <div class="text-2xl font-extrabold text-highlighted num">{{ t.value }}</div>
+        <div class="text-xs text-muted">{{ t.unit }}</div>
+      </UCard>
     </div>
 
     <template v-if="!showTable">
-      <div class="card"><BarChart title="Calories" unit="kcal" color="var(--accent)" :bars="series((d) => d.kcal, (d) => d.goal_kcal)" /></div>
+      <UCard><BarChart title="Calories" unit="kcal" color="var(--accent)" :bars="series((d) => d.kcal, (d) => d.goal_kcal)" /></UCard>
       <div class="charts3">
-        <div class="card"><BarChart title="Protéines" unit="g" color="var(--prot)" :bars="series((d) => d.protein, (d) => d.goal_protein)" /></div>
-        <div class="card"><BarChart title="Glucides" unit="g" color="var(--carb)" :bars="series((d) => d.carbs, (d) => d.goal_carbs)" /></div>
-        <div class="card"><BarChart title="Lipides" unit="g" color="var(--fat)" :bars="series((d) => d.fat, (d) => d.goal_fat)" /></div>
+        <UCard><BarChart title="Protéines" unit="g" color="var(--prot)" :bars="series((d) => d.protein, (d) => d.goal_protein)" /></UCard>
+        <UCard><BarChart title="Glucides" unit="g" color="var(--carb)" :bars="series((d) => d.carbs, (d) => d.goal_carbs)" /></UCard>
+        <UCard><BarChart title="Lipides" unit="g" color="var(--fat)" :bars="series((d) => d.fat, (d) => d.goal_fat)" /></UCard>
       </div>
-      <p class="hint">Trait pointillé : objectif du jour, ajusté par le bonus d'activité. Survole un jour pour le détail.</p>
+      <p class="text-sm text-muted">Trait pointillé : objectif du jour, ajusté par le bonus d'activité. Survole ou touche un jour pour le détail.</p>
     </template>
 
-    <div v-else class="card table-wrap">
-      <table class="num">
-        <thead>
-          <tr><th>Jour</th><th>kcal</th><th>Objectif</th><th>Prot. g</th><th>Gluc. g</th><th>Lip. g</th><th>Activité</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="d in [...days].reverse()" :key="d.day">
-            <td>{{ short(d.day) }}</td>
-            <td>{{ r0(d.kcal) }}</td>
-            <td>{{ r0(d.goal_kcal) }}</td>
-            <td>{{ r1(d.protein) }}</td>
-            <td>{{ r1(d.carbs) }}</td>
-            <td>{{ r1(d.fat) }}</td>
-            <td>{{ r0(d.burned) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
+      <UTable :data="rows" :columns="columns" class="num" />
+    </UCard>
   </section>
 </template>

@@ -29,27 +29,29 @@ const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, de
 </script>
 
 <template>
-  <section class="card dishes">
-    <div class="week-head">
-      <h2>Mes plats</h2>
-      <button type="button" class="linkbtn" @click="emit('open', null)">+ Nouveau</button>
-    </div>
-    <p v-if="!dishes.length" class="hint">Aucun plat. Crée un meal prep (ex. une soupe en 6 portions) ou un plat que tu refais souvent.</p>
+  <UCard class="dishes">
+    <template #header>
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-highlighted">Mes plats</h2>
+        <UButton variant="ghost" size="sm" icon="i-iconoir-plus" @click="emit('open', null)">Nouveau</UButton>
+      </div>
+    </template>
+    <p v-if="!dishes.length" class="text-sm text-muted">Aucun plat. Crée un meal prep (ex. une soupe en 6 portions) ou un plat que tu refais souvent.</p>
     <div v-for="d in dishes" :key="d.id" class="dishrow" :class="{ out: !d.available }">
       <button type="button" class="info" @click="emit('open', d)">
-        <b>{{ d.name }}</b>
-        <span class="num">{{ r0(d.kcal) }} kcal · P {{ r1(d.protein) }} · G {{ r1(d.carbs) }} · L {{ r1(d.fat) }} / portion</span>
+        <b class="text-highlighted">{{ d.name }}</b>
+        <span class="text-sm text-muted num">{{ r0(d.kcal) }} kcal · P {{ r1(d.protein) }} · G {{ r1(d.carbs) }} · L {{ r1(d.fat) }} / portion</span>
       </button>
-      <div class="dishact">
-        <div v-if="d.kind === 'batch'" class="stepper">
-          <button type="button" :disabled="busy === d.id" :aria-label="`Une portion de moins pour ${d.name}`" @click="adjust(d, -1)">−</button>
-          <output class="num">{{ fmtPortions(d.portions_left ?? 0) }}/{{ fmtPortions(d.portions ?? 0) }}</output>
-          <button type="button" :disabled="busy === d.id" :aria-label="`Une portion de plus pour ${d.name}`" @click="adjust(d, 1)">+</button>
-        </div>
-        <span v-else class="tag">récurrent</span>
-        <button type="button" class="btn small" :disabled="!d.available || busy === d.id" @click="eat(d)">Manger</button>
+      <div class="flex items-center justify-between gap-2">
+        <UFieldGroup v-if="d.kind === 'batch'" size="sm">
+          <UButton color="neutral" variant="soft" icon="i-iconoir-minus" :disabled="busy === d.id" :aria-label="`Une portion de moins pour ${d.name}`" @click="adjust(d, -1)" />
+          <UButton color="neutral" variant="soft" class="num min-w-14 justify-center" tabindex="-1">{{ fmtPortions(d.portions_left ?? 0) }}/{{ fmtPortions(d.portions ?? 0) }}</UButton>
+          <UButton color="neutral" variant="soft" icon="i-iconoir-plus" :disabled="busy === d.id" :aria-label="`Une portion de plus pour ${d.name}`" @click="adjust(d, 1)" />
+        </UFieldGroup>
+        <UBadge v-else color="neutral" variant="soft">récurrent</UBadge>
+        <UButton size="sm" :disabled="!d.available || busy === d.id" @click="eat(d)">Manger</UButton>
       </div>
     </div>
-    <p v-if="error" class="hint err">{{ error }}</p>
-  </section>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+  </UCard>
 </template>
