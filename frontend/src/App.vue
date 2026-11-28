@@ -56,10 +56,17 @@ async function load() {
 }
 
 watch(day, load)
-setUnauthorizedHandler(() => {
+// Logged out (or session expired): drop everything shown for the previous user.
+function signedOut() {
   user.value = null
   accountOpen.value = false
-})
+  dishOpen.value = undefined
+  editing.value = null
+  summary.value = null
+  week.value = []
+  dishes.value = []
+}
+setUnauthorizedHandler(signedOut)
 onMounted(async () => {
   try {
     user.value = await api.me()
@@ -160,7 +167,7 @@ function onSaved() {
     </div>
     <div v-else-if="!error" class="empty">Chargement…</div>
 
-    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="user = null; accountOpen = false" />
+    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" />
     <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
     <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
   </main>

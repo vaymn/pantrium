@@ -13,6 +13,7 @@ Deux transports :
 
 Dans l'interface : menu ☰ → « Créer un token » (affiché une seule fois), ou en ligne de commande :
 `pantrium-server create-token <utilisateur> "Claude Code"`. Un token se révoque depuis le même menu.
+Un token n'expire pas et reste valide après un changement de mot de passe : le révoquer s'il a fuité.
 
 ## HTTP distant
 

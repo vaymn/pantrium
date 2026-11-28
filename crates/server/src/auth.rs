@@ -19,13 +19,22 @@ pub const SESSION_COOKIE: &str = "pantrium_session";
 /// The authenticated user of a request. Rejects with 401 otherwise.
 pub struct AuthUser(pub User);
 
+/// `Authorization: Bearer <token>`; the scheme is case-insensitive (RFC 6750).
 fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = v.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
+/// Client IP for throttling. Behind Caddy (the server listens on localhost), the proxy sets
+/// `X-Forwarded-For` to the real client address; its last entry is the one Caddy added.
+fn client_ip(headers: &HeaderMap) -> String {
     headers
-        .get(header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .strip_prefix("Bearer ")
-        .map(str::trim)
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .map(|ip| ip.trim().to_string())
+        .unwrap_or_else(|| "direct".into())
 }
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -90,14 +99,33 @@ pub struct Login {
     password: String,
 }
 
-pub async fn login(State(s): State<AppState>, Json(l): Json<Login>) -> Result<Response, ApiError> {
-    let Some(session) = auth::login(&s.pool, &l.name, &l.password).await? else {
+pub async fn login(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(l): Json<Login>,
+) -> Result<Response, ApiError> {
+    let ip = client_ip(&headers);
+    s.login_limiter
+        .check(&ip, &l.name)
+        .map_err(ApiError::TooManyAttempts)?;
+    let session = {
+        let _permit = s
+            .login_limiter
+            .checks
+            .acquire()
+            .await
+            .map_err(|_| ApiError::Unauthorized)?;
+        auth::login(&s.pool, &l.name, &l.password).await?
+    };
+    let Some(session) = session else {
+        s.login_limiter.failure(&ip, &l.name);
         return Ok((
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "error": "nom ou mot de passe incorrect" })),
         )
             .into_response());
     };
+    s.login_limiter.success(&ip, &l.name);
     let max_age = auth::SESSION_DAYS * 24 * 3600;
     let mut r = Json(session.user).into_response();
     r.headers_mut().insert(

@@ -23,6 +23,7 @@ fn state(pool: PgPool) -> AppState {
         tz: chrono_tz::Europe::Paris,
         secure_cookie: true,
         allowed_hosts: vec!["localhost".into()],
+        login_limiter: Default::default(),
     }
 }
 
@@ -293,4 +294,40 @@ async fn remote_mcp_uses_the_token_user(pool: PgPool) {
     let res = raw(&anon, "POST", "/mcp", Some(init)).await;
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(res.headers()["www-authenticate"], "Bearer");
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn login_is_throttled(pool: PgPool) {
+    let mut t = app(pool).await;
+    t.auth = None;
+    let bad = json!({ "name": "test", "password": "faux mot de passe" });
+    for _ in 0..5 {
+        assert_eq!(
+            call(&t, "POST", "/auth/login", Some(bad.clone())).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        call(&t, "POST", "/auth/login", Some(bad.clone())).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let res = raw(
+        &t,
+        "POST",
+        "/auth/login",
+        Some(json!({ "name": "test", "password": "mot de passe test" })),
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "blocked even with the right password"
+    );
+    assert!(res.headers().contains_key("retry-after"));
+
+    t.auth = Some("bearer pnt_wrong".into());
+    assert_eq!(
+        call(&t, "GET", "/goals", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
