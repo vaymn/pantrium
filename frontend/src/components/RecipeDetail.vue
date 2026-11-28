@@ -3,7 +3,8 @@
 // steps, remarks; "Je cuisine" cooks that many portions.
 import CookingMode from './CookingMode.vue'
 import Sheet from './Sheet.vue'
-import { computed, ref } from 'vue'
+import { forgetCooking } from '../cooking'
+import { computed, ref, watch } from 'vue'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmtPortions, fmtQty, r0, r1 } from '../format'
 
@@ -25,6 +26,8 @@ const pieceG = computed(() => new Map(props.ingredients.map((i) => [i.id, i.piec
 // Display quantity for the chosen portions; grams null = the recipe's whole quantity.
 const qty = (id: string, grams: number | null) => fmtQty((grams ?? whole.value.get(id) ?? 0) * factor.value, pieceG.value.get(id))
 const cooking = ref(false)
+// An invalid portion count closes the cooking mode (it does not come back by itself).
+watch(valid, (v) => v || (cooking.value = false))
 const total = computed(() => {
   const t = props.recipe.total
   const k = factor.value
@@ -58,7 +61,9 @@ async function cook() {
   error.value = ''
   try {
     const p = portions.value as number
-    emit('cooked', await api.cookRecipe(props.recipe.id, { scale: p / props.recipe.portions, portions: p }))
+    const dish = await api.cookRecipe(props.recipe.id, { scale: p / props.recipe.portions, portions: p })
+    forgetCooking(props.recipe.id)
+    emit('cooked', dish)
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
   } finally {
@@ -114,12 +119,13 @@ async function cook() {
 
     <UButton v-if="recipe.steps.length" variant="soft" size="lg" icon="i-iconoir-play" class="self-start" :disabled="!valid" @click="cooking = true">Cuisiner pas à pas</UButton>
     <CookingMode
-      v-if="cooking && valid"
+      v-if="cooking"
       :recipe="recipe"
       :portions="portions as number"
       :qty="qty"
       :can-cook="recipe.items.length > 0"
       :busy="busy"
+      :error="error"
       @close="cooking = false"
       @cook="cook"
     />

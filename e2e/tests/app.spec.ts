@@ -375,7 +375,17 @@ test('cooking mode: ingredients, one step at a time, resume, then cook', async (
   await mode.getByRole('button', { name: 'Terminé' }).click()
   await expect(mode).toContainText("C'est prêt !")
   await page.screenshot({ path: info.outputPath('cooking-done.png') })
+  // A failed cook says so inside the cooking mode, which stays open.
+  await page.route('**/api/recipes/*/cook', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"panne simulée"}' }))
+  await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
+  await expect(mode.getByText('panne simulée')).toBeVisible()
+  await page.unroute('**/api/recipes/*/cook')
   await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
   await expect(page.getByText(`${name} : 4 portions ajoutées`)).toBeVisible()
-  expect(errors).toEqual([])
+  // Cooked: the next cooking mode starts over.
+  await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+  await expect(mode).toContainText('Ingrédients')
+  await expect(mode.getByRole('checkbox')).not.toBeChecked()
+  expect(errors.filter((m) => !m.includes('panne simulée'))).toEqual([])
 })
