@@ -4,11 +4,11 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use chrono::NaiveDate;
-use pantrium_core::{activities, goals, meals, summary, Error};
+use pantrium_core::{activities, dishes, goals, meals, summary, Error};
 use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -66,6 +66,12 @@ pub fn router(state: AppState) -> Router {
                 .delete(delete_activity),
         )
         .route("/goals", get(get_goals).patch(update_goals))
+        .route("/dishes", get(list_dishes).post(create_dish))
+        .route(
+            "/dishes/{id}",
+            get(get_dish).patch(update_dish).delete(delete_dish),
+        )
+        .route("/dishes/{id}/eat", post(eat_dish))
         .route("/days", get(days_range))
         .route("/days/{day}", get(day_summary))
         .with_state(state)
@@ -172,4 +178,67 @@ async fn days_range(
     Query(q): Query<RangeQuery>,
 ) -> ApiResult<Vec<summary::DayTotal>> {
     Ok(Json(summary::range(&s.pool, s.user, q.from, q.to).await?))
+}
+
+async fn list_dishes(State(s): State<AppState>) -> ApiResult<Vec<dishes::Dish>> {
+    Ok(Json(dishes::list(&s.pool, s.user).await?))
+}
+async fn create_dish(
+    State(s): State<AppState>,
+    Json(d): Json<dishes::NewDish>,
+) -> Result<(StatusCode, Json<dishes::Dish>), ApiError> {
+    Ok((
+        StatusCode::CREATED,
+        Json(dishes::create(&s.pool, s.user, d).await?),
+    ))
+}
+async fn get_dish(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<dishes::Dish> {
+    Ok(Json(dishes::get(&s.pool, s.user, id).await?))
+}
+async fn update_dish(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(p): Json<dishes::DishPatch>,
+) -> ApiResult<dishes::Dish> {
+    Ok(Json(dishes::update(&s.pool, s.user, id, p).await?))
+}
+async fn delete_dish(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    dishes::delete(&s.pool, s.user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Body of `POST /dishes/{id}/eat` (the dish id comes from the path).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EatBody {
+    day: NaiveDate,
+    slot: Option<pantrium_core::model::Slot>,
+    #[serde(default = "one")]
+    portions: f64,
+    note: Option<String>,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+async fn eat_dish(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EatBody>,
+) -> Result<(StatusCode, Json<dishes::Eaten>), ApiError> {
+    let e = dishes::EatDish {
+        dish_id: id,
+        day: b.day,
+        slot: b.slot,
+        portions: b.portions,
+        note: b.note,
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(dishes::eat(&s.pool, s.user, e).await?),
+    ))
 }

@@ -3,7 +3,7 @@
 
 use chrono::NaiveDate;
 use chrono_tz::Tz;
-use pantrium_core::{activities, goals, meals, summary, Error};
+use pantrium_core::{activities, dishes, goals, meals, summary, Error};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
@@ -20,7 +20,10 @@ then log them. Always put your estimation assumption in `note` (e.g. 'portion ~3
 Days are YYYY-MM-DD in the user's time zone; when omitted, today is used. \
 Updates take the entry id plus a `changes` object with only the fields to change; unknown fields are rejected. \
 The daily goal grows with activity: half the burned kcal, capped at 400, mostly as carbs. \
-Use day_summary to tell the user what is left for the day.";
+Use day_summary to tell the user what is left for the day. \
+Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
+and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
+create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total).";
 
 #[derive(Clone)]
 pub struct Pantrium {
@@ -59,6 +62,14 @@ pub struct UpdateMeal {
     pub id: Uuid,
     /// Only the fields to change.
     pub changes: meals::MealPatch,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateDish {
+    pub id: Uuid,
+    /// Only the fields to change.
+    pub changes: dishes::DishPatch,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -193,6 +204,55 @@ impl Pantrium {
             )
             .await,
         )
+    }
+
+    #[tool(
+        description = "List prepared dishes: batches with portions left and recurring dishes, available first. Macros are per portion."
+    )]
+    async fn list_dishes(&self) -> Result<CallToolResult, McpError> {
+        reply(dishes::list(&self.pool, self.user).await)
+    }
+
+    #[tool(
+        description = "Create a dish. Batch: give `portions`; with macros_for = total the macros are for the whole batch and get divided. Recurring: no portions, macros per portion."
+    )]
+    async fn create_dish(
+        &self,
+        Parameters(d): Parameters<dishes::NewDish>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(dishes::create(&self.pool, self.user, d).await)
+    }
+
+    #[tool(
+        description = "Change some fields of a dish (macros per portion). Use portions_left to correct the stock."
+    )]
+    async fn update_dish(
+        &self,
+        Parameters(u): Parameters<UpdateDish>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(dishes::update(&self.pool, self.user, u.id, u.changes).await)
+    }
+
+    #[tool(description = "Delete a dish. Meals already logged from it are kept.")]
+    async fn delete_dish(
+        &self,
+        Parameters(a): Parameters<IdArg>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            dishes::delete(&self.pool, self.user, a.id)
+                .await
+                .map(|_| "deleted"),
+        )
+    }
+
+    #[tool(
+        description = "Log portions of a dish as a meal (macros computed from the dish) and count them down from a batch. Deleting that meal later gives the portions back."
+    )]
+    async fn eat_dish(
+        &self,
+        Parameters(e): Parameters<dishes::EatDish>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(dishes::eat(&self.pool, self.user, e).await)
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]

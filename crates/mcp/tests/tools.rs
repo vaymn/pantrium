@@ -164,3 +164,35 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
     assert!(a["minutes"].is_null());
     c.cancel().await.unwrap();
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn dish_tools(pool: PgPool) {
+    let c = connect(pool).await;
+    let (err, d) = call(
+        &c,
+        "create_dish",
+        json!({ "kind": "batch", "name": "Soupe", "portions": 4, "macros_for": "total",
+        "default_slot": "dinner", "kcal": 1200, "protein": 40, "carbs": 160, "fat": 48 }),
+    )
+    .await;
+    assert!(!err, "{d}");
+    let (err, e) = call(
+        &c,
+        "eat_dish",
+        json!({ "dish_id": d["id"], "day": "2026-11-28" }),
+    )
+    .await;
+    assert!(!err, "{e}");
+    assert_eq!(e["dish"]["portions_left"], 3.0);
+    assert_eq!(e["meal"]["kcal"], 300.0);
+    let (_, list) = call(&c, "list_dishes", json!({})).await;
+    assert_eq!(list[0]["name"], "Soupe");
+    let (err, _) = call(
+        &c,
+        "eat_dish",
+        json!({ "dish_id": d["id"], "day": "2026-11-28", "portions": 10 }),
+    )
+    .await;
+    assert!(err);
+    c.cancel().await.unwrap();
+}
