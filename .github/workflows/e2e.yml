@@ -46,6 +46,7 @@ jobs:
           echo 'mot de passe e2e' | ./target/debug/pantrium-server set-password e2e
           ./target/debug/pantrium-server > server.log 2>&1 &
           for _ in $(seq 30); do curl -sf localhost:8090/api/health && break; sleep 1; done
+          curl -sf localhost:8090/api/health || { cat server.log; exit 1; }
       - run: cd e2e && npm ci && npx playwright install --with-deps chromium
       - run: cd e2e && npx playwright test
       - if: failure()
