@@ -36,9 +36,9 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   const id = uid()
   await page.getByRole('tab', { name: 'Recettes' }).click()
 
-  for (const [name, kcal, p, c, f] of [
-    [`Lentilles ${id}`, '340', '24', '50', '1.5'],
-    [`Oignon ${id}`, '40', '1.1', '9', '0.1'],
+  for (const [name, kcal, p, c, f, piece] of [
+    [`Lentilles ${id}`, '340', '24', '50', '1.5', ''],
+    [`Oignon ${id}`, '40', '1.1', '9', '0.1', '110'],
   ]) {
     await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
     await page.getByLabel('Nom', { exact: true }).fill(name)
@@ -46,6 +46,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
     await page.getByLabel('Protéines g', { exact: true }).fill(p)
     await page.getByLabel('Glucides g', { exact: true }).fill(c)
     await page.getByLabel('Lipides g', { exact: true }).fill(f)
+    if (piece) await page.getByLabel("Poids d'une pièce (g), facultatif").fill(piece)
     await page.getByRole('button', { name: 'Enregistrer' }).click()
     await expect(page.locator('.ingrow', { hasText: name })).toBeVisible()
   }
@@ -64,20 +65,69 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByLabel("Quantité en grammes de l'ingrédient 2").fill('220')
   // 300 g lentils + 220 g onion = 1108 kcal, 277 per portion.
   await expect(page.getByText('Par portion : 277 kcal')).toBeVisible()
-  await page.screenshot({ path: info.outputPath('recipe-editor.png') })
+
+  // Steps list the recipe ingredients they use, the lentils split over two steps.
+  await page.getByRole('button', { name: 'Étape', exact: true }).click()
+  await page.getByLabel('Étape 1', { exact: true }).fill('Rincer et cuire les lentilles')
+  await choose(page, "Ajouter un ingrédient à l'étape 1", `Lentilles ${id}`)
+  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 1`).fill('200')
+  await expect(page.getByText(`Pas encore utilisé dans une étape : Oignon ${id}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Étape', exact: true }).click()
+  await page.getByLabel('Étape 2', { exact: true }).fill('Ajouter l\'oignon et le reste')
+  await choose(page, "Ajouter un ingrédient à l'étape 2", `Oignon ${id}`)
+  await choose(page, "Ajouter un ingrédient à l'étape 2", `Lentilles ${id}`)
+  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('100')
+  await expect(page.getByText('Pas encore utilisé dans une étape')).toHaveCount(0)
+  // Taking the onion out of the recipe flags its link in step 2; putting it back restores it.
+  await page.getByRole('button', { name: "Retirer l'ingrédient 2" }).click()
+  await expect(page.getByText(`Oignon ${id} n'est plus dans la recette : retiré de l'étape 2 à l'enregistrement.`)).toBeVisible()
+  await expect(page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`)).toHaveValue('100')
+  await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
+  await choose(page, 'Ingrédient 2', `Oignon ${id}`)
+  await page.getByLabel("Quantité en grammes de l'ingrédient 2").fill('220')
+  await expect(page.getByText("n'est plus dans la recette")).toHaveCount(0)
+  // Partial quantities over the recipe's are refused at save.
+  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('101')
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByText('les quantités des étapes dépassent celle de la recette (300 g)')).toBeVisible()
+  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('100')
+  await page.screenshot({ path: info.outputPath('recipe-editor.png'), fullPage: true })
   await page.getByRole('button', { name: 'Enregistrer' }).click()
 
   const card = page.locator('.recipe', { hasText: recipe })
   await expect(card).toContainText('277 kcal')
   await card.getByRole('button', { name: 'Je cuisine' }).click()
-  await card.getByRole('button', { name: 'Augmenter la quantité' }).click()
-  await expect(card.getByLabel('Portions')).toHaveValue('6')
-  await card.getByRole('button', { name: 'Cuisiner', exact: true }).click()
+  // The recipe card shows quantities for any number of portions: 4 → 6 is × 1.5.
+  const detail = page.getByRole('dialog', { name: recipe })
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}300 g`, `Oignon ${id}2 pièces (220 g)`])
+  // Half-portion steps: four clicks from 4 to 6.
+  for (let n = 0; n < 4; n++) await detail.getByRole('button', { name: 'Plus de portions' }).click()
+  await expect(detail.getByLabel('Portions', { exact: true })).toHaveValue('6')
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces (330 g)`])
+  await expect(detail).toContainText('Total : 1662 kcal')
+  // Step ingredients follow the portions too: 200 g → 300 g, the whole onion 220 g → 330 g.
+  await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Oignon ${id} 3 pièces (330 g) · Lentilles ${id} 150 g`])
+  await detail.getByRole('button', { name: /Revenir à 4/ }).click()
+  await expect(detail.locator('.qtyrow').first()).toContainText('300 g')
+  // An invalid count disables cooking and says why.
+  await detail.getByLabel('Portions', { exact: true }).fill('0.3')
+  await expect(detail.getByText('Un nombre positif de portions')).toBeVisible()
+  await expect(detail.getByRole('button', { name: 'Je cuisine', exact: true })).toBeDisabled()
+  await detail.getByLabel('Portions', { exact: true }).fill('6')
+  await page.screenshot({ path: info.outputPath('recipe-detail.png') })
+  await expect(detail.getByRole('button', { name: 'Je cuisine 6 portions' })).toBeEnabled()
+  // Two submissions in the same tick (a double Enter before the button re-renders as loading):
+  // cook() guards on busy, so only one dish is created.
+  await detail.getByLabel('Portions', { exact: true }).evaluate((el: HTMLInputElement) => {
+    el.form!.requestSubmit()
+    el.form!.requestSubmit()
+  })
   await expect(page.getByText(`${recipe} : 6 portions ajoutées`)).toBeVisible()
   await page.screenshot({ path: info.outputPath('recipes-tab.png'), fullPage: true })
 
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
+  await expect(dish).toHaveCount(1)
   await expect(dish).toContainText('6/6')
   // Manger opens the add-meal form prefilled; closing it consumes nothing.
   await dish.getByRole('button', { name: 'Manger' }).click()
@@ -241,11 +291,101 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await expect(card).toContainText('Se congèle bien')
   await page.screenshot({ path: info.outputPath('recipe-steps-card.png'), fullPage: true })
 
-  await card.getByRole('button', { name: `Soupe ${id}` }).click()
+  await card.getByRole('button', { name: `Modifier Soupe ${id}` }).click()
   const edit = page.getByRole('dialog', { name: 'Modifier la recette' })
   await expect(edit.getByLabel('Étape 3', { exact: true })).toHaveValue('Mixer')
   await edit.getByRole('button', { name: "Supprimer l'étape 1" }).click()
   await expect(edit.getByLabel('Étape 1', { exact: true })).toBeFocused()
   await edit.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(card.getByText('2 étapes')).toBeVisible()
+
+  // Duplicate: the editor opens on the copy; changing it leaves the original alone.
+  await card.getByRole('button', { name: new RegExp(`^Soupe ${id}`) }).click()
+  await page.getByRole('dialog', { name: `Soupe ${id}` }).getByRole('button', { name: 'Dupliquer' }).click()
+  const copy = page.getByRole('dialog', { name: 'Modifier la recette' })
+  await expect(copy.getByLabel('Nom', { exact: true })).toHaveValue(`Soupe ${id} (copie)`)
+  await expect(copy.getByLabel('Étape 2', { exact: true })).toHaveValue('Mixer')
+  await expect(copy.getByLabel('Remarques')).toHaveValue('Se congèle bien')
+  await copy.getByLabel('Nom', { exact: true }).fill(`Soupe froide ${id}`)
+  await copy.getByRole('button', { name: "Supprimer l'étape 2" }).click()
+  await copy.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.locator('.recipe', { hasText: `Soupe froide ${id}` })).toContainText('1 étape')
+  const original = page.locator('.recipe').filter({ has: page.getByRole('button', { name: `Modifier Soupe ${id}`, exact: true }) })
+  await expect(original).toContainText('2 étapes')
+})
+
+test('cooking mode: ingredients, one step at a time, resume, then cook', async ({ page }, info) => {
+  await login(page)
+  const id = uid()
+  const ing = await (await page.request.post('/api/ingredients', { data: { name: `Riz ${id}`, kcal: 350, protein: 7, carbs: 78, fat: 1 } })).json()
+  const name = `Riz cantonais ${id}`
+  const res = await page.request.post('/api/recipes', {
+    data: {
+      name,
+      portions: 2,
+      items: [{ ingredient_id: ing.id, grams: 200 }],
+      steps: ['Rincer le riz', { text: 'Cuire le riz', items: [{ ingredient_id: ing.id }] }, 'Sauter le tout'],
+    },
+  })
+  expect(res.ok()).toBeTruthy()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+
+  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
+  const detail = page.getByRole('dialog', { name })
+  await detail.getByLabel('Portions', { exact: true }).fill('4')
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+
+  const mode = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Précédente' }) })
+  await expect(mode).toContainText('Ingrédients · 4 portions')
+  await expect(mode.locator('.cookcheck')).toHaveText([`Riz ${id}400 g`])
+  await mode.getByRole('checkbox').click()
+
+  // Keyboard, then buttons (or a swipe on the phone).
+  await page.keyboard.press('ArrowRight')
+  await expect(mode).toContainText('Étape 1 / 3')
+  await expect(mode.locator('.cookstep')).toHaveText('Rincer le riz')
+  if (info.project.name.startsWith('mobile')) {
+    const body = mode.locator('.cooking')
+    // A right-to-left swipe, built in the page (Playwright cannot serialise Touch objects).
+    await body.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const at = (x: number) => new Touch({ identifier: 0, target: el, clientX: x, clientY: r.top + r.height / 2 })
+      el.dispatchEvent(new TouchEvent('touchstart', { touches: [at(r.right - 20)], bubbles: true }))
+      el.dispatchEvent(new TouchEvent('touchend', { changedTouches: [at(r.left + 20)], bubbles: true }))
+    })
+  } else {
+    await mode.getByRole('button', { name: 'Suivante' }).click()
+  }
+  await expect(mode).toContainText('Étape 2 / 3')
+  await expect(mode.locator('.qtyrow')).toHaveText([`Riz ${id}400 g`])
+  await page.screenshot({ path: info.outputPath('cooking-step.png') })
+
+  // Leave with Escape and come back: same step, ingredient still checked.
+  await page.keyboard.press('Escape')
+  await expect(mode).toHaveCount(0)
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+  await expect(mode).toContainText('Étape 2 / 3')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(mode.getByRole('checkbox')).toBeChecked()
+
+  for (let n = 0; n < 3; n++) await page.keyboard.press('ArrowRight')
+  await mode.getByRole('button', { name: 'Terminé' }).click()
+  await expect(mode).toContainText("C'est prêt !")
+  await page.screenshot({ path: info.outputPath('cooking-done.png') })
+  // A failed cook says so inside the cooking mode, which stays open.
+  await page.route('**/api/recipes/*/cook', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"panne simulée"}' }))
+  await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
+  await expect(mode.getByText('panne simulée')).toBeVisible()
+  await page.unroute('**/api/recipes/*/cook')
+  await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
+  await expect(page.getByText(`${name} : 4 portions ajoutées`)).toBeVisible()
+  // Cooked: the next cooking mode starts over.
+  await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+  await expect(mode).toContainText('Ingrédients')
+  await expect(mode.getByRole('checkbox')).not.toBeChecked()
+  expect(errors.filter((m) => !m.includes('panne simulée'))).toEqual([])
 })

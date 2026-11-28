@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, type Ingredient, type Recipe } from '../api'
+import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmtPortions, r0, r1 } from '../format'
 import IngredientSheet from './IngredientSheet.vue'
+import RecipeDetail from './RecipeDetail.vue'
 import RecipeSheet from './RecipeSheet.vue'
 
 const emit = defineEmits<{ cooked: [] }>()
@@ -14,13 +15,10 @@ const notice = ref('')
 // undefined = closed, null = new
 const recipeOpen = ref<Recipe | null | undefined>(undefined)
 const ingredientOpen = ref<Ingredient | null | undefined>(undefined)
-// Recipe being cooked, with the batch size.
-const cooking = ref<{ recipe: Recipe; scale: number; portions: number } | null>(null)
-const busy = ref(false)
+// Recipe shown read-only (portions, steps, "Je cuisine").
+const detail = ref<Recipe | null>(null)
 // Last ingredient created from the recipe editor, handed to it so it lands in the recipe.
 const created = ref<Ingredient | null>(null)
-// Same rule as the server: nearest half portion, at least 0.5.
-const defaultPortions = (portions: number, scale: number) => Math.max(0.5, Math.round(portions * scale * 2) / 2)
 
 async function load() {
   try {
@@ -32,32 +30,21 @@ async function load() {
 }
 onMounted(load)
 
-function startCooking(r: Recipe) {
-  cooking.value = { recipe: r, scale: 1, portions: r.portions }
-  notice.value = ''
+function cooked(d: Dish) {
+  detail.value = null
+  notice.value = `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats (${r0(d.kcal)} kcal la portion).`
   error.value = ''
+  emit('cooked')
 }
-function setScale(s: number) {
-  if (!cooking.value || s <= 0) return
-  cooking.value.scale = s
-  cooking.value.portions = defaultPortions(cooking.value.recipe.portions, s)
+// A copy opens straight in the editor; the list reloads behind it.
+function duplicated(copy: Recipe) {
+  detail.value = null
+  recipeOpen.value = copy
+  load()
 }
-async function cook() {
-  const c = cooking.value
-  if (!c || busy.value) return
-  error.value = ''
-  if (!(c.portions > 0) || (c.portions * 2) % 1 !== 0) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
-  busy.value = true
-  try {
-    const d = await api.cookRecipe(c.recipe.id, { scale: c.scale, portions: c.portions })
-    notice.value = `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats (${r0(d.kcal)} kcal la portion).`
-    cooking.value = null
-    emit('cooked')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+function edit(r: Recipe) {
+  detail.value = null
+  recipeOpen.value = r
 }
 
 async function onIngredientSaved(ing: Ingredient | null) {
@@ -81,7 +68,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
         </div>
         <UEmpty v-if="!recipes.length" variant="soft" icon="i-iconoir-book" description="Aucune recette. Une recette liste des ingrédients avec leurs quantités ; la cuisiner crée un plat en portions." />
         <UCard v-for="r in recipes" :key="r.id" class="recipe">
-          <button type="button" class="flex w-full flex-col text-left" @click="recipeOpen = r">
+          <button type="button" class="flex w-full flex-col text-left" @click="notice = ''; detail = r">
             <b class="text-highlighted">{{ r.name }}</b>
             <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
             <span class="text-sm italic text-muted">{{ r.items.map((i) => `${r0(i.grams)} g ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
@@ -89,21 +76,14 @@ async function onIngredientSaved(ing: Ingredient | null) {
           <details v-if="r.steps.length || r.description" class="steps mt-2">
             <summary class="cursor-pointer text-sm font-semibold text-primary">{{ r.steps.length ? `${r.steps.length} étape${r.steps.length > 1 ? 's' : ''}` : 'Remarques' }}</summary>
             <ol v-if="r.steps.length" class="mt-2 flex list-decimal flex-col gap-1 ps-6 text-sm">
-              <li v-for="(s, n) in r.steps" :key="n" class="whitespace-pre-line">{{ s }}</li>
+              <li v-for="(s, n) in r.steps" :key="n" class="whitespace-pre-line">{{ s.text }}</li>
             </ol>
             <p v-if="r.description" class="mt-2 whitespace-pre-line text-sm text-muted"><b v-if="r.steps.length">Remarques : </b>{{ r.description }}</p>
           </details>
-          <div v-if="cooking?.recipe.id === r.id" class="mt-3 flex flex-wrap items-center gap-3">
-            <UFieldGroup role="group" aria-label="Quantité préparée">
-              <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Diminuer la quantité" :disabled="cooking.scale <= 0.5" @click="setScale(cooking.scale - 0.5)" />
-              <UButton color="neutral" variant="soft" class="num min-w-14 justify-center" tabindex="-1">× {{ fmtPortions(cooking.scale) }}</UButton>
-              <UButton color="neutral" variant="soft" icon="i-iconoir-plus" aria-label="Augmenter la quantité" @click="setScale(cooking.scale + 0.5)" />
-            </UFieldGroup>
-            <UFormField label="Portions" orientation="horizontal"><UInput v-model.number="cooking.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="w-24" /></UFormField>
-            <UButton :loading="busy" @click="cook">Cuisiner</UButton>
-            <UButton variant="link" color="neutral" @click="cooking = null">Annuler</UButton>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <UButton size="sm" variant="soft" icon="i-iconoir-fire-flame" :disabled="!r.items.length" @click="notice = ''; detail = r">Je cuisine</UButton>
+            <UButton size="sm" variant="ghost" color="neutral" icon="i-iconoir-edit-pencil" :aria-label="`Modifier ${r.name}`" @click="recipeOpen = r" />
           </div>
-          <UButton v-else class="mt-3" size="sm" variant="soft" icon="i-iconoir-fire-flame" :disabled="!r.items.length" @click="startCooking(r)">Je cuisine</UButton>
         </UCard>
       </div>
 
@@ -122,6 +102,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
       </div>
     </div>
 
+    <RecipeDetail v-if="detail" :key="detail.id" :recipe="detail" :ingredients="ingredients" @close="detail = null" @edit="edit(detail)" @cooked="cooked" @duplicated="duplicated" />
     <RecipeSheet
       v-if="recipeOpen !== undefined"
       :key="recipeOpen?.id ?? 'new'"

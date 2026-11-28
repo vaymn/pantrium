@@ -90,3 +90,10 @@ body { -webkit-tap-highlight-color: transparent; }
   .cal-kcal { font-size: 11px; flex-direction: column; gap: 2px; }
   .cal-goal, .cal-macros, .cal-act { display: none; }
 }
+.qtyrow { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--ui-border); }
+.linkrow { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem auto auto; gap: 6px; align-items: center; padding-left: 4px; }
+.stepitems { display: block; font-size: 0.8125rem; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+/* Cooking mode: readable from arm's length, centred on wide screens. */
+.cooking { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; max-width: 42rem; margin: 0 auto; min-height: 100%; touch-action: pan-y; }
+.cookstep { font-size: clamp(1.5rem, 5.5vw, 2.25rem); line-height: 1.3; font-weight: 600; color: var(--ui-text-highlighted); white-space: pre-line; }
+.cookcheck { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; font-size: 1.125rem; border-bottom: 1px solid var(--ui-border); cursor: pointer; }

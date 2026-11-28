@@ -109,6 +109,14 @@ export interface Ingredient extends Macros {
 }
 export type NewIngredient = Macros & { name: string; piece_g?: number | null }
 
+export interface StepItem {
+  ingredient_id: string
+  ingredient: string
+  /** Partial quantity in grams; null = the recipe's whole quantity. */
+  grams: number | null
+}
+export interface Step { text: string; items: StepItem[] }
+export interface StepInput { text: string; items: { ingredient_id: string; grams?: number | null }[] }
 export interface RecipeItem { ingredient_id: string; ingredient: string; grams: number; macros: Macros }
 export interface Recipe {
   id: string
@@ -118,7 +126,7 @@ export interface Recipe {
   default_slot: Slot | null
   items: RecipeItem[]
   /** Ordered method. */
-  steps: string[]
+  steps: Step[]
   total: Macros
   per_portion: Macros
   created_at: string
@@ -130,7 +138,7 @@ export interface RecipeInput {
   default_slot: Slot | null
   items: { ingredient_id: string; grams: number }[]
   /** Replaces the whole list; empty steps are dropped by the server. */
-  steps: string[]
+  steps: (string | StepInput)[]
 }
 
 export class ApiError extends Error {
@@ -176,6 +184,7 @@ export const api = {
   createRecipe: (r: RecipeInput) => req<Recipe>('POST', '/recipes', r),
   updateRecipe: (id: string, r: Partial<RecipeInput>) => req<Recipe>('PATCH', `/recipes/${id}`, r),
   deleteRecipe: (id: string) => req<void>('DELETE', `/recipes/${id}`),
+  duplicateRecipe: (id: string, b: { name?: string } = {}) => req<Recipe>('POST', `/recipes/${id}/duplicate`, b),
   cookRecipe: (id: string, b: { scale: number; portions: number }) => req<Dish>('POST', `/recipes/${id}/cook`, b),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),

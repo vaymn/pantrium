@@ -1,8 +1,12 @@
 use pantrium_core::ingredients::{self, NewIngredient};
-use pantrium_core::recipes::{self, CookRecipe, ItemInput, NewRecipe};
+use pantrium_core::recipes::{self, CookRecipe, ItemInput, NewRecipe, Step, StepInput};
 use pantrium_core::{dishes, users, Error};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+fn texts(steps: &[Step]) -> Vec<&str> {
+    steps.iter().map(|s| s.text.as_str()).collect()
+}
 
 fn ing(name: &str, kcal: f64, p: f64, c: f64, f: f64) -> NewIngredient {
     NewIngredient {
@@ -230,20 +234,22 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
         steps: vec!["  Bouillir ".into(), " ".into(), "Égoutter".into()],
     };
     assert_eq!(
-        recipes::create(&pool, u, with_steps.clone())
-            .await
-            .unwrap()
-            .steps,
+        texts(
+            &recipes::create(&pool, u, with_steps.clone())
+                .await
+                .unwrap()
+                .steps
+        ),
         ["Bouillir", "Égoutter"]
     );
-    with_steps.steps = vec!["x".repeat(1001)];
+    with_steps.steps = vec!["x".repeat(1001).into()];
     assert!(matches!(
         recipes::create(&pool, u, with_steps).await,
         Err(Error::Validation(_))
     ));
 
     let set = |steps: Vec<&str>| RecipePatch {
-        steps: Some(steps.into_iter().map(String::from).collect()),
+        steps: Some(steps.into_iter().map(StepInput::from).collect()),
         ..Default::default()
     };
     // Trimmed, empty steps dropped, order kept.
@@ -255,7 +261,7 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert_eq!(r.steps, ["Dorer", "Mijoter", "Servir"]);
+    assert_eq!(texts(&r.steps), ["Dorer", "Mijoter", "Servir"]);
     // A patch without steps keeps them; the list reads back the same way.
     let r = recipes::update(
         &pool,
@@ -275,7 +281,7 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
     let r = recipes::update(&pool, u, r.id, set(vec!["Servir", "Dorer"]))
         .await
         .unwrap();
-    assert_eq!(r.steps, ["Servir", "Dorer"]);
+    assert_eq!(texts(&r.steps), ["Servir", "Dorer"]);
 
     // Limits; a refused update leaves the steps unchanged.
     let long = "x".repeat(1001);
@@ -289,7 +295,7 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
         Err(Error::Validation(_))
     ));
     assert_eq!(
-        recipes::get(&pool, u, r.id).await.unwrap().steps,
+        texts(&recipes::get(&pool, u, r.id).await.unwrap().steps),
         ["Servir", "Dorer"]
     );
     recipes::update(&pool, u, r.id, set(vec!["a"; 100]))
@@ -349,7 +355,10 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
     }
     drop(conn);
     let r = recipes::get(&pool, u, multi).await.unwrap();
-    assert_eq!(r.steps, ["Couper", "Cuire", "Servir", "2 oignons émincés"]);
+    assert_eq!(
+        texts(&r.steps),
+        ["Couper", "Cuire", "Servir", "2 oignons émincés"]
+    );
     assert_eq!(r.description, "");
     let r = recipes::get(&pool, u, single).await.unwrap();
     assert!(r.steps.is_empty());
@@ -365,4 +374,239 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
         .unwrap()
         .steps
         .is_empty());
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn duplicate_makes_an_independent_copy(pool: PgPool) {
+    use pantrium_core::recipes::{DuplicateRecipe, RecipePatch};
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    let r = chili(&pool, u).await;
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            description: Some("Meilleur le lendemain".into()),
+            default_slot: Some(Some(pantrium_core::model::Slot::Dinner)),
+            steps: Some(vec!["Dorer".into(), "Mijoter".into()]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let dup = |name: Option<&str>| DuplicateRecipe {
+        recipe_id: r.id,
+        name: name.map(String::from),
+    };
+
+    let c = recipes::duplicate(&pool, u, dup(None)).await.unwrap();
+    assert_ne!(c.id, r.id);
+    assert_eq!(c.name, "Chili (copie)");
+    assert_eq!(
+        (&c.description, c.portions, c.default_slot, &c.steps),
+        (&r.description, r.portions, r.default_slot, &r.steps)
+    );
+    assert_eq!(
+        c.items
+            .iter()
+            .map(|i| (i.ingredient_id, i.grams))
+            .collect::<Vec<_>>(),
+        r.items
+            .iter()
+            .map(|i| (i.ingredient_id, i.grams))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(c.total.kcal, r.total.kcal);
+    assert_eq!(
+        recipes::duplicate(&pool, u, dup(None)).await.unwrap().name,
+        "Chili (copie 2)"
+    );
+    assert_eq!(
+        recipes::duplicate(&pool, u, dup(Some(" Chili végé ")))
+            .await
+            .unwrap()
+            .name,
+        "Chili végé"
+    );
+
+    // Changing the copy leaves the original alone.
+    recipes::update(
+        &pool,
+        u,
+        c.id,
+        RecipePatch {
+            items: Some(vec![]),
+            steps: Some(vec!["Autre".into()]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let orig = recipes::get(&pool, u, r.id).await.unwrap();
+    assert_eq!((orig.items.len(), orig.steps.len()), (2, 2));
+
+    // Other users cannot copy it.
+    assert!(matches!(
+        recipes::duplicate(&pool, other, dup(None)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        recipes::duplicate(&pool, u, dup(Some(""))).await,
+        Err(Error::Validation(_))
+    ));
+    // A given name must be free.
+    assert!(matches!(
+        recipes::duplicate(&pool, u, dup(Some("chili végé"))).await,
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(recipes::list(&pool, u).await.unwrap().len(), 4);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn step_ingredients(pool: PgPool) {
+    use pantrium_core::recipes::{DuplicateRecipe, RecipePatch, StepDetail, StepItemInput};
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let r = chili(&pool, u).await;
+    let (beef, rice) = (r.items[0].ingredient_id, r.items[1].ingredient_id);
+    let step = |text: &str, items: Vec<(uuid::Uuid, Option<f64>)>| {
+        StepInput::Detailed(StepDetail {
+            text: text.into(),
+            items: items
+                .into_iter()
+                .map(|(ingredient_id, grams)| StepItemInput {
+                    ingredient_id,
+                    grams,
+                })
+                .collect(),
+        })
+    };
+    let set = |steps: Vec<StepInput>| RecipePatch {
+        steps: Some(steps),
+        ..Default::default()
+    };
+
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        set(vec![
+            step("Dorer la moitié du bœuf", vec![(beef, Some(250.0))]),
+            "Plain string step".into(),
+            step(
+                "Le reste et le riz",
+                vec![(beef, Some(250.0)), (rice, None)],
+            ),
+        ]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.steps[0].items.len(), 1);
+    assert_eq!(
+        (r.steps[0].items[0].ingredient_id, r.steps[0].items[0].grams),
+        (beef, Some(250.0))
+    );
+    assert_eq!(r.steps[0].items[0].ingredient, "Bœuf haché 5 %");
+    assert!(r.steps[1].items.is_empty());
+    assert_eq!(
+        r.steps[2]
+            .items
+            .iter()
+            .map(|i| (i.ingredient_id, i.grams))
+            .collect::<Vec<_>>(),
+        [(beef, Some(250.0)), (rice, None)]
+    );
+    assert_eq!(recipes::list(&pool, u).await.unwrap()[0].steps, r.steps);
+
+    // Refused: not in the recipe, more than the recipe's quantity, twice in a step, zero grams.
+    let foreign = ingredients::create(&pool, u, ing("Sel", 0.0, 0.0, 0.0, 0.0))
+        .await
+        .unwrap()
+        .id;
+    for (bad, why) in [
+        (vec![step("x", vec![(foreign, None)])], "not in the recipe"),
+        (vec![step("x", vec![(beef, Some(501.0))])], "add up to more"),
+        (
+            vec![
+                step("x", vec![(beef, Some(300.0))]),
+                step("y", vec![(beef, Some(201.0))]),
+            ],
+            "add up to more",
+        ),
+        (
+            vec![step("x", vec![(beef, None), (beef, Some(1.0))])],
+            "twice",
+        ),
+        (vec![step("x", vec![(beef, Some(0.0))])], "must be > 0"),
+    ] {
+        match recipes::update(&pool, u, r.id, set(bad)).await {
+            Err(Error::Validation(m)) => assert!(m.contains(why), "{m} should say {why}"),
+            other => panic!("expected a validation error ({why}), got {other:?}"),
+        }
+    }
+    assert_eq!(recipes::get(&pool, u, r.id).await.unwrap().steps, r.steps);
+
+    // Duplicates keep the step ingredients.
+    let copy = recipes::duplicate(
+        &pool,
+        u,
+        DuplicateRecipe {
+            recipe_id: r.id,
+            name: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(copy.steps, r.steps);
+
+    // Changing the ingredient list alone: rice leaves the steps, a partial quantity above the
+    // new beef quantity becomes the whole quantity, one still within it is kept.
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            items: Some(vec![ItemInput {
+                ingredient_id: beef,
+                grams: 240.0,
+            }]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(texts(&r.steps).len(), 3);
+    assert_eq!(r.steps[0].items[0].grams, None);
+    assert_eq!(r.steps[2].items.len(), 1);
+    assert_eq!(r.steps[2].items[0].ingredient_id, beef);
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        set(vec![step("a", vec![(beef, Some(100.0))])]),
+    )
+    .await
+    .unwrap();
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            items: Some(vec![ItemInput {
+                ingredient_id: beef,
+                grams: 200.0,
+            }]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.steps[0].items[0].grams, Some(100.0));
+    // The copy was not touched.
+    assert_eq!(
+        recipes::get(&pool, u, copy.id).await.unwrap().steps[2]
+            .items
+            .len(),
+        2
+    );
 }
