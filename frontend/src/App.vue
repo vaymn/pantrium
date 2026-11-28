@@ -92,6 +92,7 @@ function signedOut() {
   dishOpen.value = undefined
   editing.value = null
   adding.value = null
+  eating.value = null
   view.value = 'day'
   summary.value = null
   week.value = []
