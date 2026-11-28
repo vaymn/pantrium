@@ -64,8 +64,10 @@ function onSaved() {
 
     <p v-if="error" class="notice">{{ error }}</p>
 
-    <template v-if="summary">
-      <SummaryCard :s="summary" />
+    <div v-if="summary" class="layout">
+      <SummaryCard class="area-summary" :s="summary" />
+
+      <div class="area-entries">
 
       <div v-if="!summary.meals.length" class="empty">Aucun repas noté ce jour-là.</div>
       <section v-for="g in groups" :key="g.slot" class="slot">
@@ -94,9 +96,10 @@ function onSaved() {
           <span v-if="a.note" class="note">{{ a.note }}</span>
         </button>
       </section>
+      </div>
 
-      <WeekChart :days="week" :selected="day" />
-    </template>
+      <WeekChart class="area-week" :days="week" :selected="day" />
+    </div>
     <div v-else-if="!error" class="empty">Chargement…</div>
 
     <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
