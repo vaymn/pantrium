@@ -1,11 +1,22 @@
-//! Domain model and business rules shared by the HTTP API and the MCP server.
+//! Domain model, business rules and data access shared by the HTTP API and the MCP server.
+//! Every function takes the acting `user_id`: all data is scoped per user.
 
+pub mod activities;
+pub mod error;
 pub mod goals;
+pub mod meals;
+pub mod model;
+pub mod summary;
+pub mod users;
+
+pub use error::{Error, Result};
 
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
 pub async fn connect(database_url: &str) -> anyhow::Result<PgPool> {
     let pool = PgPoolOptions::new().max_connections(5).connect(database_url).await?;
-    sqlx::migrate!("../../migrations").run(&pool).await?;
+    MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
+
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
