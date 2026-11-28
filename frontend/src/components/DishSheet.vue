@@ -15,7 +15,7 @@ const f = reactive({
   portions: editing?.portions ?? 4,
   portions_left: editing?.portions_left ?? 0,
   macros_for: 'total' as 'total' | 'portion',
-  kcal: editing ? r0(editing.kcal) : ('' as number | ''),
+  kcal: editing ? r1(editing.kcal) : ('' as number | ''),
   protein: editing ? r1(editing.protein) : ('' as number | ''),
   carbs: editing ? r1(editing.carbs) : ('' as number | ''),
   fat: editing ? r1(editing.fat) : ('' as number | ''),
@@ -66,13 +66,27 @@ function save() {
   }
   const default_slot = f.default_slot || null
   if (editing) {
-    const left = num(f.portions_left)
-    run(() =>
-      api.updateDish(editing.id, {
-        name: f.name, description: f.description, default_slot, kcal, protein, carbs, fat,
-        ...(batch.value ? { portions, portions_left: Math.min(left, portions) } : {}),
-      }),
-    )
+    // Only send the stock fields the user changed: the agent may have eaten portions
+    // since this sheet was opened, and the server keeps the current stock otherwise.
+    const stock: { portions?: number; portions_left?: number } = {}
+    if (batch.value) {
+      if (portions !== editing.portions) stock.portions = portions
+      if (num(f.portions_left) !== editing.portions_left) {
+        const left = num(f.portions_left)
+        if (!valid(left) || left > portions) {
+          error.value = 'Les portions restantes doivent être entre 0 et le nombre de portions.'
+          return
+        }
+        stock.portions_left = left
+      }
+    }
+    // Macros are shown rounded; resend only edited ones so unrounded per-portion values survive.
+    const macros: { kcal?: number; protein?: number; carbs?: number; fat?: number } = {}
+    if (kcal !== r1(editing.kcal)) macros.kcal = kcal
+    if (protein !== r1(editing.protein)) macros.protein = protein
+    if (carbs !== r1(editing.carbs)) macros.carbs = carbs
+    if (fat !== r1(editing.fat)) macros.fat = fat
+    run(() => api.updateDish(editing.id, { name: f.name, description: f.description, default_slot, ...macros, ...stock }))
   } else {
     run(() =>
       api.createDish({

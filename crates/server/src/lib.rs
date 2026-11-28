@@ -72,6 +72,7 @@ pub fn router(state: AppState) -> Router {
             get(get_dish).patch(update_dish).delete(delete_dish),
         )
         .route("/dishes/{id}/eat", post(eat_dish))
+        .route("/dishes/{id}/stock", post(adjust_stock))
         .route("/days", get(days_range))
         .route("/days/{day}", get(day_summary))
         .with_state(state)
@@ -219,6 +220,23 @@ struct EatBody {
     #[serde(default = "one")]
     portions: f64,
     note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StockBody {
+    delta: f64,
+}
+
+/// Relative stock change (+/- portions), applied under the dish row lock.
+async fn adjust_stock(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<StockBody>,
+) -> ApiResult<dishes::Dish> {
+    Ok(Json(
+        dishes::adjust_stock(&s.pool, s.user, id, b.delta).await?,
+    ))
 }
 
 fn one() -> f64 {

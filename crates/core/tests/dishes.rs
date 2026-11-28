@@ -201,3 +201,102 @@ async fn update_and_scoping(pool: PgPool) {
     let kept = meals::get(&pool, u, e.meal.id).await.unwrap();
     assert_eq!(kept.dish_id, None);
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn per_portion_values_are_not_rounded(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let mut n = soup(6.0);
+    n.kcal = 1000.0;
+    n.protein = 100.0;
+    let d = dishes::create(&pool, u, n).await.unwrap();
+    assert!(
+        (d.protein * 6.0 - 100.0).abs() < 1e-9,
+        "totals must add back up"
+    );
+    let e = dishes::eat(&pool, u, eat(d.id, 6.0)).await.unwrap();
+    assert_eq!((e.meal.kcal, e.meal.protein), (1000.0, 100.0));
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn update_without_stock_keeps_current_stock(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let d = dishes::create(&pool, u, soup(4.0)).await.unwrap();
+    dishes::eat(&pool, u, eat(d.id, 1.0)).await.unwrap();
+    // A rename after an eat must not bring the stock back.
+    let r = dishes::update(
+        &pool,
+        u,
+        d.id,
+        serde_json::from_str(r#"{"name": "Soupe maison"}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (r.name.as_str(), r.portions_left),
+        ("Soupe maison", Some(3.0))
+    );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn concurrent_eats_never_overdraw(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let d = dishes::create(&pool, u, soup(3.0)).await.unwrap();
+    let tasks: Vec<_> = (0..6)
+        .map(|_| {
+            let pool = pool.clone();
+            tokio::spawn(async move { dishes::eat(&pool, u, eat(d.id, 1.0)).await.is_ok() })
+        })
+        .collect();
+    let mut ok = 0;
+    for t in tasks {
+        ok += t.await.unwrap() as i32;
+    }
+    assert_eq!(ok, 3);
+    assert_eq!(
+        dishes::get(&pool, u, d.id).await.unwrap().portions_left,
+        Some(0.0)
+    );
+    assert_eq!(meals::list_day(&pool, u, day()).await.unwrap().len(), 3);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn adjust_stock_is_relative_and_clamped(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let d = dishes::create(&pool, u, soup(4.0)).await.unwrap();
+    dishes::eat(&pool, u, eat(d.id, 2.0)).await.unwrap();
+    assert_eq!(
+        dishes::adjust_stock(&pool, u, d.id, 1.0)
+            .await
+            .unwrap()
+            .portions_left,
+        Some(3.0)
+    );
+    assert_eq!(
+        dishes::adjust_stock(&pool, u, d.id, 5.0)
+            .await
+            .unwrap()
+            .portions_left,
+        Some(4.0)
+    );
+    assert_eq!(
+        dishes::adjust_stock(&pool, u, d.id, -10.0)
+            .await
+            .unwrap()
+            .portions_left,
+        Some(0.0)
+    );
+    assert!(matches!(
+        dishes::adjust_stock(&pool, u, d.id, 0.3).await,
+        Err(Error::Validation(_))
+    ));
+
+    let mut r = soup(4.0);
+    r.kind = DishKind::Recurring;
+    r.portions = None;
+    r.macros_for = MacrosFor::Portion;
+    let rec = dishes::create(&pool, u, r).await.unwrap();
+    assert!(matches!(
+        dishes::adjust_stock(&pool, u, rec.id, 1.0).await,
+        Err(Error::Validation(_))
+    ));
+}

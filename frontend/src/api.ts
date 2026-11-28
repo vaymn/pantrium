@@ -100,6 +100,7 @@ export const api = {
   createDish: (d: NewDish) => req<Dish>('POST', '/dishes', d),
   updateDish: (id: string, p: DishPatch) => req<Dish>('PATCH', `/dishes/${id}`, p),
   deleteDish: (id: string) => req<void>('DELETE', `/dishes/${id}`),
+  adjustStock: (id: string, delta: number) => req<Dish>('POST', `/dishes/${id}/stock`, { delta }),
   eatDish: (id: string, b: { day: string; slot?: Slot; portions?: number }) =>
     req<{ meal: Meal; dish: Dish }>('POST', `/dishes/${id}/eat`, b),
 }

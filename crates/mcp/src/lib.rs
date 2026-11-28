@@ -66,6 +66,14 @@ pub struct UpdateMeal {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AdjustStock {
+    pub id: Uuid,
+    /// Portions to add to the stock (negative to remove), in steps of 0.5.
+    pub delta: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateDish {
     pub id: Uuid,
     /// Only the fields to change.
@@ -224,7 +232,17 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Change some fields of a dish (macros per portion). Use portions_left to correct the stock."
+        description = "Add or remove portions from a batch's stock without logging a meal (e.g. portions given away or thrown out). Clamped between 0 and the total."
+    )]
+    async fn adjust_dish_stock(
+        &self,
+        Parameters(a): Parameters<AdjustStock>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(dishes::adjust_stock(&self.pool, self.user, a.id, a.delta).await)
+    }
+
+    #[tool(
+        description = "Change some fields of a dish (macros per portion). To correct the stock prefer adjust_dish_stock; portions_left sets an absolute value."
     )]
     async fn update_dish(
         &self,
