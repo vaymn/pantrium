@@ -111,6 +111,27 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
         required.contains(&"id") && required.contains(&"changes"),
         "{schema}"
     );
+    let patch = &schema["$defs"]["MealPatch"]["properties"];
+    assert_eq!(
+        patch["kcal"]["type"], "number",
+        "kcal must not be nullable: {patch}"
+    );
+    assert!(patch["kcal"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("kcal"));
+    assert!(patch["protein"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("grams"));
+    assert_eq!(patch["note"]["type"], json!(["string", "null"]));
+
+    let log = tools.iter().find(|t| t.name == "log_activity").unwrap();
+    let props = serde_json::to_value(&log.input_schema).unwrap()["properties"].clone();
+    assert!(props["minutes"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("minutes"));
 
     let (_, m) = call(&c, "log_meal", json!({ "day": "2026-11-28", "slot": "lunch", "name": "Soupe", "kcal": 250, "protein": 8, "carbs": 30, "fat": 9 })).await;
     let id = m["id"].as_str().unwrap();

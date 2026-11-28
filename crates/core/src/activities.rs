@@ -25,8 +25,9 @@ pub struct NewActivity {
     pub day: NaiveDate,
     /// e.g. "Vélo", "Marche 12 000 pas".
     pub name: String,
+    /// Duration, in minutes.
     pub minutes: Option<f64>,
-    /// Extra energy burned on top of a normal day (lower end of the range).
+    /// Extra energy burned on top of a normal day, in kcal (lower end of the range).
     pub kcal: f64,
     /// Estimation assumption.
     pub note: Option<String>,
@@ -36,14 +37,26 @@ pub struct NewActivity {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ActivityPatch {
+    /// Day, YYYY-MM-DD.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "NaiveDate")]
     pub day: Option<NaiveDate>,
+    /// Activity name.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "String")]
     pub name: Option<String>,
-    /// `null` clears it.
+    /// Duration, in minutes. `null` clears it.
     #[serde(default, deserialize_with = "crate::model::nullable")]
     #[schemars(with = "Option<f64>")]
     pub minutes: Option<Option<f64>>,
+    /// Extra energy burned on top of a normal day, in kcal (lower end of the range).
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub kcal: Option<f64>,
-    pub note: Option<String>,
+    /// Estimation assumption; an empty string also clears it. `null` clears it.
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    #[schemars(with = "Option<String>")]
+    pub note: Option<Option<String>>,
 }
 
 const COLS: &str = "id, day, name, minutes, kcal, note, created_at";
@@ -98,7 +111,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
             None => cur.kcal,
         })
         .bind(match p.note {
-            Some(n) => clean_note(Some(n)),
+            Some(n) => clean_note(n),
             None => cur.note,
         })
         .fetch_one(pool)

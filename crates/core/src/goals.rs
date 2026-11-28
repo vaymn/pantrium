@@ -42,11 +42,15 @@ pub fn adjusted(base: Macros, bonus: Bonus) -> Macros {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, sqlx::FromRow, PartialEq)]
 pub struct Goals {
+    /// Daily energy goal, in kcal (before the activity bonus).
     pub kcal: f64,
+    /// Daily protein goal, in grams.
     pub protein: f64,
+    /// Daily carbohydrate goal, in grams.
     pub carbs: f64,
+    /// Daily fat goal, in grams.
     pub fat: f64,
-    /// Body weight, used by the agent to estimate activities.
+    /// Body weight in kg, used by the agent to estimate activities.
     pub weight_kg: Option<f64>,
 }
 
@@ -65,11 +69,23 @@ impl Goals {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoalsPatch {
+    /// Daily energy goal, in kcal.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub kcal: Option<f64>,
+    /// Daily protein goal, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub protein: Option<f64>,
+    /// Daily carbohydrate goal, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub carbs: Option<f64>,
+    /// Daily fat goal, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub fat: Option<f64>,
-    /// `null` clears it.
+    /// Body weight, in kg. `null` clears it.
     #[serde(default, deserialize_with = "crate::model::nullable")]
     #[schemars(with = "Option<f64>")]
     pub weight_kg: Option<Option<f64>>,

@@ -40,14 +40,20 @@ impl Meal {
 pub struct NewMeal {
     /// Day of the meal, YYYY-MM-DD.
     pub day: NaiveDate,
+    /// Moment of the day.
     pub slot: Slot,
     /// Short name, e.g. "Chili con carne".
     pub name: String,
+    /// What was eaten, free text.
     #[serde(default)]
     pub description: String,
+    /// Energy of the meal, in kcal.
     pub kcal: f64,
+    /// Protein, in grams.
     pub protein: f64,
+    /// Carbohydrates, in grams.
     pub carbs: f64,
+    /// Fat, in grams.
     pub fat: f64,
     /// Estimation assumption, e.g. "portion estimated at 350 g".
     pub note: Option<String>,
@@ -57,15 +63,42 @@ pub struct NewMeal {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MealPatch {
+    /// Day, YYYY-MM-DD.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "NaiveDate")]
     pub day: Option<NaiveDate>,
+    /// Moment of the day.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "Slot")]
     pub slot: Option<Slot>,
+    /// Short name.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "String")]
     pub name: Option<String>,
+    /// What was eaten, free text.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "String")]
     pub description: Option<String>,
+    /// Energy of the meal, in kcal.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub kcal: Option<f64>,
+    /// Protein, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub protein: Option<f64>,
+    /// Carbohydrates, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub carbs: Option<f64>,
+    /// Fat, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
     pub fat: Option<f64>,
-    pub note: Option<String>,
+    /// Estimation assumption; an empty string also clears it. `null` clears it.
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    #[schemars(with = "Option<String>")]
+    pub note: Option<Option<String>>,
 }
 
 const COLS: &str = "id, day, slot, name, description, kcal, protein, carbs, fat, note, dish_id, portions, created_at";
@@ -131,7 +164,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
         .bind(r1(opt("carbs", p.carbs, cur.carbs)?))
         .bind(r1(opt("fat", p.fat, cur.fat)?))
         .bind(match p.note {
-            Some(n) => clean_note(Some(n)),
+            Some(n) => clean_note(n),
             None => cur.note,
         })
         .fetch_one(pool)
