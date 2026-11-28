@@ -427,6 +427,11 @@ fn copy_name(name: &str, taken: &std::collections::HashSet<String>) -> String {
 pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<Recipe> {
     let given = d.name.as_deref().map(check_name).transpose()?;
     let mut tx = pool.begin().await?;
+    // Serialises copies per user, so two at once cannot pick the same free name.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('recipes.duplicate'), hashtext($1::text))")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     let src: String =
         sqlx::query_scalar("SELECT name FROM recipes WHERE user_id = $1 AND id = $2 FOR SHARE")
             .bind(user)
@@ -434,16 +439,19 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::NotFound)?;
+    let taken: std::collections::HashSet<String> =
+        sqlx::query_scalar::<_, String>("SELECT lower(name) FROM recipes WHERE user_id = $1")
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
     let name = match given {
-        Some(n) => n,
-        None => {
-            let taken: Vec<String> =
-                sqlx::query_scalar("SELECT lower(name) FROM recipes WHERE user_id = $1")
-                    .bind(user)
-                    .fetch_all(&mut *tx)
-                    .await?;
-            copy_name(&src, &taken.into_iter().collect())
+        Some(n) if taken.contains(&n.to_lowercase()) => {
+            return invalid(format!("a recipe is already named \"{n}\""))
         }
+        Some(n) => n,
+        None => copy_name(&src, &taken),
     };
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO recipes (user_id, name, description, portions, default_slot)

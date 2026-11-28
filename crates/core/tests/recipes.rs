@@ -446,5 +446,10 @@ async fn duplicate_makes_an_independent_copy(pool: PgPool) {
         recipes::duplicate(&pool, u, dup(Some(""))).await,
         Err(Error::Validation(_))
     ));
+    // A given name must be free.
+    assert!(matches!(
+        recipes::duplicate(&pool, u, dup(Some("chili végé"))).await,
+        Err(Error::Validation(_))
+    ));
     assert_eq!(recipes::list(&pool, u).await.unwrap().len(), 4);
 }
