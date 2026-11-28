@@ -21,8 +21,10 @@ pub struct Macros {
     pub fat: f64,
 }
 
-impl Macros {
-    pub fn add(self, o: Macros) -> Macros {
+impl std::ops::Add for Macros {
+    type Output = Macros;
+
+    fn add(self, o: Macros) -> Macros {
         Macros {
             kcal: self.kcal + o.kcal,
             protein: self.protein + o.protein,
@@ -30,10 +32,17 @@ impl Macros {
             fat: self.fat + o.fat,
         }
     }
+}
 
+impl Macros {
     /// kcal rounded to the unit, grams to one decimal.
     pub fn rounded(self) -> Macros {
-        Macros { kcal: self.kcal.round(), protein: r1(self.protein), carbs: r1(self.carbs), fat: r1(self.fat) }
+        Macros {
+            kcal: self.kcal.round(),
+            protein: r1(self.protein),
+            carbs: r1(self.carbs),
+            fat: r1(self.fat),
+        }
     }
 }
 

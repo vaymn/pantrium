@@ -52,14 +52,20 @@ pub async fn day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<DaySummary
     let meals = meals::list_day(pool, user, day).await?;
     let activities = activities::list_day(pool, user, day).await?;
     let base_goals = goals::get(pool, user).await?;
-    let totals = meals.iter().fold(Macros::default(), |t, m| t.add(m.macros())).rounded();
+    let totals = meals
+        .iter()
+        .fold(Macros::default(), |t, m| t + m.macros())
+        .rounded();
     let bonus = goals::activity_bonus(activities.iter().map(|a| a.kcal).sum());
     let goals = goals::adjusted(base_goals.macros(), bonus);
     let slots = [Slot::Breakfast, Slot::Lunch, Slot::Snack, Slot::Dinner]
         .into_iter()
         .filter_map(|s| {
             let kcal: f64 = meals.iter().filter(|m| m.slot == s).map(|m| m.kcal).sum();
-            meals.iter().any(|m| m.slot == s).then_some(SlotTotal { slot: s, kcal })
+            meals
+                .iter()
+                .any(|m| m.slot == s)
+                .then_some(SlotTotal { slot: s, kcal })
         })
         .collect();
     Ok(DaySummary {
@@ -91,7 +97,12 @@ pub struct DayTotal {
 pub const MAX_RANGE_DAYS: i64 = 366;
 
 /// Per-day totals over an inclusive range; days without entries are zero.
-pub async fn range(pool: &PgPool, user: Uuid, from: NaiveDate, to: NaiveDate) -> Result<Vec<DayTotal>> {
+pub async fn range(
+    pool: &PgPool,
+    user: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<DayTotal>> {
     if to < from {
         return invalid("`to` must not be before `from`");
     }
@@ -118,7 +129,13 @@ pub async fn range(pool: &PgPool, user: Uuid, from: NaiveDate, to: NaiveDate) ->
     Ok(rows
         .into_iter()
         .map(|(day, kcal, protein, carbs, fat, burned)| {
-            let t = Macros { kcal, protein, carbs, fat }.rounded();
+            let t = Macros {
+                kcal,
+                protein,
+                carbs,
+                fat,
+            }
+            .rounded();
             DayTotal {
                 day,
                 kcal: t.kcal,

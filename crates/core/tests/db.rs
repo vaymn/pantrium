@@ -10,7 +10,17 @@ fn d(s: &str) -> NaiveDate {
 }
 
 fn meal(day: &str, slot: Slot, kcal: f64, p: f64, c: f64, f: f64) -> meals::NewMeal {
-    meals::NewMeal { day: d(day), slot, name: "Repas".into(), description: String::new(), kcal, protein: p, carbs: c, fat: f, note: None }
+    meals::NewMeal {
+        day: d(day),
+        slot,
+        name: "Repas".into(),
+        description: String::new(),
+        kcal,
+        protein: p,
+        carbs: c,
+        fat: f,
+        note: None,
+    }
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -31,37 +41,98 @@ async fn meal_crud_and_validation(pool: PgPool) {
     assert_eq!(created.protein, 40.0);
     assert_eq!(created.note.as_deref(), Some("portion de 350 g"));
 
-    let patch = meals::MealPatch { kcal: Some(500.0), note: Some(String::new()), ..Default::default() };
+    let patch = meals::MealPatch {
+        kcal: Some(500.0),
+        note: Some(String::new()),
+        ..Default::default()
+    };
     let updated = meals::update(&pool, u, created.id, patch).await.unwrap();
-    assert_eq!((updated.kcal, updated.carbs, updated.note), (500.0, 60.0, None));
+    assert_eq!(
+        (updated.kcal, updated.carbs, updated.note),
+        (500.0, 60.0, None)
+    );
 
-    let bad = meals::update(&pool, u, created.id, meals::MealPatch { fat: Some(-1.0), ..Default::default() }).await;
+    let bad = meals::update(
+        &pool,
+        u,
+        created.id,
+        meals::MealPatch {
+            fat: Some(-1.0),
+            ..Default::default()
+        },
+    )
+    .await;
     assert!(matches!(bad, Err(Error::Validation(_))));
     let mut empty = meal("2026-11-28", Slot::Lunch, 1.0, 0.0, 0.0, 0.0);
     empty.name = "  ".into();
-    assert!(matches!(meals::create(&pool, u, empty).await, Err(Error::Validation(_))));
+    assert!(matches!(
+        meals::create(&pool, u, empty).await,
+        Err(Error::Validation(_))
+    ));
 
     meals::delete(&pool, u, created.id).await.unwrap();
-    assert!(matches!(meals::delete(&pool, u, created.id).await, Err(Error::NotFound)));
+    assert!(matches!(
+        meals::delete(&pool, u, created.id).await,
+        Err(Error::NotFound)
+    ));
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn data_is_scoped_per_user(pool: PgPool) {
     let a = users::ensure_user(&pool, "a").await.unwrap();
     let b = users::ensure_user(&pool, "b").await.unwrap();
-    let m = meals::create(&pool, a, meal("2026-11-28", Slot::Dinner, 700.0, 30.0, 80.0, 25.0)).await.unwrap();
-    assert!(matches!(meals::get(&pool, b, m.id).await, Err(Error::NotFound)));
-    assert!(matches!(meals::delete(&pool, b, m.id).await, Err(Error::NotFound)));
-    assert!(meals::list_day(&pool, b, d("2026-11-28")).await.unwrap().is_empty());
+    let m = meals::create(
+        &pool,
+        a,
+        meal("2026-11-28", Slot::Dinner, 700.0, 30.0, 80.0, 25.0),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        meals::get(&pool, b, m.id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        meals::delete(&pool, b, m.id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(meals::list_day(&pool, b, d("2026-11-28"))
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn day_summary_applies_activity_bonus(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
-    meals::create(&pool, u, meal("2026-11-28", Slot::Breakfast, 500.0, 20.0, 70.0, 15.0)).await.unwrap();
-    meals::create(&pool, u, meal("2026-11-28", Slot::Dinner, 900.0, 50.0, 90.0, 35.0)).await.unwrap();
-    meals::create(&pool, u, meal("2026-11-27", Slot::Dinner, 1000.0, 0.0, 0.0, 0.0)).await.unwrap();
-    let act = activities::NewActivity { day: d("2026-11-28"), name: "Vélo".into(), minutes: Some(45.0), kcal: 300.0, note: None };
+    meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Breakfast, 500.0, 20.0, 70.0, 15.0),
+    )
+    .await
+    .unwrap();
+    meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Dinner, 900.0, 50.0, 90.0, 35.0),
+    )
+    .await
+    .unwrap();
+    meals::create(
+        &pool,
+        u,
+        meal("2026-11-27", Slot::Dinner, 1000.0, 0.0, 0.0, 0.0),
+    )
+    .await
+    .unwrap();
+    let act = activities::NewActivity {
+        day: d("2026-11-28"),
+        name: "Vélo".into(),
+        minutes: Some(45.0),
+        kcal: 300.0,
+        note: None,
+    };
     activities::create(&pool, u, act).await.unwrap();
 
     let s = summary::day(&pool, u, d("2026-11-28")).await.unwrap();
@@ -71,17 +142,34 @@ async fn day_summary_applies_activity_bonus(pool: PgPool) {
     assert_eq!(s.remaining_kcal, 950.0);
     assert_eq!(s.slots.len(), 2);
 
-    let r = summary::range(&pool, u, d("2026-11-26"), d("2026-11-28")).await.unwrap();
+    let r = summary::range(&pool, u, d("2026-11-26"), d("2026-11-28"))
+        .await
+        .unwrap();
     let kcal: Vec<f64> = r.iter().map(|t| t.kcal).collect();
     assert_eq!(kcal, vec![0.0, 1000.0, 1400.0]);
     assert_eq!(r[2].goal_kcal, 2350.0);
-    assert!(summary::range(&pool, u, d("2026-11-28"), d("2026-11-26")).await.is_err());
+    assert!(summary::range(&pool, u, d("2026-11-28"), d("2026-11-26"))
+        .await
+        .is_err());
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn goals_partial_update(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
-    let g = goals::update(&pool, u, goals::GoalsPatch { kcal: Some(2000.0), weight_kg: Some(72.5), ..Default::default() }).await.unwrap();
-    assert_eq!((g.kcal, g.protein, g.weight_kg), (2000.0, 140.0, Some(72.5)));
+    let g = goals::update(
+        &pool,
+        u,
+        goals::GoalsPatch {
+            kcal: Some(2000.0),
+            weight_kg: Some(72.5),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (g.kcal, g.protein, g.weight_kg),
+        (2000.0, 140.0, Some(72.5))
+    );
     assert_eq!(goals::get(&pool, u).await.unwrap(), g);
 }

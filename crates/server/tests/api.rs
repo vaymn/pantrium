@@ -10,7 +10,9 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 async fn app(pool: PgPool) -> Router {
-    let user = pantrium_core::users::ensure_user(&pool, "test").await.unwrap();
+    let user = pantrium_core::users::ensure_user(&pool, "test")
+        .await
+        .unwrap();
     router(AppState { pool, user })
 }
 
@@ -26,7 +28,10 @@ async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
     let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
     let status = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -37,11 +42,20 @@ async fn meals_and_day_summary(pool: PgPool) {
     assert_eq!(st, StatusCode::CREATED);
     let id = m["id"].as_str().unwrap().to_string();
 
-    let (st, m) = call(&app, "PATCH", &format!("/meals/{id}"), Some(json!({ "kcal": 320 }))).await;
+    let (st, m) = call(
+        &app,
+        "PATCH",
+        &format!("/meals/{id}"),
+        Some(json!({ "kcal": 320 })),
+    )
+    .await;
     assert_eq!((st, m["kcal"].as_f64()), (StatusCode::OK, Some(320.0)));
 
     let act = json!({ "day": "2026-11-28", "name": "Marche", "minutes": 60, "kcal": 200 });
-    assert_eq!(call(&app, "POST", "/activities", Some(act)).await.0, StatusCode::CREATED);
+    assert_eq!(
+        call(&app, "POST", "/activities", Some(act)).await.0,
+        StatusCode::CREATED
+    );
 
     let (st, s) = call(&app, "GET", "/days/2026-11-28", None).await;
     assert_eq!(st, StatusCode::OK);
@@ -52,8 +66,14 @@ async fn meals_and_day_summary(pool: PgPool) {
     let (_, r) = call(&app, "GET", "/days?from=2026-11-22&to=2026-11-28", None).await;
     assert_eq!(r.as_array().unwrap().len(), 7);
 
-    assert_eq!(call(&app, "DELETE", &format!("/meals/{id}"), None).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(call(&app, "GET", &format!("/meals/{id}"), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&app, "DELETE", &format!("/meals/{id}"), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&app, "GET", &format!("/meals/{id}"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -63,5 +83,10 @@ async fn validation_errors_are_422(pool: PgPool) {
     let (st, body) = call(&app, "POST", "/meals", Some(bad)).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body["error"].as_str().unwrap().contains("name"));
-    assert_eq!(call(&app, "PATCH", "/goals", Some(json!({ "kcal": -5 }))).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&app, "PATCH", "/goals", Some(json!({ "kcal": -5 })))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 }
