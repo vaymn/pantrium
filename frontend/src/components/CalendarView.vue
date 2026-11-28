@@ -42,14 +42,20 @@ async function load() {
 }
 watch([month, () => props.revision], load, { immediate: true })
 watch(month, () => (selected.value = null))
+// Selection only exists on phones.
+watch(wide, () => (selected.value = null))
+// Follow midnight into a new month when the user was on the current one.
+watch(() => props.today, (t, old) => {
+  if (month.value === old.slice(0, 7)) month.value = t.slice(0, 7)
+})
 
 type State = 'empty' | 'future' | 'under' | 'target' | 'over'
 interface Cell { day: string; date: number; total: DayTotal | null; state: State }
 
 function stateOf(t: DayTotal | undefined, day: string): State {
   if (day > props.today) return 'future'
-  if (!t || t.kcal <= 0) return 'empty'
-  const ratio = t.goal_kcal > 0 ? t.kcal / t.goal_kcal : 1
+  if (!t || t.kcal <= 0 || t.goal_kcal <= 0) return 'empty'
+  const ratio = t.kcal / t.goal_kcal
   return ratio < 0.95 ? 'under' : ratio > 1.05 ? 'over' : 'target'
 }
 
@@ -62,7 +68,8 @@ const weeks = computed(() => {
   for (let n = 1; n <= last.value.getDate(); n++) {
     const day = `${month.value}-${String(n).padStart(2, '0')}`
     const t = byDay.get(day)
-    cells.push({ day, date: n, total: t && t.kcal > 0 ? t : null, state: stateOf(t, day) })
+    // Keep the day's totals when something was logged: meals, or only an activity.
+    cells.push({ day, date: n, total: t && (t.kcal > 0 || t.activity_count > 0) ? t : null, state: stateOf(t, day) })
   }
   while (cells.length % 7) cells.push(null)
   const out: (Cell | null)[][] = []
@@ -81,6 +88,7 @@ const fmt = (v: number) => r0(v).toLocaleString('fr-FR')
 function label(c: Cell) {
   const t = c.total
   if (!t) return `${long(c.day)} : ${STATE_LABEL[c.state]}`
+  if (t.kcal <= 0) return `${long(c.day)} : aucun repas noté, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées`
   const act = t.activity_count ? `, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées` : ''
   return `${long(c.day)} : ${fmt(t.kcal)} kcal sur ${fmt(t.goal_kcal)}, ${STATE_LABEL[c.state]}; protéines ${r0(t.protein)} g, glucides ${r0(t.carbs)} g, lipides ${r0(t.fat)} g${act}`
 }
@@ -125,8 +133,8 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
     <UAlert v-if="error" color="error" variant="soft" :title="error" />
 
     <UCard :ui="{ body: 'p-2 sm:p-4' }">
-      <div class="cal-grid" role="grid" :aria-label="title">
-        <div v-for="w in WEEKDAYS" :key="w" class="cal-head" role="columnheader">{{ w }}</div>
+      <div class="cal-grid">
+        <div v-for="w in WEEKDAYS" :key="w" class="cal-head" aria-hidden="true">{{ w }}</div>
         <template v-for="(week, wi) in weeks" :key="wi">
           <template v-for="(c, ci) in week" :key="c?.day ?? `pad-${wi}-${ci}`">
             <div v-if="!c" class="cal-pad" aria-hidden="true" />
@@ -141,7 +149,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
               @click="onCell(c)"
             >
               <span class="cal-date num">{{ c.date }}</span>
-              <template v-if="c.total">
+              <template v-if="c.total && c.total.kcal > 0">
                 <span class="cal-kcal num"><i class="cal-dot" :style="{ background: STATE_COLOR[c.state] }" />{{ fmt(c.total.kcal) }}</span>
                 <span class="cal-goal num">/ {{ fmt(c.total.goal_kcal) }}</span>
                 <span class="cal-macros" aria-hidden="true">
@@ -149,8 +157,8 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
                   <span class="bar"><i :style="{ width: pct(c.total.carbs, c.total.goal_carbs), background: 'var(--carb)' }" /></span>
                   <span class="bar"><i :style="{ width: pct(c.total.fat, c.total.goal_fat), background: 'var(--fat)' }" /></span>
                 </span>
-                <span v-if="c.total.activity_count" class="cal-act num"><UIcon name="i-iconoir-running" class="size-3.5" />{{ fmt(c.total.burned) }}</span>
               </template>
+              <span v-if="c.total?.activity_count" class="cal-act num"><UIcon name="i-iconoir-running" class="size-3.5" />{{ fmt(c.total.burned) }}</span>
             </button>
           </template>
         </template>
@@ -167,8 +175,8 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
         <span class="text-sm text-muted">{{ STATE_LABEL[detail.state] }}</span>
       </div>
       <template v-if="detail.total">
-        <p class="mt-1 num"><b class="text-lg text-highlighted">{{ fmt(detail.total.kcal) }}</b> <span class="text-muted">/ {{ fmt(detail.total.goal_kcal) }} kcal</span></p>
-        <p class="text-sm text-muted num">P {{ r1(detail.total.protein) }} g · G {{ r1(detail.total.carbs) }} g · L {{ r1(detail.total.fat) }} g</p>
+        <p v-if="detail.total.kcal > 0" class="mt-1 num"><b class="text-lg text-highlighted">{{ fmt(detail.total.kcal) }}</b> <span class="text-muted">/ {{ fmt(detail.total.goal_kcal) }} kcal</span></p>
+        <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ r1(detail.total.protein) }} g · G {{ r1(detail.total.carbs) }} g · L {{ r1(detail.total.fat) }} g</p>
         <p v-if="detail.total.activity_count" class="text-sm text-muted num">{{ detail.total.activity_count }} activité(s), {{ fmt(detail.total.burned) }} kcal dépensées</p>
       </template>
       <UButton class="mt-3" block variant="soft" icon="i-iconoir-calendar" @click="emit('open', detail.day)">Ouvrir la journée</UButton>
