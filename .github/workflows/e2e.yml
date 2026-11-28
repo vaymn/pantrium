@@ -1,0 +1,58 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: pantrium
+          POSTGRES_PASSWORD: pantrium
+          POSTGRES_DB: pantrium_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pantrium"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://pantrium:pantrium@localhost:5432/pantrium_e2e
+      PANTRIUM_BIND: 127.0.0.1:8090
+      PANTRIUM_STATIC_DIR: frontend/dist
+      PANTRIUM_SECURE_COOKIE: "false"
+      PANTRIUM_ALLOWED_HOSTS: localhost
+      PANTRIUM_TZ: Europe/Paris
+      PANTRIUM_URL: http://localhost:8090
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - run: cd frontend && npm ci && npm run build
+      - run: cargo build -p pantrium-server
+      - name: Start server
+        run: |
+          echo 'mot de passe e2e' | ./target/debug/pantrium-server set-password e2e
+          ./target/debug/pantrium-server > server.log 2>&1 &
+          for _ in $(seq 30); do curl -sf localhost:8090/api/health && break; sleep 1; done
+      - run: cd e2e && npm ci && npx playwright install --with-deps chromium
+      - run: cd e2e && npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/report
+            e2e/results
+            server.log
