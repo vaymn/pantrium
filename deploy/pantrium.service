@@ -1,13 +1,18 @@
 [Unit]
 Description=Pantrium server
 After=network.target postgresql.service
+Requires=postgresql.service
 
 [Service]
 User=pantrium
-WorkingDirectory=/opt/pantrium
+Group=pantrium
 EnvironmentFile=/etc/pantrium.env
-ExecStart=/opt/pantrium/pantrium-server
+ExecStart=/opt/pantrium/bin/pantrium-server
 Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
