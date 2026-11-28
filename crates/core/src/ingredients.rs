@@ -1,0 +1,194 @@
+//! Ingredients: macros per 100 g, owned by a user.
+
+use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::{invalid, Error, Result};
+use crate::model::{check_amount, check_name, Macros};
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Ingredient {
+    pub id: Uuid,
+    pub name: String,
+    /// Per 100 g.
+    pub kcal: f64,
+    pub protein: f64,
+    pub carbs: f64,
+    pub fat: f64,
+    /// Weight of one piece in grams, if it is counted in pieces.
+    pub piece_g: Option<f64>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Ingredient {
+    /// Macros for a quantity in grams.
+    pub fn for_grams(&self, grams: f64) -> Macros {
+        let k = grams / 100.0;
+        Macros {
+            kcal: self.kcal * k,
+            protein: self.protein * k,
+            carbs: self.carbs * k,
+            fat: self.fat * k,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewIngredient {
+    /// e.g. "Riz basmati cru", "Œuf".
+    pub name: String,
+    /// Energy per 100 g, in kcal.
+    pub kcal: f64,
+    /// Protein per 100 g, in grams.
+    pub protein: f64,
+    /// Carbohydrates per 100 g, in grams.
+    pub carbs: f64,
+    /// Fat per 100 g, in grams.
+    pub fat: f64,
+    /// Weight of one piece in grams (e.g. 60 for an egg), if it is counted in pieces.
+    pub piece_g: Option<f64>,
+}
+
+/// Partial update: absent = unchanged.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IngredientPatch {
+    /// Name.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "String")]
+    pub name: Option<String>,
+    /// Energy per 100 g, in kcal.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
+    pub kcal: Option<f64>,
+    /// Protein per 100 g, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
+    pub protein: Option<f64>,
+    /// Carbohydrates per 100 g, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
+    pub carbs: Option<f64>,
+    /// Fat per 100 g, in grams.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "f64")]
+    pub fat: Option<f64>,
+    /// Weight of one piece in grams. `null` clears it.
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    #[schemars(with = "Option<f64>")]
+    pub piece_g: Option<Option<f64>>,
+}
+
+const COLS: &str = "id, name, kcal, protein, carbs, fat, piece_g, created_at";
+
+fn check_per_100g(field: &str, v: f64, max: f64) -> Result<f64> {
+    let v = check_amount(field, v)?;
+    if v > max {
+        return invalid(format!("{field} per 100 g cannot exceed {max}"));
+    }
+    Ok(v)
+}
+
+fn check_piece(v: Option<f64>) -> Result<Option<f64>> {
+    match v {
+        Some(p) if !(p.is_finite() && p > 0.0) => invalid("piece_g must be > 0"),
+        v => Ok(v),
+    }
+}
+
+/// Unique names per user: report the conflict instead of a database error.
+fn conflict(e: sqlx::Error) -> Error {
+    match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            Error::Validation("an ingredient with this name already exists".into())
+        }
+        _ => Error::Db(e),
+    }
+}
+
+pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingredient> {
+    let q = format!(
+        "INSERT INTO ingredients (user_id, name, kcal, protein, carbs, fat, piece_g)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLS}"
+    );
+    sqlx::query_as(&q)
+        .bind(user)
+        .bind(check_name(&i.name)?)
+        .bind(check_per_100g("kcal", i.kcal, 900.0)?)
+        .bind(check_per_100g("protein", i.protein, 100.0)?)
+        .bind(check_per_100g("carbs", i.carbs, 100.0)?)
+        .bind(check_per_100g("fat", i.fat, 100.0)?)
+        .bind(check_piece(i.piece_g)?)
+        .fetch_one(pool)
+        .await
+        .map_err(conflict)
+}
+
+pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Ingredient> {
+    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 AND id = $2");
+    sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Ingredient>> {
+    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 ORDER BY lower(name)");
+    Ok(sqlx::query_as(&q).bind(user).fetch_all(pool).await?)
+}
+
+pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> Result<Ingredient> {
+    let cur = get(pool, user, id).await?;
+    let q = format!(
+        "UPDATE ingredients SET name = $3, kcal = $4, protein = $5, carbs = $6, fat = $7, piece_g = $8
+         WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
+    );
+    let pick = |f: &str, v: Option<f64>, d: f64, max: f64| {
+        v.map(|v| check_per_100g(f, v, max))
+            .transpose()
+            .map(|v| v.unwrap_or(d))
+    };
+    sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .bind(match p.name {
+            Some(n) => check_name(&n)?,
+            None => cur.name,
+        })
+        .bind(pick("kcal", p.kcal, cur.kcal, 900.0)?)
+        .bind(pick("protein", p.protein, cur.protein, 100.0)?)
+        .bind(pick("carbs", p.carbs, cur.carbs, 100.0)?)
+        .bind(pick("fat", p.fat, cur.fat, 100.0)?)
+        .bind(match p.piece_g {
+            Some(v) => check_piece(v)?,
+            None => cur.piece_g,
+        })
+        .fetch_one(pool)
+        .await
+        .map_err(conflict)
+}
+
+/// Refused while a recipe uses the ingredient.
+pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
+    let r = sqlx::query("DELETE FROM ingredients WHERE user_id = $1 AND id = $2")
+        .bind(user)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.is_foreign_key_violation() => {
+                Error::Validation("this ingredient is used by a recipe".into())
+            }
+            _ => Error::Db(e),
+        })?;
+    if r.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}

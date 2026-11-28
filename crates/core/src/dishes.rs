@@ -43,6 +43,8 @@ pub struct Dish {
     pub last_used_at: Option<DateTime<Utc>>,
     /// Recurring, or batch with portions left.
     pub available: bool,
+    /// Recipe it was cooked from, if any.
+    pub recipe_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -149,7 +151,7 @@ pub struct Eaten {
 }
 
 const COLS: &str = "id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, \
-                    created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available";
+                    created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available, recipe_id";
 
 fn check_portions(field: &str, v: f64) -> Result<f64> {
     let v = check_amount(field, v)?;
