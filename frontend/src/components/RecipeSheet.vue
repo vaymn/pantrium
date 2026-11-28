@@ -38,6 +38,15 @@ function moveStep(n: number, by: -1 | 1) {
     ;(b && !b.disabled ? b : btn(-by))?.focus()
   })
 }
+// Deleting a step moves focus to the next step, the previous one, or the add button.
+const addStepBtn = ref<{ $el: HTMLElement } | null>(null)
+function removeStep(n: number) {
+  steps.value.splice(n, 1)
+  nextTick(() => {
+    const areas = stepsEl.value?.querySelectorAll('textarea')
+    ;(areas?.[Math.min(n, (areas?.length ?? 0) - 1)] ?? addStepBtn.value?.$el)?.focus()
+  })
+}
 // Enter in the last step starts a new one; Shift+Enter keeps a line break.
 function stepKeydown(e: KeyboardEvent, n: number) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || n !== steps.value.length - 1) return
@@ -109,7 +118,7 @@ function save() {
   const list = items.value.map((it) => ({ ingredient_id: it.ingredient_id, grams: num(it.grams) }))
   if (list.some((it) => !it.ingredient_id || !(it.grams > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
   const stepList = steps.value.map((s) => s.text.trim()).filter(Boolean)
-  if (stepList.some((s) => s.length > 1000)) return void (error.value = 'Une étape fait au plus 1 000 caractères.')
+  if (stepList.some((s) => [...s].length > 1000)) return void (error.value = 'Une étape fait au plus 1 000 caractères.')
   if (stepList.length > 100) return void (error.value = '100 étapes au plus.')
   const body = { name: f.name, description: f.description, portions: p, default_slot: f.default_slot || null, items: list, steps: stepList }
   run(() => (rec ? api.updateRecipe(rec.id, body) : api.createRecipe(body)))
@@ -160,14 +169,14 @@ function remove() {
       <div ref="stepsEl" class="flex flex-col gap-2">
         <div v-for="(s, n) in steps" :key="s.key" class="steprow">
           <span class="stepnum num" aria-hidden="true">{{ n + 1 }}</span>
-          <UTextarea v-model="s.text" autoresize :rows="1" maxlength="1000" :aria-label="`Étape ${n + 1}`" class="w-full" @keydown="stepKeydown($event, n)" />
+          <UTextarea v-model="s.text" autoresize :rows="1" :aria-label="`Étape ${n + 1}`" class="w-full" @keydown="stepKeydown($event, n)" />
           <div class="flex">
             <UButton color="neutral" variant="ghost" size="sm" icon="i-iconoir-nav-arrow-up" data-move="-1" :aria-label="`Monter l'étape ${n + 1}`" :disabled="n === 0" @click="moveStep(n, -1)" />
             <UButton color="neutral" variant="ghost" size="sm" icon="i-iconoir-nav-arrow-down" data-move="1" :aria-label="`Descendre l'étape ${n + 1}`" :disabled="n === steps.length - 1" @click="moveStep(n, 1)" />
-            <UButton color="neutral" variant="ghost" size="sm" icon="i-iconoir-xmark" :aria-label="`Supprimer l'étape ${n + 1}`" @click="steps.splice(n, 1)" />
+            <UButton color="neutral" variant="ghost" size="sm" icon="i-iconoir-xmark" :aria-label="`Supprimer l'étape ${n + 1}`" @click="removeStep(n)" />
           </div>
         </div>
-        <div><UButton variant="soft" icon="i-iconoir-plus" @click="addStep()">Étape</UButton></div>
+        <div><UButton ref="addStepBtn" variant="soft" icon="i-iconoir-plus" @click="addStep()">Étape</UButton></div>
       </div>
     </UFormField>
     <UFormField label="Remarques" hint="astuces, conservation, variantes"><UTextarea v-model="f.description" autoresize class="w-full" /></UFormField>

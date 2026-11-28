@@ -221,6 +221,26 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
     let other = users::ensure_user(&pool, "autre").await.unwrap();
     let r = chili(&pool, u).await;
     assert!(r.steps.is_empty());
+    let mut with_steps = NewRecipe {
+        name: "Pâtes".into(),
+        description: String::new(),
+        portions: 1.0,
+        default_slot: None,
+        items: vec![],
+        steps: vec!["  Bouillir ".into(), " ".into(), "Égoutter".into()],
+    };
+    assert_eq!(
+        recipes::create(&pool, u, with_steps.clone())
+            .await
+            .unwrap()
+            .steps,
+        ["Bouillir", "Égoutter"]
+    );
+    with_steps.steps = vec!["x".repeat(1001)];
+    assert!(matches!(
+        recipes::create(&pool, u, with_steps).await,
+        Err(Error::Validation(_))
+    ));
 
     let set = |steps: Vec<&str>| RecipePatch {
         steps: Some(steps.into_iter().map(String::from).collect()),
@@ -249,7 +269,8 @@ async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(r.steps.len(), 3);
-    assert_eq!(recipes::list(&pool, u).await.unwrap()[0].steps, r.steps);
+    let listed = recipes::list(&pool, u).await.unwrap();
+    assert_eq!(listed.iter().find(|x| x.id == r.id).unwrap().steps, r.steps);
     // Replacement reorders.
     let r = recipes::update(&pool, u, r.id, set(vec!["Servir", "Dorer"]))
         .await
@@ -309,7 +330,17 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
             .unwrap()
         }
     };
-    let multi = mk("Multi", "1. Couper\r\n\n  Cuire  \nServir\n").await;
+    let multi = mk(
+        "Multi",
+        "1. Couper\r\n\n  2) Cuire  \n- Servir\n2 oignons émincés\n",
+    )
+    .await;
+    let many = mk("Longue", Box::leak("a\n".repeat(101).into_boxed_str())).await;
+    let wide = mk(
+        "Large",
+        Box::leak(format!("a\n{}", "b".repeat(1001)).into_boxed_str()),
+    )
+    .await;
     let single = mk("Une", "Se congèle bien").await;
     let empty = mk("Vide", "").await;
     let mut conn = pool.acquire().await.unwrap();
@@ -318,11 +349,17 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
     }
     drop(conn);
     let r = recipes::get(&pool, u, multi).await.unwrap();
-    assert_eq!(r.steps, ["1. Couper", "Cuire", "Servir"]);
+    assert_eq!(r.steps, ["Couper", "Cuire", "Servir", "2 oignons émincés"]);
     assert_eq!(r.description, "");
     let r = recipes::get(&pool, u, single).await.unwrap();
     assert!(r.steps.is_empty());
     assert_eq!(r.description, "Se congèle bien");
+    // Descriptions that would break the step limits stay as remarks.
+    for id in [many, wide] {
+        let r = recipes::get(&pool, u, id).await.unwrap();
+        assert!(r.steps.is_empty());
+        assert!(!r.description.is_empty());
+    }
     assert!(recipes::get(&pool, u, empty)
         .await
         .unwrap()
