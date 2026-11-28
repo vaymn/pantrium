@@ -1,0 +1,54 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Nuxt UI "Mint" preset, CSS half (see vite.config.ts). Nunito is served from Google Fonts in index.html. */
+@theme {
+  --font-sans: 'Nunito', sans-serif;
+  --font-weight-normal: 500;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 700;
+  --font-weight-bold: 800;
+}
+
+@layer base {
+  body {
+    font-weight: 500;
+  }
+}
+
+:root {
+  --ui-radius: 0.75rem;
+}
+
+/* Olive-tinted page and surfaces (the preset's tintedNeutral). */
+:root, .light {
+  --ui-bg: var(--ui-color-neutral-50);
+  --ui-bg-muted: var(--ui-color-neutral-100);
+  --ui-text-inverted: var(--ui-color-neutral-50);
+}
+.dark {
+  /* `:root, .light` also matches <html class="dark">: restate the library's dark values. */
+  --ui-bg: var(--ui-color-neutral-900);
+  --ui-bg-muted: var(--ui-color-neutral-800);
+  --ui-text-inverted: var(--ui-color-neutral-900);
+  --ui-text-highlighted: var(--ui-color-neutral-50);
+  --ui-bg-inverted: var(--ui-color-neutral-50);
+  --ui-border-inverted: var(--ui-color-neutral-50);
+}
+
+/* App tokens for the hand-drawn charts and macro colours, mapped onto Nuxt UI's tokens.
+   Macro colours were validated per theme with the dataviz palette validator. */
+:root, .light {
+  --prot: #c2513a; --carb: #d39a1c; --fat: #3f6fb5;
+}
+.dark {
+  --prot: #e66767; --carb: #c98500; --fat: #3987e5;
+}
+:root {
+  --accent: var(--ui-primary);
+  --over: var(--ui-error);
+  --ink: var(--ui-text-highlighted);
+  --muted: var(--ui-text-muted);
+  --line: var(--ui-border);
+  --surface: var(--ui-bg-elevated);
+}

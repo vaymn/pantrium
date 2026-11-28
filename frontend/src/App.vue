@@ -13,6 +13,8 @@ import DishSheet from './components/DishSheet.vue'
 import EditSheet, { type Editing } from './components/EditSheet.vue'
 import SummaryCard from './components/SummaryCard.vue'
 import WeekChart from './components/WeekChart.vue'
+import { fr } from '@nuxt/ui/locale'
+import type { TabsItem } from '@nuxt/ui'
 import { SLOTS, addDays, parse, r0, r1, today } from './format'
 
 // `now` is today's date, kept current so the view follows midnight.
@@ -29,6 +31,11 @@ const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
 const view = ref<'day' | 'history' | 'recipes'>('day')
+const tabs: TabsItem[] = [
+  { label: 'Jour', value: 'day' },
+  { label: 'Historique', value: 'history' },
+  { label: 'Recettes', value: 'recipes' },
+]
 // Bumped after every save so the history view reloads too.
 const revision = ref(0)
 // Which creation sheet is open.
@@ -128,86 +135,93 @@ function onSaved() {
 </script>
 
 <template>
-  <main v-if="user === null"><LoginView @logged="onLogged" /></main>
-  <main v-else-if="user">
-    <nav class="topbar">
-      <div class="segmented" role="group" aria-label="Vue">
-        <button type="button" :aria-pressed="view === 'day'" @click="view = 'day'">Jour</button>
-        <button type="button" :aria-pressed="view === 'history'" @click="view = 'history'">Historique</button>
-        <button type="button" :aria-pressed="view === 'recipes'" @click="view = 'recipes'">Recettes</button>
-      </div>
-      <div class="topbar-actions">
-        <button type="button" class="linkbtn" @click="adding = 'goals'">Objectifs</button>
-        <button class="iconbtn" aria-label="Compte et accès MCP" @click="accountOpen = true">☰</button>
-      </div>
-    </nav>
-
-    <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
-    <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
-
-    <template v-else>
-    <div class="daybar">
-      <button class="iconbtn" aria-label="Jour précédent" @click="day = addDays(day, -1)">‹</button>
-      <h1>{{ title }}<small>{{ subtitle }}</small></h1>
-      <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)">›</button>
-    </div>
-
-    <p v-if="error" class="notice">{{ error }}</p>
-
-    <div v-if="summary" class="layout">
-      <SummaryCard class="area-summary" :s="summary" />
-
-      <div class="area-entries">
-      <div class="col">
-      <button type="button" class="addline" @click="adding = 'meal'">+ Ajouter un repas</button>
-      <div v-if="!summary.meals.length" class="empty">Aucun repas noté ce jour-là.</div>
-      <section v-for="g in groups" :key="g.slot" class="slot">
-        <div class="slot-head"><h2>{{ g.label }}</h2><span class="num">{{ r0(g.kcal) }} kcal</span></div>
-        <button v-for="m in g.meals" :key="m.id" type="button" class="meal" @click="editing = { kind: 'meal', item: m }">
-          <span class="name">{{ m.name }}</span>
-          <span class="kc num">{{ r0(m.kcal) }} kcal</span>
-          <span class="mac num">
-            <span class="p">P <b>{{ r1(m.protein) }}</b> g</span>
-            <span class="g">G <b>{{ r1(m.carbs) }}</b> g</span>
-            <span class="l">L <b>{{ r1(m.fat) }}</b> g</span>
-          </span>
-          <span v-if="m.note" class="note">{{ m.note }}</span>
-        </button>
-      </section>
-      </div>
-
-      <div class="col">
-      <button type="button" class="addline" @click="adding = 'activity'">+ Ajouter une activité</button>
-      <div v-if="!summary.activities.length" class="empty desktop-only">Aucune activité ce jour-là.</div>
-      <section v-if="summary.activities.length" class="slot">
-        <div class="slot-head">
-          <h2>Activité</h2>
-          <span v-if="summary.bonus.kcal > 0" class="num">bonus +{{ r0(summary.bonus.kcal) }} kcal{{ summary.bonus.kcal >= 400 ? ' (plafond)' : '' }}</span>
+  <UApp :toaster="{ position: 'bottom-center' }" :locale="fr">
+    <main v-if="user === null" class="page"><LoginView @logged="onLogged" /></main>
+    <main v-else-if="user" class="page">
+      <header class="flex items-center justify-between gap-3">
+        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" />
+        <div class="flex items-center gap-2">
+          <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="adding = 'goals'">Objectifs</UButton>
+          <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
         </div>
-        <button v-for="a in summary.activities" :key="a.id" type="button" class="meal act" @click="editing = { kind: 'activity', item: a }">
-          <span class="name">{{ a.name }}</span>
-          <span class="kc num">−{{ r0(a.kcal) }} kcal</span>
-          <span v-if="a.minutes" class="mac num">{{ r0(a.minutes) }} min</span>
-          <span v-if="a.note" class="note">{{ a.note }}</span>
-        </button>
-      </section>
-      </div>
-      </div>
+      </header>
 
-      <div class="area-week col">
-        <WeekChart :days="week" :selected="day" />
-        <DishList :dishes="dishes" :day="day" @changed="load" @open="(d) => (dishOpen = d)" />
-      </div>
-    </div>
-    <div v-else-if="!error" class="empty">Chargement…</div>
-    </template>
+      <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
+      <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
 
-    <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" @close="adding = null" @saved="onAdded" />
-    <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
-    <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
+      <template v-else>
+        <div class="flex items-center justify-between gap-2 mx-auto w-full max-w-lg">
+          <UButton variant="soft" color="neutral" icon="i-iconoir-nav-arrow-left" aria-label="Jour précédent" @click="day = addDays(day, -1)" />
+          <div class="text-center">
+            <h1 class="text-xl font-bold text-highlighted">{{ title }}</h1>
+            <p class="text-sm text-muted">{{ subtitle }}</p>
+          </div>
+          <UButton variant="soft" color="neutral" icon="i-iconoir-nav-arrow-right" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)" />
+        </div>
 
-    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" />
-    <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
-    <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
-  </main>
+        <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+
+        <div v-if="summary" class="layout">
+          <SummaryCard class="area-summary" :s="summary" />
+
+          <div class="area-entries">
+            <div class="col">
+              <UButton block size="lg" icon="i-iconoir-plus" @click="adding = 'meal'">Ajouter un repas</UButton>
+              <UEmpty v-if="!summary.meals.length" variant="soft" icon="i-iconoir-cutlery" description="Aucun repas noté ce jour-là." />
+              <UCard v-for="g in groups" :key="g.slot" class="slot">
+                <template #header>
+                  <div class="flex items-baseline justify-between">
+                    <h2 class="font-bold text-highlighted">{{ g.label }}</h2>
+                    <span class="text-sm text-muted num">{{ r0(g.kcal) }} kcal</span>
+                  </div>
+                </template>
+                <button v-for="m in g.meals" :key="m.id" type="button" class="meal" @click="editing = { kind: 'meal', item: m }">
+                  <span class="name">{{ m.name }}</span>
+                  <span class="kc num">{{ r0(m.kcal) }} kcal</span>
+                  <span class="mac num">
+                    <span class="p">P <b>{{ r1(m.protein) }}</b> g</span>
+                    <span class="g">G <b>{{ r1(m.carbs) }}</b> g</span>
+                    <span class="l">L <b>{{ r1(m.fat) }}</b> g</span>
+                  </span>
+                  <span v-if="m.note" class="note">{{ m.note }}</span>
+                </button>
+              </UCard>
+            </div>
+
+            <div class="col">
+              <UButton block size="lg" variant="soft" icon="i-iconoir-gym" @click="adding = 'activity'">Ajouter une activité</UButton>
+              <UEmpty v-if="!summary.activities.length" variant="soft" icon="i-iconoir-running" description="Aucune activité ce jour-là." class="hidden lg:flex" />
+              <UCard v-else class="slot">
+                <template #header>
+                  <div class="flex items-baseline justify-between">
+                    <h2 class="font-bold text-highlighted">Activité</h2>
+                    <span v-if="summary.bonus.kcal > 0" class="text-sm text-muted num">bonus +{{ r0(summary.bonus.kcal) }} kcal{{ summary.bonus.kcal >= 400 ? ' (plafond)' : '' }}</span>
+                  </div>
+                </template>
+                <button v-for="a in summary.activities" :key="a.id" type="button" class="meal act" @click="editing = { kind: 'activity', item: a }">
+                  <span class="name">{{ a.name }}</span>
+                  <span class="kc num">−{{ r0(a.kcal) }} kcal</span>
+                  <span v-if="a.minutes" class="mac num">{{ r0(a.minutes) }} min</span>
+                  <span v-if="a.note" class="note">{{ a.note }}</span>
+                </button>
+              </UCard>
+            </div>
+          </div>
+
+          <div class="area-week col">
+            <WeekChart :days="week" :selected="day" />
+            <DishList :dishes="dishes" :day="day" @changed="load" @open="(d) => (dishOpen = d)" />
+          </div>
+        </div>
+        <div v-else-if="!error" class="flex justify-center py-10"><UIcon name="i-iconoir-refresh" class="size-6 animate-spin text-muted" /></div>
+      </template>
+
+      <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" @close="adding = null" @saved="onAdded" />
+      <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
+      <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
+      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" @goals="accountOpen = false; adding = 'goals'" />
+      <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
+      <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
+    </main>
+  </UApp>
 </template>

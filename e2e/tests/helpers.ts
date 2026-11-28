@@ -11,5 +11,11 @@ export async function login(page: Page) {
   await page.getByLabel('Nom', { exact: true }).fill(user)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
-  await expect(page.getByRole('button', { name: 'Jour', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+}
+
+/** Picks an option in a Nuxt UI select (a listbox, not a native <select>). */
+export async function choose(page: Page, label: string, option: string) {
+  await page.getByLabel(label, { exact: true }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
 }

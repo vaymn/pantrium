@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import { r0 } from '../format'
@@ -44,26 +45,21 @@ async function save() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>Objectifs journaliers</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
+  <Sheet title="Objectifs journaliers" description="Les jours d'activité, la moitié de la dépense s'ajoute à l'objectif (400 kcal au plus), surtout en glucides." @close="emit('close')" @submit="save">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+        <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Glucides g"><UInput v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
       </div>
-      <div class="grid4">
-        <div class="field"><label for="gKcal">kcal</label><input id="gKcal" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-        <div class="field"><label for="gP">Protéines g</label><input id="gP" v-model="f.protein" type="number" inputmode="numeric" min="0" /></div>
-        <div class="field"><label for="gG">Glucides g</label><input id="gG" v-model="f.carbs" type="number" inputmode="numeric" min="0" /></div>
-        <div class="field"><label for="gL">Lipides g</label><input id="gL" v-model="f.fat" type="number" inputmode="numeric" min="0" /></div>
-      </div>
-      <p v-if="fromMacros !== null" class="hint num">
-        Les macros font {{ fromMacros }} kcal.
-        <button v-if="fromMacros !== num(f.kcal)" type="button" class="linkbtn" @click="f.kcal = fromMacros">Utiliser cette valeur</button>
-      </p>
-      <div class="field"><label for="gW">Poids (kg), pour estimer les activités</label><input id="gW" v-model="f.weight_kg" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-      <p class="hint">Les jours d'activité, la moitié de la dépense s'ajoute à l'objectif (400 kcal au plus), surtout en glucides.</p>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions"><button type="submit" class="btn primary" :disabled="busy">Enregistrer</button></div>
-    </form>
-  </div>
+    <p v-if="fromMacros !== null" class="text-sm text-muted num">
+      Les macros font {{ fromMacros }} kcal.
+      <UButton v-if="fromMacros !== num(f.kcal)" variant="link" size="sm" class="p-0" @click="f.kcal = fromMacros">Utiliser cette valeur</UButton>
+    </p>
+    <UFormField label="Poids (kg), pour estimer les activités"><UInput v-model="f.weight_kg" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions>
+      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>

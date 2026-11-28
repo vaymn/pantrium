@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { api, type Ingredient, type Recipe, type Slot } from '../api'
 import { SLOTS, r0, r1 } from '../format'
@@ -16,6 +17,12 @@ const f = reactive({
   default_slot: (rec?.default_slot ?? '') as Slot | '',
 })
 const items = ref((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, grams: i.grams as number | '' })))
+const slotItems = [{ value: 'none', label: 'Aucun' }, ...SLOTS.map(([value, label]) => ({ value, label }))]
+const slotModel = computed({
+  get: () => f.default_slot || 'none',
+  set: (v: string) => (f.default_slot = v === 'none' ? '' : (v as Slot)),
+})
+const ingredientItems = computed(() => props.ingredients.map((i) => ({ value: i.id, label: i.name })))
 const error = ref('')
 const busy = ref(false)
 const confirmDelete = ref(false)
@@ -90,51 +97,40 @@ function remove() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>{{ rec ? 'Modifier la recette' : 'Nouvelle recette' }}</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
-      </div>
-      <div class="field"><label for="rName">Nom</label><input id="rName" v-model="f.name" maxlength="80" placeholder="ex. Chili con carne" /></div>
-      <div class="grid2">
-        <div class="field"><label for="rPortions">Portions</label><input id="rPortions" v-model="f.portions" type="number" inputmode="decimal" min="0.5" step="0.5" /></div>
-        <div class="field">
-          <label for="rSlot">Moment habituel</label>
-          <select id="rSlot" v-model="f.default_slot">
-            <option value="">Aucun</option>
-            <option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option>
-          </select>
-        </div>
-      </div>
+  <Sheet :title="rec ? 'Modifier la recette' : 'Nouvelle recette'" @close="emit('close')" @submit="save">
+    <UFormField label="Nom"><UInput v-model="f.name" maxlength="80" placeholder="ex. Chili con carne" class="w-full" /></UFormField>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UFormField label="Portions"><UInput v-model="f.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="w-full" /></UFormField>
+      <UFormField label="Moment habituel"><USelect v-model="slotModel" :items="slotItems" class="w-full" /></UFormField>
+    </div>
 
-      <div class="field">
-        <label>Ingrédients</label>
-        <p v-if="!ingredients.length" class="hint">Crée d'abord tes ingrédients (macros pour 100 g).</p>
-        <div v-for="(it, n) in items" :key="n" class="itemrow">
-          <select v-model="it.ingredient_id" :aria-label="`Ingrédient ${n + 1}`">
-            <option v-for="i in ingredients" :key="i.id" :value="i.id">{{ i.name }}</option>
-          </select>
-          <input v-model="it.grams" type="number" inputmode="decimal" min="0" :aria-label="`Quantité en grammes de l'ingrédient ${n + 1}`" placeholder="g" />
-          <button type="button" class="iconbtn" :aria-label="`Retirer l'ingrédient ${n + 1}`" @click="items.splice(n, 1)">×</button>
-          <span v-if="pieces(it)" class="hint num">{{ pieces(it) }}</span>
+    <UFormField label="Ingrédients">
+      <div class="flex flex-col gap-2">
+        <p v-if="!ingredients.length" class="text-sm text-muted">Crée d'abord tes ingrédients (macros pour 100 g).</p>
+        <div v-for="(it, n) in items" :key="n" class="flex flex-col gap-1">
+          <div class="itemrow">
+            <USelect v-model="it.ingredient_id" :items="ingredientItems" :aria-label="`Ingrédient ${n + 1}`" class="w-full" />
+            <UInput v-model="it.grams" type="number" inputmode="decimal" min="0" placeholder="g" :aria-label="`Quantité en grammes de l'ingrédient ${n + 1}`" />
+            <UButton color="neutral" variant="ghost" icon="i-iconoir-xmark" :aria-label="`Retirer l'ingrédient ${n + 1}`" @click="items.splice(n, 1)" />
+          </div>
+          <span v-if="pieces(it)" class="text-xs text-muted num">{{ pieces(it) }}</span>
         </div>
-        <div class="actions">
-          <button type="button" class="btn" :disabled="!ingredients.length" @click="addItem">+ Ingrédient</button>
-          <button type="button" class="linkbtn" @click="emit('newIngredient')">Nouvel ingrédient…</button>
+        <div class="flex flex-wrap gap-2">
+          <UButton variant="soft" icon="i-iconoir-plus" :disabled="!ingredients.length" @click="addItem">Ingrédient</UButton>
+          <UButton variant="link" @click="emit('newIngredient')">Nouvel ingrédient…</UButton>
         </div>
       </div>
+    </UFormField>
 
-      <p class="hint num">
-        Total : {{ r0(total.kcal) }} kcal · P {{ r1(total.protein) }} · G {{ r1(total.carbs) }} · L {{ r1(total.fat) }} g
-        <template v-if="portions > 0"><br />Par portion : {{ r0(total.kcal / portions) }} kcal · P {{ r1(total.protein / portions) }} · G {{ r1(total.carbs / portions) }} · L {{ r1(total.fat / portions) }} g</template>
-      </p>
-      <div class="field"><label for="rDesc">Étapes, remarques</label><textarea id="rDesc" v-model="f.description" /></div>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions">
-        <button v-if="rec" type="button" class="btn danger" :disabled="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</button>
-        <button type="submit" class="btn primary" :disabled="busy">Enregistrer</button>
-      </div>
-    </form>
-  </div>
+    <p class="text-sm text-muted num">
+      Total : {{ r0(total.kcal) }} kcal · P {{ r1(total.protein) }} · G {{ r1(total.carbs) }} · L {{ r1(total.fat) }} g
+      <template v-if="portions > 0"><br />Par portion : {{ r0(total.kcal / portions) }} kcal · P {{ r1(total.protein / portions) }} · G {{ r1(total.carbs / portions) }} · L {{ r1(total.fat / portions) }} g</template>
+    </p>
+    <UFormField label="Étapes, remarques"><UTextarea v-model="f.description" autoresize class="w-full" /></UFormField>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions>
+      <UButton v-if="rec" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
+      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>
