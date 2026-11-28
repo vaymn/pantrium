@@ -61,6 +61,8 @@ body { -webkit-tap-highlight-color: transparent; }
 .ingrow { width: 100%; text-align: left; padding: 10px 0; border-top: 1px solid var(--ui-border); display: flex; flex-direction: column; }
 .ingrow:first-child { border-top: 0; }
 .itemrow { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; align-items: center; }
+.steprow { display: grid; grid-template-columns: 1.5rem 1fr auto; gap: 6px; align-items: start; }
+.stepnum { padding-top: 0.45rem; text-align: right; font-weight: 700; color: var(--ui-primary); }
 .week svg { display: block; width: 100%; height: auto; margin-top: 10px; }
 .week text { font-family: var(--font-sans); }
 

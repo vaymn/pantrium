@@ -207,9 +207,26 @@ async fn recipe_tools(pool: PgPool) {
     )
     .await;
     assert!(!err, "{riz}");
-    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "grams": 200 }] })).await;
+    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "grams": 200 }], "steps": ["Rincer", "Cuire"] })).await;
     assert!(!err, "{r}");
     assert_eq!(r["per_portion"]["kcal"], 350.0);
+    assert_eq!(r["steps"], json!(["Rincer", "Cuire"]));
+    let (err, r2) = call(
+        &c,
+        "update_recipe",
+        json!({ "id": r["id"], "changes": { "steps": ["Cuire", "Rincer"] } }),
+    )
+    .await;
+    assert!(!err, "{r2}");
+    let (_, list) = call(&c, "list_recipes", json!({})).await;
+    assert_eq!(list[0]["steps"], json!(["Cuire", "Rincer"]));
+    let (err, _) = call(
+        &c,
+        "update_recipe",
+        json!({ "id": r["id"], "changes": { "steps": null } }),
+    )
+    .await;
+    assert!(err, "null steps must be rejected");
     let (err, d) = call(&c, "cook_recipe", json!({ "recipe_id": r["id"] })).await;
     assert!(!err, "{d}");
     assert_eq!(d["portions_left"], 2.0);
