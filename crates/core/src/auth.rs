@@ -49,6 +49,14 @@ fn hash_password(password: &str) -> Result<String> {
         .map_err(|e| Error::Validation(format!("cannot hash password: {e}")))
 }
 
+/// Argon2 is deliberately slow (~50 ms, 19 MiB): run it off the async runtime threads.
+async fn verify_blocking(password: &str, hash: &str) -> bool {
+    let (p, h) = (password.to_string(), hash.to_string());
+    tokio::task::spawn_blocking(move || verify_password(&p, &h))
+        .await
+        .unwrap_or(false)
+}
+
 fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| {
         Argon2::default()
@@ -98,10 +106,10 @@ pub async fn login(pool: &PgPool, name: &str, password: &str) -> Result<Option<S
             .await?;
     let Some((id, name, Some(hash))) = row else {
         // Spend the same time as a real check so unknown names are not detectable.
-        let _ = verify_password(password, &DUMMY_HASH);
+        let _ = verify_blocking(password, &DUMMY_HASH).await;
         return Ok(None);
     };
-    if !verify_password(password, &hash) {
+    if !verify_blocking(password, &hash).await {
         return Ok(None);
     }
     let token = secret();

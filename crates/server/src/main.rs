@@ -62,12 +62,18 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
         .split(',')
         .map(|h| h.trim().to_string())
         .filter(|h| !h.is_empty())
-        .collect();
+        .collect::<Vec<_>>();
+    // An empty list would make the MCP endpoint accept any Host (no DNS rebinding protection).
+    anyhow::ensure!(
+        !allowed_hosts.is_empty(),
+        "PANTRIUM_ALLOWED_HOSTS must list at least one host"
+    );
     let state = AppState {
         pool,
         tz: pantrium_core::clock::tz_from_env()?,
         secure_cookie,
         allowed_hosts,
+        login_limiter: Default::default(),
     };
 
     let app = app(state, Some(&static_dir)).layer(tower_http::trace::TraceLayer::new_for_http());

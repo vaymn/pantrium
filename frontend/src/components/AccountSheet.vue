@@ -45,8 +45,14 @@ async function revoke(t: ApiToken) {
 }
 
 async function logout() {
-  await api.logout().catch(() => {})
-  emit('logout')
+  error.value = ''
+  try {
+    await api.logout()
+    emit('logout')
+  } catch (e) {
+    // Do not pretend to be logged out while the session is still valid on the server.
+    error.value = e instanceof Error ? `Déconnexion impossible : ${e.message}` : 'Déconnexion impossible.'
+  }
 }
 </script>
 

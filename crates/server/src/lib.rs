@@ -2,6 +2,7 @@
 //! `pantrium-core`. Every data route takes an [`AuthUser`], so nothing is reachable anonymously.
 
 mod auth;
+pub mod limit;
 
 pub use auth::{AuthUser, SESSION_COOKIE};
 
@@ -27,11 +28,13 @@ pub struct AppState {
     pub secure_cookie: bool,
     /// Hosts accepted by the MCP endpoint (DNS rebinding protection), e.g. the public domain.
     pub allowed_hosts: Vec<String>,
+    pub login_limiter: std::sync::Arc<limit::LoginLimiter>,
 }
 
 pub enum ApiError {
     Core(Error),
     Unauthorized,
+    TooManyAttempts(std::time::Duration),
 }
 
 impl From<Error> for ApiError {
@@ -43,6 +46,18 @@ impl From<Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let e = match self {
+            ApiError::TooManyAttempts(wait) => {
+                let mut r = (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(serde_json::json!({ "error": format!("trop de tentatives, réessaie dans {} s", wait.as_secs().max(1)) })),
+                )
+                    .into_response();
+                r.headers_mut().insert(
+                    axum::http::header::RETRY_AFTER,
+                    wait.as_secs().max(1).into(),
+                );
+                return r;
+            }
             ApiError::Unauthorized => {
                 return (
                     StatusCode::UNAUTHORIZED,
