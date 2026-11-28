@@ -1,0 +1,153 @@
+/* The unit after the big number keeps normal spacing whatever the number's tracking. */
+[data-design] .kcal .big span { letter-spacing: normal; }
+
+/* Three design directions for review. Each overrides the base look under html[data-design]. */
+
+/* ===================================================================================
+   A · Neutre — grouped lists like system settings: grey ground, white groups, no borders,
+   no shadows, no pills. Colour only on data.
+   =================================================================================== */
+[data-design="a"] {
+  --bg: #f2f2f4; --surface: #ffffff; --ink: #1c1c1e; --muted: #6e6e73; --line: #e5e5ea;
+  --accent: #2f6b55; --accent-ink: #ffffff; --prot: #c2513a; --carb: #d39a1c; --fat: #3f6fb5; --over: #c4302b;
+  --font-display: "Inter", system-ui, sans-serif; --font-body: "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  [data-design="a"] {
+    --bg: #000000; --surface: #1c1c1e; --ink: #f2f2f7; --muted: #98989f; --line: #2c2c2e;
+    --accent: #5cc193; --accent-ink: #062016; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6961;
+  }
+}
+[data-design="a"] body { font-size: 15px; letter-spacing: -0.005em; }
+[data-design="a"] .card, [data-design="a"] .tile { border: 0; border-radius: 12px; }
+[data-design="a"] h2, [data-design="a"] .chart figcaption { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+[data-design="a"] .kcal .big { font-weight: 600; letter-spacing: -0.02em; }
+[data-design="a"] .bonus { background: none; padding: 0; border-radius: 0; color: var(--accent); font-weight: 500; }
+[data-design="a"] .tag { border: 0; padding: 0; color: var(--muted); font-size: 12px; }
+[data-design="a"] .track { height: 6px; }
+/* Meals: one white group per slot, rows separated by hairlines. */
+[data-design="a"] .slot { gap: 0; background: var(--surface); border-radius: 12px; overflow: hidden; }
+[data-design="a"] .slot .slot-head { padding: 12px 16px 6px; }
+[data-design="a"] .meal { border: 0; border-radius: 0; border-top: 1px solid var(--line); background: none; padding: 12px 16px; }
+[data-design="a"] .slot-head + .meal { border-top: 0; }
+[data-design="a"] .meal .kc { font-weight: 600; font-family: var(--font-body); }
+[data-design="a"] .addline { border: 0; background: var(--surface); border-radius: 12px; text-align: left; padding: 14px 16px; }
+[data-design="a"] .empty { border: 0; background: var(--surface); border-radius: 12px; }
+/* Tabs: plain text, active one in ink. */
+[data-design="a"] .segmented { border: 0; background: none; padding: 0; gap: 4px; }
+[data-design="a"] .segmented button { padding: 6px 10px; border-radius: 8px; color: var(--muted); }
+[data-design="a"] .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
+[data-design="a"] .iconbtn { border: 0; border-radius: 10px; }
+[data-design="a"] .btn { border: 0; border-radius: 10px; background: var(--bg); }
+[data-design="a"] .btn.primary { background: var(--accent); }
+[data-design="a"] input, [data-design="a"] select, [data-design="a"] textarea { border: 0; background: var(--bg); border-radius: 10px; }
+[data-design="a"] .dishrow { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; }
+[data-design="a"] .dishes .week-head + .hint + .dishrow, [data-design="a"] .dishes .week-head + .dishrow { border-top: 0; }
+[data-design="a"] .stepper button { border: 0; background: var(--bg); border-radius: 8px; }
+/* Dish picker: a list instead of chips. */
+[data-design="a"] .chips { flex-direction: column; gap: 0; overflow: visible; background: var(--bg); border-radius: 10px; padding: 0; }
+[data-design="a"] .chip { max-width: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; flex-direction: row; justify-content: space-between; align-items: baseline; padding: 10px 12px; }
+[data-design="a"] .chip:first-child { border-top: 0; }
+[data-design="a"] .sheet { border-radius: 14px 14px 0 0; }
+[data-design="a"] .tooltip { border: 0; box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+
+/* ===================================================================================
+   B · Étiquette — the nutrition-facts panel: black rules, grotesque type, square corners,
+   white ground. Thick rule above totals, thin rules between lines, values right-aligned.
+   =================================================================================== */
+[data-design="b"] {
+  --bg: #ffffff; --surface: #ffffff; --ink: #111111; --muted: #555555; --line: #111111;
+  --accent: #111111; --accent-ink: #ffffff; --prot: #b8432f; --carb: #c28a10; --fat: #2f62ad; --over: #b8261e;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif; --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --rule: 1px solid var(--line); --rule-thick: 6px solid var(--line);
+}
+@media (prefers-color-scheme: dark) {
+  [data-design="b"] {
+    --bg: #111111; --surface: #111111; --ink: #f2f2f2; --muted: #a6a6a6; --line: #f2f2f2;
+    --accent: #f2f2f2; --accent-ink: #111111; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6b62;
+  }
+}
+[data-design="b"] * { border-radius: 0 !important; box-shadow: none !important; }
+[data-design="b"] h1 { font-weight: 800; letter-spacing: -0.01em; }
+[data-design="b"] h2, [data-design="b"] .chart figcaption { font-family: "Archivo Narrow", var(--font-body); font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink); }
+[data-design="b"] .card { border: 0; border-top: var(--rule-thick); padding: 10px 0 0; background: none; }
+[data-design="b"] .tile { border: 0; border-top: var(--rule); padding: 8px 0; background: none; }
+[data-design="b"] .tile b { font-weight: 800; }
+[data-design="b"] .kcal .big { font-weight: 800; font-size: 48px; letter-spacing: -0.02em; }
+[data-design="b"] .track { height: 4px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+[data-design="b"] .macros { border-top: var(--rule); padding-top: 10px; }
+[data-design="b"] .bonus { background: none; padding: 0; color: var(--ink); font-weight: 700; }
+[data-design="b"] .tag { border: 0; padding: 0; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+[data-design="b"] .slot { gap: 0; }
+[data-design="b"] .slot-head { padding: 0; border-bottom: 3px solid var(--line); padding-bottom: 4px; }
+[data-design="b"] .meal { border: 0; border-bottom: var(--rule); background: none; padding: 10px 0; }
+[data-design="b"] .meal .kc { font-weight: 800; font-family: var(--font-body); }
+[data-design="b"] .meal.act .kc { color: var(--ink); }
+[data-design="b"] .addline { border: var(--rule); background: none; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
+[data-design="b"] .empty { border: 0; border-bottom: var(--rule); text-align: left; padding: 10px 0; }
+[data-design="b"] .segmented { border: 0; background: none; padding: 0; gap: 18px; }
+[data-design="b"] .segmented button { padding: 4px 0; color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; border-bottom: 3px solid transparent; }
+[data-design="b"] .segmented button[aria-pressed="true"] { background: none; color: var(--ink); border-bottom-color: var(--ink); }
+[data-design="b"] .iconbtn, [data-design="b"] .btn, [data-design="b"] .stepper button { border: var(--rule); background: none; }
+[data-design="b"] .btn.primary { background: var(--ink); color: var(--accent-ink); border-color: var(--ink); text-transform: uppercase; letter-spacing: .04em; }
+[data-design="b"] .linkbtn { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+[data-design="b"] input, [data-design="b"] select, [data-design="b"] textarea { border: 0; border-bottom: var(--rule); background: none; padding-left: 0; }
+[data-design="b"] .dishrow { border: 0; border-bottom: var(--rule); padding: 10px 0; }
+[data-design="b"] .chips { flex-direction: column; gap: 0; overflow: visible; }
+[data-design="b"] .chip { max-width: none; border: 0; border-bottom: var(--rule); background: none; flex-direction: row; justify-content: space-between; padding: 8px 0; }
+[data-design="b"] .sheet { border-top: var(--rule-thick); }
+[data-design="b"] .tooltip { border: var(--rule); }
+[data-design="b"] .chart .grid line { stroke: color-mix(in srgb, var(--ink) 15%, transparent); }
+[data-design="b"] .ingrow { border-bottom: var(--rule); }
+
+/* ===================================================================================
+   C · Aplats — flat colour blocks: each section is a solid tinted panel, no outlines,
+   large numbers, rounded but no pills or chips.
+   =================================================================================== */
+[data-design="c"] {
+  --bg: #fafaf8; --surface: #ffffff; --ink: #1d2320; --muted: #5c655f; --line: #e6e9e4;
+  --accent: #1f6b4f; --accent-ink: #ffffff; --prot: #c2513a; --carb: #d39a1c; --fat: #3f6fb5; --over: #b3261e;
+  --tint-sum: #e3efe8; --tint-meal: #f1efe8; --tint-act: #e5edf6; --tint-dish: #f3ece4;
+  --font-display: "DM Sans", system-ui, sans-serif; --font-body: "DM Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  [data-design="c"] {
+    --bg: #111412; --surface: #1a1f1c; --ink: #e9eee9; --muted: #9aa59e; --line: #2a312d;
+    --accent: #5cc193; --accent-ink: #0d1a13; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff8a80;
+    --tint-sum: #17271f; --tint-meal: #1f1e1a; --tint-act: #18212b; --tint-dish: #241f1a;
+  }
+}
+[data-design="c"] .card, [data-design="c"] .tile { border: 0; border-radius: 20px; }
+[data-design="c"] .area-summary { background: var(--tint-sum); }
+[data-design="c"] .dishes { background: var(--tint-dish); }
+[data-design="c"] .kcal .big { font-size: 56px; font-weight: 700; letter-spacing: -0.03em; }
+[data-design="c"] h2, [data-design="c"] .chart figcaption { font-size: 15px; font-weight: 700; color: var(--ink); }
+[data-design="c"] .bonus { background: none; padding: 0; color: var(--accent); font-weight: 700; }
+[data-design="c"] .tag { border: 0; padding: 0; }
+[data-design="c"] .track { height: 8px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+[data-design="c"] .slot { gap: 0; background: var(--tint-meal); border-radius: 20px; padding: 14px 16px; }
+[data-design="c"] .col:last-child .slot { background: var(--tint-act); }
+[data-design="c"] .meal { border: 0; background: none; border-radius: 0; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+[data-design="c"] .slot-head { padding: 0 0 6px; }
+[data-design="c"] .slot-head + .meal { border-top: 0; }
+[data-design="c"] .meal .kc { font-size: 18px; }
+[data-design="c"] .addline { border: 0; background: var(--ink); color: var(--bg); border-radius: 14px; }
+[data-design="c"] .empty { border: 0; background: var(--tint-meal); border-radius: 20px; }
+[data-design="c"] .segmented { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 14px; }
+[data-design="c"] .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+[data-design="c"] .iconbtn { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+[data-design="c"] .btn { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+[data-design="c"] .btn.primary { background: var(--ink); color: var(--bg); }
+[data-design="c"] input, [data-design="c"] select, [data-design="c"] textarea { border: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+[data-design="c"] .dishrow { border: 0; background: color-mix(in srgb, var(--surface) 60%, transparent); border-radius: 14px; }
+[data-design="c"] .stepper button { border: 0; background: var(--surface); }
+[data-design="c"] .chips { flex-direction: column; gap: 6px; overflow: visible; }
+[data-design="c"] .chip { max-width: none; border: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); border-radius: 12px; flex-direction: row; justify-content: space-between; }
+[data-design="c"] .sheet { border-radius: 24px 24px 0 0; }
+[data-design="c"] .recipe { background: var(--tint-dish); }
+[data-design="c"] .tooltip { border: 0; background: var(--ink); color: var(--bg); }
+[data-design="c"] .tooltip .muted { color: color-mix(in srgb, var(--bg) 70%, transparent); }
+@media (min-width: 960px) {
+  [data-design="c"] .sheet { border-radius: 24px; }
+  [data-design="a"] .sheet { border-radius: 14px; }
+}

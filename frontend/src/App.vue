@@ -206,7 +206,7 @@ function onSaved() {
     <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
     <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
 
-    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" />
+    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" @goals="accountOpen = false; adding = 'goals'" />
     <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
     <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
   </main>

@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { api, type ApiToken, type User } from '../api'
 
 defineProps<{ user: User }>()
-const emit = defineEmits<{ close: []; logout: [] }>()
+const emit = defineEmits<{ close: []; logout: []; goals: [] }>()
 
 const tokens = ref<ApiToken[]>([])
 const name = ref('Claude')
@@ -63,6 +63,8 @@ async function logout() {
         <h2>Compte : {{ user.name }}</h2>
         <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
       </div>
+
+      <button type="button" class="btn" @click="emit('goals')">Objectifs journaliers</button>
 
       <h2>Accès MCP</h2>
       <p class="hint">URL du serveur MCP : <code>{{ mcpUrl }}</code>, avec l'en-tête <code>Authorization: Bearer &lt;token&gt;</code>.</p>

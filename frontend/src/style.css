@@ -121,6 +121,9 @@ textarea { resize: vertical; min-height: 64px; }
 @media (max-width: 480px) {
   .topbar { flex-wrap: wrap; row-gap: 8px; }
   .segmented button { padding: 8px 10px; }
+  /* Goals stay reachable from the ☰ menu; the top bar keeps one row. */
+  .topbar { flex-wrap: nowrap; }
+  .topbar-actions .linkbtn { display: none; }
 }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; padding: 3px; background: var(--surface); }
