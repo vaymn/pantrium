@@ -227,6 +227,7 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await page.keyboard.type('Cuire 20 min')
   // Move "Cuire" above "Mixer".
   await sheet.getByRole('button', { name: "Monter l'étape 3" }).click()
+  await expect(sheet.getByRole('button', { name: "Monter l'étape 2" })).toBeFocused()
   await expect(sheet.getByLabel('Étape 2', { exact: true })).toHaveValue('Cuire 20 min')
   await sheet.getByLabel('Remarques').fill('Se congèle bien')
   await page.screenshot({ path: info.outputPath('recipe-steps-editor.png') })
@@ -244,6 +245,7 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   const edit = page.getByRole('dialog', { name: 'Modifier la recette' })
   await expect(edit.getByLabel('Étape 3', { exact: true })).toHaveValue('Mixer')
   await edit.getByRole('button', { name: "Supprimer l'étape 1" }).click()
+  await expect(edit.getByLabel('Étape 1', { exact: true })).toBeFocused()
   await edit.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(card.getByText('2 étapes')).toBeVisible()
 })
