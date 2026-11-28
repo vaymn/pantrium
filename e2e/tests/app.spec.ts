@@ -54,6 +54,8 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   await page.getByLabel('Nom', { exact: true }).fill(recipe)
   await page.getByLabel('Portions', { exact: true }).fill('4')
+  // A usual slot that the test later overrides: proves both the prefill and the user's choice.
+  await choose(page, 'Moment habituel', 'Dîner')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
   await choose(page, 'Ingrédient 1', `Lentilles ${id}`)
   await page.getByLabel("Quantité en grammes de l'ingrédient 1").fill('300')
@@ -77,8 +79,23 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
   await expect(dish).toContainText('6/6')
+  // Manger opens the add-meal form prefilled; closing it consumes nothing.
   await dish.getByRole('button', { name: 'Manger' }).click()
+  const form = page.getByRole('dialog', { name: 'Ajouter un repas' })
+  await expect(form).toContainText(recipe)
+  await expect(form.getByLabel('Moment', { exact: true })).toContainText('Dîner')
+  await form.getByRole('button', { name: 'Fermer' }).click()
+  await expect(form).toBeHidden()
+  // Reload: the stock shown comes from the server, so nothing was consumed in the background.
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+  await expect(dish).toContainText('6/6')
+  await dish.getByRole('button', { name: 'Manger' }).click()
+  await choose(page, 'Moment', 'Petit-déjeuner')
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(form).toBeHidden()
   await expect(dish).toContainText('5/6')
+  await expect(page.locator('.slot', { hasText: 'Petit-déjeuner' })).toContainText(recipe)
   await expect(page.locator('.meal', { hasText: recipe })).toContainText('277 kcal')
 })
 
