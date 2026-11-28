@@ -90,8 +90,11 @@ pub struct DayTotal {
     pub carbs: f64,
     pub fat: f64,
     pub burned: f64,
-    /// kcal goal adjusted by that day's activity bonus.
+    /// Goals adjusted by that day's activity bonus.
     pub goal_kcal: f64,
+    pub goal_protein: f64,
+    pub goal_carbs: f64,
+    pub goal_fat: f64,
 }
 
 pub const MAX_RANGE_DAYS: i64 = 366;
@@ -136,6 +139,7 @@ pub async fn range(
                 fat,
             }
             .rounded();
+            let g = goals::adjusted(base.macros(), goals::activity_bonus(burned));
             DayTotal {
                 day,
                 kcal: t.kcal,
@@ -143,7 +147,10 @@ pub async fn range(
                 carbs: t.carbs,
                 fat: t.fat,
                 burned,
-                goal_kcal: base.kcal + goals::activity_bonus(burned).kcal,
+                goal_kcal: g.kcal,
+                goal_protein: g.protein,
+                goal_carbs: g.carbs,
+                goal_fat: g.fat,
             }
         })
         .collect())
