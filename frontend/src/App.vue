@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type DaySummary, type DayTotal, type Dish } from './api'
+import { api, setUnauthorizedHandler, type DaySummary, type DayTotal, type Dish, type User } from './api'
+import AccountSheet from './components/AccountSheet.vue'
+import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
 import EditSheet, { type Editing } from './components/EditSheet.vue'
@@ -14,6 +16,9 @@ const day = ref(now.value)
 const summary = ref<DaySummary | null>(null)
 const week = ref<DayTotal[]>([])
 const error = ref('')
+// undefined = checking the session, null = logged out
+const user = ref<User | null | undefined>(undefined)
+const accountOpen = ref(false)
 const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
@@ -36,6 +41,7 @@ const groups = computed(() =>
 )
 
 async function load() {
+  if (!user.value) return
   const d = day.value
   try {
     const [s, w, ds] = await Promise.all([api.day(d), api.range(addDays(d, -6), d), api.dishes()])
@@ -50,7 +56,30 @@ async function load() {
 }
 
 watch(day, load)
-onMounted(load)
+// Logged out (or session expired): drop everything shown for the previous user.
+function signedOut() {
+  user.value = null
+  accountOpen.value = false
+  dishOpen.value = undefined
+  editing.value = null
+  summary.value = null
+  week.value = []
+  dishes.value = []
+}
+setUnauthorizedHandler(signedOut)
+onMounted(async () => {
+  try {
+    user.value = await api.me()
+    load()
+  } catch {
+    user.value = null
+  }
+})
+function onLogged(u: User) {
+  user.value = u
+  error.value = ''
+  load()
+}
 // The agent logs entries through MCP: refresh when the tab comes back.
 // If the date changed while the tab was open, follow it when the user was on "today".
 function tick() {
@@ -82,11 +111,13 @@ function onSaved() {
 </script>
 
 <template>
-  <main>
+  <main v-if="user === null"><LoginView @logged="onLogged" /></main>
+  <main v-else-if="user">
     <div class="daybar">
       <button class="iconbtn" aria-label="Jour précédent" @click="day = addDays(day, -1)">‹</button>
       <h1>{{ title }}<small>{{ subtitle }}</small></h1>
       <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)">›</button>
+      <button class="iconbtn" aria-label="Compte et accès MCP" @click="accountOpen = true">☰</button>
     </div>
 
     <p v-if="error" class="notice">{{ error }}</p>
@@ -136,6 +167,7 @@ function onSaved() {
     </div>
     <div v-else-if="!error" class="empty">Chargement…</div>
 
+    <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" />
     <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
     <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
   </main>

@@ -16,6 +16,8 @@ chrono.workspace = true
 uuid.workspace = true
 axum = "0.8"
 tower-http = { version = "0.6", features = ["fs", "trace"] }
+chrono-tz = "0.10"
+pantrium-mcp = { version = "0.1.0", path = "../mcp" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

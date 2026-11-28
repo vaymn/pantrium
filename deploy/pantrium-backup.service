@@ -1,0 +1,16 @@
+[Unit]
+Description=Pantrium database backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=pantrium
+Group=pantrium
+UMask=0077
+EnvironmentFile=/etc/pantrium.env
+ExecStart=/opt/pantrium/bin/pantrium-backup
+ReadWritePaths=/var/backups/pantrium
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

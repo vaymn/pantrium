@@ -16,7 +16,7 @@ async fn main() -> anyhow::Result<()> {
     let pool = pantrium_core::connect(&database_url).await?;
     let user = pantrium_core::users::ensure_user(&pool, &user_name).await?;
 
-    let service = Pantrium::new(pool, user, tz).serve(stdio()).await?;
+    let service = Pantrium::new(pool, Some(user), tz).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }
