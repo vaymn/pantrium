@@ -28,6 +28,8 @@ const step = (by: number) => {
 const busy = ref(false)
 const error = ref('')
 async function cook() {
+  // Enter in the portions field submits too: guard against a second cook and an empty recipe.
+  if (busy.value || !props.recipe.items.length) return
   if (!valid.value) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
   busy.value = true
   error.value = ''
@@ -44,6 +46,7 @@ async function cook() {
 
 <template>
   <Sheet :title="recipe.name" @close="emit('close')" @submit="cook">
+    <UFormField :error="valid ? false : 'Un nombre positif de portions, par demi-portion.'">
     <div class="flex flex-wrap items-center gap-2">
       <UFieldGroup role="group" aria-label="Portions affichées">
         <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Moins de portions" :disabled="valid && (portions as number) <= 0.5" @click="step(-0.5)" />
@@ -53,6 +56,7 @@ async function cook() {
       <span class="text-sm text-muted">portions</span>
       <UButton v-if="changed" variant="link" color="neutral" size="sm" icon="i-iconoir-undo" @click="portions = recipe.portions">Revenir à {{ fmtPortions(recipe.portions) }}</UButton>
     </div>
+    </UFormField>
 
     <p class="text-sm text-muted num">
       Total : {{ r0(total.kcal) }} kcal · P {{ r1(total.protein) }} · G {{ r1(total.carbs) }} · L {{ r1(total.fat) }} g<br />
@@ -85,7 +89,7 @@ async function cook() {
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
     <template #actions="{ form }">
       <UButton color="neutral" variant="soft" icon="i-iconoir-edit-pencil" @click="emit('edit')">Modifier</UButton>
-      <UButton type="submit" :form="form" icon="i-iconoir-fire-flame" :loading="busy" :disabled="!recipe.items.length">Je cuisine {{ valid ? fmtPortions(portions as number) : '' }} portions</UButton>
+      <UButton type="submit" :form="form" icon="i-iconoir-fire-flame" :loading="busy" :disabled="!recipe.items.length || !valid">{{ valid ? `Je cuisine ${fmtPortions(portions as number)} portions` : 'Je cuisine' }}</UButton>
     </template>
   </Sheet>
 </template>
