@@ -8,13 +8,15 @@ const props = defineProps<{ day: string; dishes: Dish[] }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const slot = ref<Slot>(slotNow())
+// Once the user picks a slot, choosing a dish no longer overrides it.
+const slotTouched = ref(false)
 const dish = ref<Dish | null>(null)
 const qty = ref(1)
 const f = reactive({ name: '', description: '', note: '', kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '' })
 const error = ref('')
 const busy = ref(false)
 
-// Dishes usually eaten at this moment of the day first, then the most recently used.
+// Dishes usually eaten at this moment of the day first; the API already sorts by recent use.
 const available = computed(() => {
   const fit = (d: Dish) => (d.default_slot === slot.value ? 1 : 0)
   return props.dishes.filter((d) => d.available).sort((a, b) => fit(b) - fit(a))
@@ -23,22 +25,25 @@ const maxQty = computed(() => (dish.value?.kind === 'batch' ? dish.value.portion
 
 function pick(d: Dish) {
   dish.value = d
-  qty.value = 1
-  if (d.default_slot) slot.value = d.default_slot
+  // A batch may have only half a portion left.
+  qty.value = d.kind === 'batch' ? Math.min(1, d.portions_left ?? 0) : 1
+  if (d.default_slot && !slotTouched.value) slot.value = d.default_slot
 }
 
 async function save() {
   error.value = ''
+  const d = dish.value
+  const [kcal, protein, carbs, fat] = [f.kcal, f.protein, f.carbs, f.fat].map(num)
+  if (d) {
+    if (!(qty.value > 0) || qty.value > maxQty.value) return void (error.value = 'Il ne reste pas assez de portions de ce plat.')
+  } else {
+    if (!f.name.trim()) return void (error.value = 'Donne un nom au repas.')
+    if (![kcal, protein, carbs, fat].every(valid)) return void (error.value = 'Renseigne kcal, protéines, glucides et lipides (nombres positifs).')
+  }
   busy.value = true
   try {
-    if (dish.value) {
-      await api.eatDish(dish.value.id, { day: props.day, slot: slot.value, portions: qty.value })
-    } else {
-      const [kcal, protein, carbs, fat] = [f.kcal, f.protein, f.carbs, f.fat].map(num)
-      if (!f.name.trim()) throw new Error('Donne un nom au repas.')
-      if (![kcal, protein, carbs, fat].every(valid)) throw new Error('Renseigne kcal, protéines, glucides et lipides (nombres positifs).')
-      await api.createMeal({ day: props.day, slot: slot.value, name: f.name, description: f.description, kcal, protein, carbs, fat, note: f.note || null })
-    }
+    if (d) await api.eatDish(d.id, { day: props.day, slot: slot.value, portions: qty.value })
+    else await api.createMeal({ day: props.day, slot: slot.value, name: f.name, description: f.description, kcal, protein, carbs, fat, note: f.note || null })
     emit('saved')
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
@@ -57,7 +62,7 @@ async function save() {
       </div>
       <div class="field">
         <label for="mSlot">Moment</label>
-        <select id="mSlot" v-model="slot"><option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option></select>
+        <select id="mSlot" v-model="slot" @change="slotTouched = true"><option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option></select>
       </div>
 
       <template v-if="!dish">
