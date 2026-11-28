@@ -1,0 +1,14 @@
+# Dev database only. Production runs PostgreSQL inside the LXC container.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: pantrium
+      POSTGRES_PASSWORD: pantrium
+      POSTGRES_DB: pantrium
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
