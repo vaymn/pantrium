@@ -44,6 +44,34 @@ export interface DayTotal extends Macros { day: string; burned: number; goal_kca
 export type MealPatch = Partial<Pick<Meal, 'day' | 'slot' | 'name' | 'description' | 'kcal' | 'protein' | 'carbs' | 'fat'>> & { note?: string }
 export type ActivityPatch = Partial<Pick<Activity, 'day' | 'name' | 'kcal'>> & { minutes?: number | null; note?: string }
 
+export type DishKind = 'batch' | 'recurring'
+
+export interface Dish extends Macros {
+  id: string
+  kind: DishKind
+  name: string
+  description: string
+  default_slot: Slot | null
+  portions: number | null
+  portions_left: number | null
+  created_at: string
+  last_used_at: string | null
+  available: boolean
+}
+
+export interface NewDish extends Macros {
+  kind: DishKind
+  name: string
+  description?: string
+  default_slot?: Slot | null
+  portions?: number
+  macros_for?: 'portion' | 'total'
+}
+
+export type DishPatch = Partial<Macros & { name: string; description: string; portions: number; portions_left: number }> & {
+  default_slot?: Slot | null
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
@@ -68,4 +96,11 @@ export const api = {
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),
   updateActivity: (id: string, p: ActivityPatch) => req<Activity>('PATCH', `/activities/${id}`, p),
   deleteActivity: (id: string) => req<void>('DELETE', `/activities/${id}`),
+  dishes: () => req<Dish[]>('GET', '/dishes'),
+  createDish: (d: NewDish) => req<Dish>('POST', '/dishes', d),
+  updateDish: (id: string, p: DishPatch) => req<Dish>('PATCH', `/dishes/${id}`, p),
+  deleteDish: (id: string) => req<void>('DELETE', `/dishes/${id}`),
+  adjustStock: (id: string, delta: number) => req<Dish>('POST', `/dishes/${id}/stock`, { delta }),
+  eatDish: (id: string, b: { day: string; slot?: Slot; portions?: number }) =>
+    req<{ meal: Meal; dish: Dish }>('POST', `/dishes/${id}/eat`, b),
 }
