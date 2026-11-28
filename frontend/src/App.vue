@@ -8,6 +8,7 @@ import GoalsSheet from './components/GoalsSheet.vue'
 // Secondary views load on demand (they pull in UTable and the recipe editors).
 const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'))
 const RecipesView = defineAsyncComponent(() => import('./components/RecipesView.vue'))
+const CalendarView = defineAsyncComponent(() => import('./components/CalendarView.vue'))
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
@@ -31,9 +32,10 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
-const view = ref<'day' | 'history' | 'recipes'>('day')
+const view = ref<'day' | 'calendar' | 'history' | 'recipes'>('day')
 const tabs: TabsItem[] = [
   { label: 'Jour', value: 'day' },
+  { label: 'Calendrier', value: 'calendar' },
   { label: 'Historique', value: 'history' },
   { label: 'Recettes', value: 'recipes' },
 ]
@@ -129,6 +131,12 @@ onBeforeUnmount(() => {
   clearInterval(timer)
 })
 
+// From the calendar: show that day.
+function openDay(d: string) {
+  day.value = d
+  view.value = 'day'
+}
+
 function onSaved() {
   editing.value = null
   load()
@@ -149,6 +157,7 @@ function onSaved() {
 
       <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
       <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
+      <CalendarView v-else-if="view === 'calendar'" :today="now" :revision="revision" @open="openDay" />
 
       <template v-else>
         <div class="flex items-center justify-between gap-2 mx-auto w-full max-w-lg">
