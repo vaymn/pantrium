@@ -1,0 +1,161 @@
+//! Authentication: browser session cookie, or `Authorization: Bearer pnt_...` API token.
+
+use axum::{
+    extract::{FromRequestParts, Path, Request, State},
+    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use pantrium_core::auth::{self, ApiToken, User};
+use pantrium_mcp::McpUser;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{ApiError, AppState};
+
+pub const SESSION_COOKIE: &str = "pantrium_session";
+
+/// The authenticated user of a request. Rejects with 401 otherwise.
+pub struct AuthUser(pub User);
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+}
+
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, s: &AppState) -> Result<Self, ApiError> {
+        let user = if let Some(t) = bearer(&parts.headers) {
+            auth::token_user(&s.pool, t).await?
+        } else if let Some(c) = cookie(&parts.headers, SESSION_COOKIE) {
+            auth::session_user(&s.pool, c).await?
+        } else {
+            None
+        };
+        user.map(AuthUser).ok_or(ApiError::Unauthorized)
+    }
+}
+
+/// `/mcp` accepts API tokens only (no cookies), and hands the user to the MCP tools.
+pub async fn mcp_auth(State(s): State<AppState>, mut req: Request, next: Next) -> Response {
+    let user = match bearer(req.headers()) {
+        Some(t) => auth::token_user(&s.pool, t).await,
+        None => Ok(None),
+    };
+    match user {
+        Ok(Some(u)) => {
+            req.extensions_mut().insert(McpUser(u.id));
+            next.run(req).await
+        }
+        Ok(None) => {
+            let mut r = ApiError::Unauthorized.into_response();
+            r.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            r
+        }
+        Err(e) => ApiError::from(e).into_response(),
+    }
+}
+
+fn session_cookie(s: &AppState, value: &str, max_age: i64) -> HeaderValue {
+    let secure = if s.secure_cookie { "; Secure" } else { "" };
+    let c = format!(
+        "{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    );
+    HeaderValue::from_str(&c).expect("cookie is ASCII")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    name: String,
+    password: String,
+}
+
+pub async fn login(State(s): State<AppState>, Json(l): Json<Login>) -> Result<Response, ApiError> {
+    let Some(session) = auth::login(&s.pool, &l.name, &l.password).await? else {
+        return Ok((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "nom ou mot de passe incorrect" })),
+        )
+            .into_response());
+    };
+    let max_age = auth::SESSION_DAYS * 24 * 3600;
+    let mut r = Json(session.user).into_response();
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        session_cookie(&s, &session.token, max_age),
+    );
+    Ok(r)
+}
+
+pub async fn logout(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    if let Some(c) = cookie(&headers, SESSION_COOKIE) {
+        auth::logout(&s.pool, c).await?;
+    }
+    let mut r = StatusCode::NO_CONTENT.into_response();
+    r.headers_mut()
+        .insert(header::SET_COOKIE, session_cookie(&s, "", 0));
+    Ok(r)
+}
+
+pub async fn me(AuthUser(u): AuthUser) -> Json<User> {
+    Json(u)
+}
+
+pub async fn list_tokens(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+) -> Result<Json<Vec<ApiToken>>, ApiError> {
+    Ok(Json(auth::list_tokens(&s.pool, u.id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewToken {
+    name: String,
+}
+
+#[derive(Serialize)]
+pub struct CreatedToken {
+    #[serde(flatten)]
+    token: ApiToken,
+    /// Shown once.
+    secret: String,
+}
+
+pub async fn create_token(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+    Json(n): Json<NewToken>,
+) -> Result<(StatusCode, Json<CreatedToken>), ApiError> {
+    let (token, secret) = auth::create_token(&s.pool, u.id, &n.name).await?;
+    Ok((StatusCode::CREATED, Json(CreatedToken { token, secret })))
+}
+
+pub async fn revoke_token(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    auth::revoke_token(&s.pool, u.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
