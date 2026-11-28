@@ -144,9 +144,9 @@ function remove() {
     </div>
     <p v-if="perPortion" class="text-sm text-muted num">{{ perPortion }}</p>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
+    <template #actions="{ form }">
       <UButton v-if="editing" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer le plat</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer le plat</UButton>
     </template>
   </Sheet>
 </template>

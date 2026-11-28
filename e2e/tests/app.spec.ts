@@ -126,3 +126,26 @@ test('theme picker overrides the system and is remembered', async ({ page }, inf
   await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: 'Auto' }).click()
   await expect.poll(bg).toBe(systemBg)
 })
+
+test('an ingredient created from the recipe editor is saved and added to the recipe', async ({ page }) => {
+  await login(page)
+  const id = uid()
+  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
+  const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
+  await recipe.getByLabel('Nom', { exact: true }).fill(`Omelette ${id}`)
+  await recipe.getByRole('button', { name: 'Nouvel ingrédient…' }).click()
+
+  // Two windows are open: the ingredient's own Save button must save the ingredient.
+  const ingredient = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
+  await ingredient.getByLabel('Nom', { exact: true }).fill(`Œuf ${id}`)
+  await ingredient.getByLabel('kcal', { exact: true }).fill('145')
+  await ingredient.getByLabel('Protéines g', { exact: true }).fill('12.5')
+  await ingredient.getByLabel('Glucides g', { exact: true }).fill('0.7')
+  await ingredient.getByLabel('Lipides g', { exact: true }).fill('10')
+  await ingredient.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(ingredient).toBeHidden()
+
+  await expect(recipe).toBeVisible()
+  await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf ${id}`)
+})

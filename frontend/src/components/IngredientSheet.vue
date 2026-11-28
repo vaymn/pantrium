@@ -67,9 +67,9 @@ function remove() {
     </div>
     <UFormField label="Poids d'une pièce (g), facultatif"><UInput v-model="f.piece_g" type="number" inputmode="decimal" min="0" placeholder="ex. 60 pour un œuf" class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
+    <template #actions="{ form }">
       <UButton v-if="ing" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>
