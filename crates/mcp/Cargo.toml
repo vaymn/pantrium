@@ -1,0 +1,9 @@
+[package]
+name = "pantrium-mcp"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+pantrium-core = { path = "../core" }
+anyhow.workspace = true
+tokio.workspace = true
