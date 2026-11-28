@@ -15,6 +15,7 @@ declare module 'vue' {
     AddActivitySheet: typeof import('./src/components/AddActivitySheet.vue')['default']
     AddMealSheet: typeof import('./src/components/AddMealSheet.vue')['default']
     BarChart: typeof import('./src/components/BarChart.vue')['default']
+    CalendarView: typeof import('./src/components/CalendarView.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
     DishSheet: typeof import('./src/components/DishSheet.vue')['default']
     EditSheet: typeof import('./src/components/EditSheet.vue')['default']

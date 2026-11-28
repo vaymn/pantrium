@@ -54,6 +54,8 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   await page.getByLabel('Nom', { exact: true }).fill(recipe)
   await page.getByLabel('Portions', { exact: true }).fill('4')
+  // A usual slot that the test later overrides: proves both the prefill and the user's choice.
+  await choose(page, 'Moment habituel', 'Dîner')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
   await choose(page, 'Ingrédient 1', `Lentilles ${id}`)
   await page.getByLabel("Quantité en grammes de l'ingrédient 1").fill('300')
@@ -77,8 +79,23 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
   await expect(dish).toContainText('6/6')
+  // Manger opens the add-meal form prefilled; closing it consumes nothing.
   await dish.getByRole('button', { name: 'Manger' }).click()
+  const form = page.getByRole('dialog', { name: 'Ajouter un repas' })
+  await expect(form).toContainText(recipe)
+  await expect(form.getByLabel('Moment', { exact: true })).toContainText('Dîner')
+  await form.getByRole('button', { name: 'Fermer' }).click()
+  await expect(form).toBeHidden()
+  // Reload: the stock shown comes from the server, so nothing was consumed in the background.
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+  await expect(dish).toContainText('6/6')
+  await dish.getByRole('button', { name: 'Manger' }).click()
+  await choose(page, 'Moment', 'Petit-déjeuner')
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(form).toBeHidden()
   await expect(dish).toContainText('5/6')
+  await expect(page.locator('.slot', { hasText: 'Petit-déjeuner' })).toContainText(recipe)
   await expect(page.locator('.meal', { hasText: recipe })).toContainText('277 kcal')
 })
 
@@ -148,4 +165,47 @@ test('an ingredient created from the recipe editor is saved and added to the rec
 
   await expect(recipe).toBeVisible()
   await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf ${id}`)
+})
+
+test('calendar: month grid, day summary, open a day', async ({ page }, info) => {
+  await login(page)
+  // Everything date-related comes from the browser (Europe/Paris), in one call: the test runner
+  // may be in another time zone, and separate clocks could straddle midnight.
+  const { today, month, longDay } = await page.evaluate(() => {
+    const d = new Date()
+    return {
+      today: new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+      month: d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }),
+      longDay: d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }),
+    }
+  })
+  const name = `Calendrier ${uid()}`
+  const meal = { day: today, slot: 'lunch', name, kcal: 640, protein: 40, carbs: 70, fat: 20 }
+  expect((await page.request.post('/api/meals', { data: meal })).ok()).toBeTruthy()
+  const act = { day: today, name: 'Vélo', minutes: 30, kcal: 250 }
+  expect((await page.request.post('/api/activities', { data: act })).ok()).toBeTruthy()
+
+  await page.getByRole('tab', { name: 'Calendrier' }).click()
+  await expect(page.getByRole('heading', { name: new RegExp(month, 'i') })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mois suivant' })).toBeDisabled()
+
+  const cell = page.getByRole('button', { name: new RegExp(`^${longDay} :`) })
+  await expect(cell).toHaveAttribute('aria-label', /kcal sur/)
+  await expect(cell).toHaveAttribute('aria-label', /activité/)
+  await page.screenshot({ path: info.outputPath('calendar.png'), fullPage: true })
+
+  // Previous month and back.
+  await page.getByRole('button', { name: 'Mois précédent' }).click()
+  await expect(page.getByRole('heading', { name: new RegExp(month, 'i') })).toBeHidden()
+  await page.getByRole('button', { name: 'Ce mois-ci' }).click()
+  await expect(page.getByRole('heading', { name: new RegExp(month, 'i') })).toBeVisible()
+
+  await cell.click()
+  if (info.project.name === 'mobile-dark') {
+    // Phones show the day's detail first.
+    await page.screenshot({ path: info.outputPath('calendar-detail.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Ouvrir la journée' }).click()
+  }
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.meal', { hasText: name })).toBeVisible()
 })
