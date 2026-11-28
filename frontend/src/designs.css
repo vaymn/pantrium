@@ -59,7 +59,11 @@
   --bg: #ffffff; --surface: #ffffff; --ink: #111111; --muted: #555555; --line: #111111;
   --accent: #111111; --accent-ink: #ffffff; --prot: #b8432f; --carb: #c28a10; --fat: #2f62ad; --over: #b8261e;
   --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif; --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --rule: 1px solid var(--line); --rule-thick: 6px solid var(--line);
+  /* Thin rules between lines are softened; heavy rules mark totals; controls keep a crisp outline. */
+  --rule: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  --rule-thick: 3px solid var(--line);
+  --rule-mid: 2px solid var(--line);
+  --outline: 1px solid var(--line);
 }
 @media (prefers-color-scheme: dark) {
   [data-design="b"] {
@@ -76,19 +80,20 @@
 [data-design="b"] .kcal .big { font-weight: 800; font-size: 48px; letter-spacing: -0.02em; }
 [data-design="b"] .track { height: 4px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
 [data-design="b"] .macros { border-top: var(--rule); padding-top: 10px; }
+[data-design="b"] .kcal .big { font-weight: 700; }
 [data-design="b"] .bonus { background: none; padding: 0; color: var(--ink); font-weight: 700; }
 [data-design="b"] .tag { border: 0; padding: 0; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
 [data-design="b"] .slot { gap: 0; }
-[data-design="b"] .slot-head { padding: 0; border-bottom: 3px solid var(--line); padding-bottom: 4px; }
+[data-design="b"] .slot-head { padding: 0; border-bottom: var(--rule-mid); padding-bottom: 4px; }
 [data-design="b"] .meal { border: 0; border-bottom: var(--rule); background: none; padding: 10px 0; }
 [data-design="b"] .meal .kc { font-weight: 800; font-family: var(--font-body); }
 [data-design="b"] .meal.act .kc { color: var(--ink); }
-[data-design="b"] .addline { border: var(--rule); background: none; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
+[data-design="b"] .addline { border: var(--outline); background: none; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
 [data-design="b"] .empty { border: 0; border-bottom: var(--rule); text-align: left; padding: 10px 0; }
 [data-design="b"] .segmented { border: 0; background: none; padding: 0; gap: 18px; }
-[data-design="b"] .segmented button { padding: 4px 0; color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; border-bottom: 3px solid transparent; }
+[data-design="b"] .segmented button { padding: 4px 0; color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; border-bottom: 2px solid transparent; }
 [data-design="b"] .segmented button[aria-pressed="true"] { background: none; color: var(--ink); border-bottom-color: var(--ink); }
-[data-design="b"] .iconbtn, [data-design="b"] .btn, [data-design="b"] .stepper button { border: var(--rule); background: none; }
+[data-design="b"] .iconbtn, [data-design="b"] .btn, [data-design="b"] .stepper button { border: var(--outline); background: none; }
 [data-design="b"] .btn.primary { background: var(--ink); color: var(--accent-ink); border-color: var(--ink); text-transform: uppercase; letter-spacing: .04em; }
 [data-design="b"] .linkbtn { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 [data-design="b"] input, [data-design="b"] select, [data-design="b"] textarea { border: 0; border-bottom: var(--rule); background: none; padding-left: 0; }
@@ -96,7 +101,7 @@
 [data-design="b"] .chips { flex-direction: column; gap: 0; overflow: visible; }
 [data-design="b"] .chip { max-width: none; border: 0; border-bottom: var(--rule); background: none; flex-direction: row; justify-content: space-between; padding: 8px 0; }
 [data-design="b"] .sheet { border-top: var(--rule-thick); }
-[data-design="b"] .tooltip { border: var(--rule); }
+[data-design="b"] .tooltip { border: var(--outline); }
 [data-design="b"] .chart .grid line { stroke: color-mix(in srgb, var(--ink) 15%, transparent); }
 [data-design="b"] .ingrow { border-bottom: var(--rule); }
 
