@@ -28,10 +28,10 @@ const avg = computed(() => {
 </script>
 
 <template>
-  <section class="card week">
-    <div class="week-head">
-      <h2>7 derniers jours</h2>
-      <span v-if="avg !== null" class="num">moyenne {{ avg }} kcal</span>
+  <UCard class="week">
+    <div class="flex items-baseline justify-between">
+      <h2 class="font-bold text-highlighted">7 derniers jours</h2>
+      <span v-if="avg !== null" class="text-sm text-muted num">moyenne {{ avg }} kcal</span>
     </div>
     <svg :viewBox="`0 0 ${W} ${H}`" role="img" aria-label="Calories des 7 derniers jours">
       <line x1="0" :x2="W" :y1="base" :y2="base" stroke="var(--line)" />
@@ -40,8 +40,8 @@ const avg = computed(() => {
           :fill="b.over ? 'var(--over)' : 'var(--accent)'" :opacity="b.sel ? 1 : 0.55" />
         <line :x1="b.x - 3" :x2="b.x + bw + 3" :y1="b.goalY" :y2="b.goalY" stroke="var(--muted)" stroke-dasharray="3 3" />
         <text :x="b.x + bw / 2" :y="H - 6" text-anchor="middle" font-size="12"
-          :fill="b.sel ? 'var(--ink)' : 'var(--muted)'" :font-weight="b.sel ? 600 : 400">{{ b.label }}</text>
+          :fill="b.sel ? 'var(--ink)' : 'var(--muted)'" :font-weight="b.sel ? 700 : 500">{{ b.label }}</text>
       </g>
     </svg>
-  </section>
+  </UCard>
 </template>

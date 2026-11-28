@@ -69,43 +69,49 @@ async function onIngredientSaved(ing: Ingredient | null) {
 </script>
 
 <template>
-  <section class="recipes">
-    <p v-if="error" class="notice">{{ error }}</p>
-    <p v-if="notice" class="hint">{{ notice }}</p>
+  <section class="flex flex-col gap-4">
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <UAlert v-if="notice" color="success" variant="soft" :title="notice" icon="i-iconoir-check-circle" />
 
     <div class="recipes-grid">
       <div class="col">
-        <div class="week-head"><h2>Recettes</h2><button type="button" class="linkbtn" @click="recipeOpen = null">+ Nouvelle</button></div>
-        <div v-if="!recipes.length" class="empty">Aucune recette. Une recette liste des ingrédients avec leurs quantités ; la cuisiner crée un plat en portions.</div>
-        <div v-for="r in recipes" :key="r.id" class="card recipe">
-          <button type="button" class="info" @click="recipeOpen = r">
-            <b>{{ r.name }}</b>
-            <span class="num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
-            <span class="ingr">{{ r.items.map((i) => `${r0(i.grams)} g ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
-          </button>
-          <div v-if="cooking?.recipe.id === r.id" class="cook">
-            <div class="stepper" role="group" aria-label="Quantité préparée">
-              <button type="button" aria-label="Diminuer la quantité" :disabled="cooking.scale <= 0.5" @click="setScale(cooking.scale - 0.5)">−</button>
-              <output class="num">× {{ fmtPortions(cooking.scale) }}</output>
-              <button type="button" aria-label="Augmenter la quantité" @click="setScale(cooking.scale + 0.5)">+</button>
-            </div>
-            <label class="hint">Portions <input v-model.number="cooking.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="small-input" /></label>
-            <button type="button" class="btn primary small" :disabled="busy" @click="cook">Cuisiner</button>
-            <button type="button" class="linkbtn" @click="cooking = null">Annuler</button>
-          </div>
-          <button v-else type="button" class="btn small" :disabled="!r.items.length" @click="startCooking(r)">Je cuisine</button>
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-highlighted">Recettes</h2>
+          <UButton variant="ghost" size="sm" icon="i-iconoir-plus" @click="recipeOpen = null">Nouvelle</UButton>
         </div>
+        <UEmpty v-if="!recipes.length" variant="soft" icon="i-iconoir-book" description="Aucune recette. Une recette liste des ingrédients avec leurs quantités ; la cuisiner crée un plat en portions." />
+        <UCard v-for="r in recipes" :key="r.id" class="recipe">
+          <button type="button" class="flex w-full flex-col text-left" @click="recipeOpen = r">
+            <b class="text-highlighted">{{ r.name }}</b>
+            <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
+            <span class="text-sm italic text-muted">{{ r.items.map((i) => `${r0(i.grams)} g ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
+          </button>
+          <div v-if="cooking?.recipe.id === r.id" class="mt-3 flex flex-wrap items-center gap-3">
+            <UFieldGroup role="group" aria-label="Quantité préparée">
+              <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Diminuer la quantité" :disabled="cooking.scale <= 0.5" @click="setScale(cooking.scale - 0.5)" />
+              <UButton color="neutral" variant="soft" class="num min-w-14 justify-center" tabindex="-1">× {{ fmtPortions(cooking.scale) }}</UButton>
+              <UButton color="neutral" variant="soft" icon="i-iconoir-plus" aria-label="Augmenter la quantité" @click="setScale(cooking.scale + 0.5)" />
+            </UFieldGroup>
+            <UFormField label="Portions" orientation="horizontal"><UInput v-model.number="cooking.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="w-24" /></UFormField>
+            <UButton :loading="busy" @click="cook">Cuisiner</UButton>
+            <UButton variant="link" color="neutral" @click="cooking = null">Annuler</UButton>
+          </div>
+          <UButton v-else class="mt-3" size="sm" variant="soft" icon="i-iconoir-fire-flame" :disabled="!r.items.length" @click="startCooking(r)">Je cuisine</UButton>
+        </UCard>
       </div>
 
       <div class="col">
-        <div class="week-head"><h2>Ingrédients</h2><button type="button" class="linkbtn" @click="ingredientOpen = null">+ Nouveau</button></div>
-        <div v-if="!ingredients.length" class="empty">Aucun ingrédient.</div>
-        <div v-else class="card">
-          <button v-for="i in ingredients" :key="i.id" type="button" class="ingrow" @click="ingredientOpen = i">
-            <b>{{ i.name }}</b>
-            <span class="num">{{ r0(i.kcal) }} kcal · P {{ r1(i.protein) }} · G {{ r1(i.carbs) }} · L {{ r1(i.fat) }} / 100 g{{ i.piece_g ? ` · pièce ${r0(i.piece_g)} g` : '' }}</span>
-          </button>
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-highlighted">Ingrédients</h2>
+          <UButton variant="ghost" size="sm" icon="i-iconoir-plus" @click="ingredientOpen = null">Nouveau</UButton>
         </div>
+        <UEmpty v-if="!ingredients.length" variant="soft" icon="i-iconoir-leaf" description="Aucun ingrédient." />
+        <UCard v-else>
+          <button v-for="i in ingredients" :key="i.id" type="button" class="ingrow" @click="ingredientOpen = i">
+            <b class="text-highlighted">{{ i.name }}</b>
+            <span class="text-sm text-muted num">{{ r0(i.kcal) }} kcal · P {{ r1(i.protein) }} · G {{ r1(i.carbs) }} · L {{ r1(i.fat) }} / 100 g{{ i.piece_g ? ` · pièce ${r0(i.piece_g)} g` : '' }}</span>
+          </button>
+        </UCard>
       </div>
     </div>
 

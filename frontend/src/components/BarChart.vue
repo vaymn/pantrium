@@ -68,7 +68,7 @@ const tip = computed(() => {
 
 <template>
   <figure class="chart">
-    <figcaption>{{ title }}</figcaption>
+    <figcaption class="mb-2 font-bold text-highlighted">{{ title }}</figcaption>
     <div ref="plot" class="chart-plot">
       <svg :viewBox="`0 0 ${W} ${H}`" role="img" :aria-label="`${title}, ${bars.length} jours`" @mouseleave="hover = null">
         <g class="grid">

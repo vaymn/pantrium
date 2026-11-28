@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { reactive, ref } from 'vue'
 import { api, type Activity, type Meal } from '../api'
 import { SLOTS, r0, r1 } from '../format'
@@ -20,6 +21,7 @@ const f = reactive({
   fat: isMeal ? r1((src as Meal).fat) : 0,
   minutes: !isMeal ? ((src as Activity).minutes ?? null) : null,
 })
+const slotItems = SLOTS.map(([value, label]) => ({ value, label }))
 const error = ref('')
 const busy = ref(false)
 const confirmDelete = ref(false)
@@ -72,33 +74,26 @@ function remove() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')" @keydown.esc="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>{{ isMeal ? 'Modifier le repas' : "Modifier l'activité" }}</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
+  <Sheet :title="isMeal ? 'Modifier le repas' : 'Modifier l\'activité'" @close="emit('close')" @submit="save">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UFormField :label="isMeal ? 'Nom' : 'Activité'"><UInput v-model="f.name" maxlength="80" class="w-full" /></UFormField>
+      <UFormField v-if="isMeal" label="Moment"><USelect v-model="f.slot" :items="slotItems" class="w-full" /></UFormField>
+      <UFormField v-else label="Durée (min)"><UInput v-model="f.minutes" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+    </div>
+    <template v-if="isMeal">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+        <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Glucides g"><UInput v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
       </div>
-      <div class="grid2">
-        <div class="field"><label for="eName">{{ isMeal ? 'Nom' : 'Activité' }}</label><input id="eName" v-model="f.name" maxlength="80" /></div>
-        <div v-if="isMeal" class="field">
-          <label for="eSlot">Moment</label>
-          <select id="eSlot" v-model="f.slot"><option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option></select>
-        </div>
-        <div v-else class="field"><label for="eMin">Durée (min)</label><input id="eMin" v-model="f.minutes" type="number" inputmode="numeric" min="0" /></div>
-      </div>
-      <div v-if="isMeal" class="grid4">
-        <div class="field"><label for="eKcal">kcal</label><input id="eKcal" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-        <div class="field"><label for="eP">Protéines g</label><input id="eP" v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="eG">Glucides g</label><input id="eG" v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="eL">Lipides g</label><input id="eL" v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-      </div>
-      <div v-else class="field"><label for="eKcalA">Dépense estimée (kcal)</label><input id="eKcalA" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-      <div class="field"><label for="eNote">Note (hypothèse d'estimation)</label><textarea id="eNote" v-model="f.note" /></div>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions">
-        <button type="button" class="btn danger" :disabled="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</button>
-        <button type="submit" class="btn primary" :disabled="busy">Enregistrer</button>
-      </div>
-    </form>
-  </div>
+    </template>
+    <UFormField v-else label="Dépense estimée (kcal)"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+    <UFormField label="Note (hypothèse d'estimation)"><UTextarea v-model="f.note" autoresize class="w-full" /></UFormField>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions="{ form }">
+      <UButton color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>
