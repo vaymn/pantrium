@@ -3,6 +3,7 @@
 
 pub mod activities;
 pub mod clock;
+pub mod dishes;
 pub mod error;
 pub mod goals;
 pub mod meals;
