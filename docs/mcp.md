@@ -1,0 +1,51 @@
+# Serveur MCP
+
+Le serveur MCP (`pantrium-mcp`) est l'interface principale : l'agent estime les apports et les
+dépenses, puis les enregistre. Il note son hypothèse d'estimation dans `note`.
+
+Transport actuel : **stdio** (local). Le transport HTTP distant avec authentification arrive au jalon M3.
+
+## Build
+
+```sh
+cargo build --release -p pantrium-mcp   # binaire : target/release/pantrium-mcp
+```
+
+Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_DEFAULT_USER` (défaut : `default`,
+doit correspondre à celui du serveur HTTP pour voir les mêmes données). Les migrations sont
+appliquées au démarrage.
+
+## Claude Code
+
+```sh
+claude mcp add pantrium \
+  -e DATABASE_URL=postgres://pantrium:pantrium@localhost:5432/pantrium \
+  -- /chemin/vers/pantrium/target/release/pantrium-mcp
+```
+
+## Claude Desktop
+
+Dans `claude_desktop_config.json` :
+
+```json
+{
+  "mcpServers": {
+    "pantrium": {
+      "command": "/chemin/vers/pantrium/target/release/pantrium-mcp",
+      "env": { "DATABASE_URL": "postgres://pantrium:pantrium@localhost:5432/pantrium" }
+    }
+  }
+}
+```
+
+## Outils
+
+| Outil | Rôle |
+|---|---|
+| `log_meal`, `update_meal`, `delete_meal` | Repas (mise à jour partielle : seuls les champs fournis changent) |
+| `log_activity`, `update_activity`, `delete_activity` | Activités (kcal dépensées en plus d'une journée normale) |
+| `day_summary` | Bilan du jour : totaux, objectifs ajustés par le bonus d'activité, reste, repas et activités avec leurs ids |
+| `history` | Totaux par jour sur une période (un an maximum) |
+| `get_goals`, `set_goals` | Objectifs journaliers et poids |
+
+Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui (heure locale du serveur MCP).
