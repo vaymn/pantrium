@@ -7,8 +7,10 @@ pub mod clock;
 pub mod dishes;
 pub mod error;
 pub mod goals;
+pub mod ingredients;
 pub mod meals;
 pub mod model;
+pub mod recipes;
 pub mod summary;
 pub mod users;
 
