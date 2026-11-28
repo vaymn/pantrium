@@ -44,6 +44,12 @@ const tabs: TabsItem[] = [
 const revision = ref(0)
 // Which creation sheet is open.
 const adding = ref<'meal' | 'activity' | 'goals' | null>(null)
+// Dish preselected in the add-meal form (Manger in the dish list).
+const eating = ref<Dish | null>(null)
+function eatDish(d: Dish) {
+  eating.value = d
+  adding.value = 'meal'
+}
 function onAdded() {
   adding.value = null
   revision.value++
@@ -91,6 +97,7 @@ function signedOut() {
   dishOpen.value = undefined
   editing.value = null
   adding.value = null
+  eating.value = null
   view.value = 'day'
   summary.value = null
   week.value = []
@@ -179,7 +186,7 @@ function onSaved() {
 
           <div class="area-entries">
             <div class="col">
-              <UButton block size="lg" icon="i-iconoir-plus" @click="adding = 'meal'">Ajouter un repas</UButton>
+              <UButton block size="lg" icon="i-iconoir-plus" @click="eating = null; adding = 'meal'">Ajouter un repas</UButton>
               <UEmpty v-if="!summary.meals.length" variant="soft" icon="i-iconoir-cutlery" description="Aucun repas noté ce jour-là." />
               <UCard v-for="g in groups" :key="g.slot" class="slot">
                 <template #header>
@@ -223,13 +230,13 @@ function onSaved() {
 
           <div class="area-week col">
             <WeekChart :days="week" :selected="day" />
-            <DishList :dishes="dishes" :day="day" @changed="load" @open="(d) => (dishOpen = d)" />
+            <DishList :dishes="dishes" @changed="load" @open="(d) => (dishOpen = d)" @eat="eatDish" />
           </div>
         </div>
         <div v-else-if="!error" class="flex justify-center py-10"><UIcon name="i-iconoir-refresh" class="size-6 animate-spin text-muted" /></div>
       </template>
 
-      <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" @close="adding = null" @saved="onAdded" />
+      <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" :dish="eating" @close="adding = null; eating = null" @saved="eating = null; onAdded()" />
       <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
       <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
       <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" @goals="accountOpen = false; adding = 'goals'" />

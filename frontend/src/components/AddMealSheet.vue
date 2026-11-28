@@ -5,7 +5,8 @@ import { api, type Dish, type Slot } from '../api'
 import { SLOTS, fmtPortions, r0, r1, slotNow } from '../format'
 import { num, valid } from '../numbers'
 
-const props = defineProps<{ day: string; dishes: Dish[] }>()
+// `dish`: preselected when opened from a dish's Manger button.
+const props = defineProps<{ day: string; dishes: Dish[]; dish?: Dish | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const slot = ref<Slot>(slotNow())
@@ -23,7 +24,9 @@ const available = computed(() => {
   const fit = (d: Dish) => (d.default_slot === slot.value ? 1 : 0)
   return props.dishes.filter((d) => d.available).sort((a, b) => fit(b) - fit(a))
 })
-const maxQty = computed(() => (dish.value?.kind === 'batch' ? dish.value.portions_left ?? 0 : Infinity))
+// The list may reload while the form is open (the agent eats too): use the latest stock.
+const current = computed(() => props.dishes.find((x) => x.id === dish.value?.id) ?? dish.value)
+const maxQty = computed(() => (current.value?.kind === 'batch' ? current.value.portions_left ?? 0 : Infinity))
 
 function pick(d: Dish) {
   dish.value = d
@@ -31,6 +34,8 @@ function pick(d: Dish) {
   qty.value = d.kind === 'batch' ? Math.min(1, d.portions_left ?? 0) : 1
   if (d.default_slot && !slotTouched.value) slot.value = d.default_slot
 }
+
+if (props.dish) pick(props.dish)
 
 async function save() {
   error.value = ''
@@ -56,7 +61,7 @@ async function save() {
 </script>
 
 <template>
-  <Sheet title="Ajouter un repas" @close="emit('close')" @submit="save">
+  <Sheet title="Ajouter un repas" :description="dish ? 'Vérifie le moment de la journée, puis enregistre.' : undefined" @close="emit('close')" @submit="save">
     <UFormField label="Moment"><USelect v-model="slot" :items="slotItems" class="w-full" @update:model-value="slotTouched = true" /></UFormField>
 
     <template v-if="!dish">
