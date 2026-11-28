@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type DaySummary, type DayTotal } from './api'
+import { api, type DaySummary, type DayTotal, type Dish } from './api'
+import DishList from './components/DishList.vue'
+import DishSheet from './components/DishSheet.vue'
 import EditSheet, { type Editing } from './components/EditSheet.vue'
 import SummaryCard from './components/SummaryCard.vue'
 import WeekChart from './components/WeekChart.vue'
@@ -13,6 +15,9 @@ const summary = ref<DaySummary | null>(null)
 const week = ref<DayTotal[]>([])
 const error = ref('')
 const editing = ref<Editing | null>(null)
+const dishes = ref<Dish[]>([])
+// undefined = closed, null = new dish
+const dishOpen = ref<Dish | null | undefined>(undefined)
 
 const title = computed(() => {
   const t = now.value
@@ -33,10 +38,11 @@ const groups = computed(() =>
 async function load() {
   const d = day.value
   try {
-    const [s, w] = await Promise.all([api.day(d), api.range(addDays(d, -6), d)])
+    const [s, w, ds] = await Promise.all([api.day(d), api.range(addDays(d, -6), d), api.dishes()])
     if (d !== day.value) return
     summary.value = s
     week.value = w
+    dishes.value = ds
     error.value = ''
   } catch {
     if (d === day.value) error.value = "Impossible de joindre l'API."
@@ -123,10 +129,14 @@ function onSaved() {
       </div>
       </div>
 
-      <WeekChart class="area-week" :days="week" :selected="day" />
+      <div class="area-week col">
+        <WeekChart :days="week" :selected="day" />
+        <DishList :dishes="dishes" :day="day" @changed="load" @open="(d) => (dishOpen = d)" />
+      </div>
     </div>
     <div v-else-if="!error" class="empty">Chargement…</div>
 
+    <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
     <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
   </main>
 </template>

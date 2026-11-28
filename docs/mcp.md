@@ -47,6 +47,10 @@ Dans `claude_desktop_config.json` :
 | `day_summary` | Bilan du jour : totaux, objectifs ajustés par le bonus d'activité, reste, repas et activités avec leurs ids |
 | `history` | Totaux par jour sur une période (un an maximum) |
 | `get_goals`, `set_goals` | Objectifs journaliers et poids |
+| `list_dishes` | Plats préparés (batch avec portions restantes, récurrents), disponibles d'abord. Macros par portion |
+| `create_dish`, `update_dish`, `delete_dish` | Plats. Batch : `portions` + `macros_for: total` pour donner les valeurs du plat entier. `update_dish` : `{ id, changes }`, `portions_left` pour corriger le stock |
+| `adjust_dish_stock` | Ajoute ou retire des portions du stock sans repas (`delta` relatif, borné entre 0 et le total), appliqué sous verrou |
+| `eat_dish` | Enregistre N portions (pas de 0,5) d'un plat comme repas et les décompte du stock, en une transaction. Supprimer ce repas restitue les portions |
 
 Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.
 Dans `changes`, `null` n'est accepté que pour les champs effaçables (`minutes`, `weight_kg`, `note`) et les efface ; ailleurs il est refusé. Une `note` vide efface aussi la note. Chaque champ chiffré décrit son unité dans le schéma (kcal, grammes, minutes, kg).
