@@ -86,6 +86,13 @@ async function onIngredientSaved(ing: Ingredient | null) {
             <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
             <span class="text-sm italic text-muted">{{ r.items.map((i) => `${r0(i.grams)} g ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
           </button>
+          <details v-if="r.steps.length || r.description" class="steps mt-2">
+            <summary class="cursor-pointer text-sm font-semibold text-primary">{{ r.steps.length ? `${r.steps.length} étape${r.steps.length > 1 ? 's' : ''}` : 'Remarques' }}</summary>
+            <ol v-if="r.steps.length" class="mt-2 flex list-decimal flex-col gap-1 ps-6 text-sm">
+              <li v-for="(s, n) in r.steps" :key="n" class="whitespace-pre-line">{{ s }}</li>
+            </ol>
+            <p v-if="r.description" class="mt-2 whitespace-pre-line text-sm text-muted"><b v-if="r.steps.length">Remarques : </b>{{ r.description }}</p>
+          </details>
           <div v-if="cooking?.recipe.id === r.id" class="mt-3 flex flex-wrap items-center gap-3">
             <UFieldGroup role="group" aria-label="Quantité préparée">
               <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Diminuer la quantité" :disabled="cooking.scale <= 0.5" @click="setScale(cooking.scale - 0.5)" />

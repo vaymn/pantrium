@@ -27,6 +27,7 @@ async fn chili(pool: &PgPool, u: Uuid) -> recipes::Recipe {
         description: String::new(),
         portions: 4.0,
         default_slot: None,
+        steps: vec![],
         items: vec![
             ItemInput {
                 ingredient_id: beef.id,
@@ -116,6 +117,7 @@ async fn foreign_ingredients_are_rejected(pool: PgPool) {
         description: String::new(),
         portions: 1.0,
         default_slot: None,
+        steps: vec![],
         items: vec![ItemInput {
             ingredient_id: theirs.id,
             grams: 100.0,
@@ -210,4 +212,120 @@ async fn deleting_a_user_cascades_through_recipes(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn steps_are_ordered_replaced_and_validated(pool: PgPool) {
+    use pantrium_core::recipes::RecipePatch;
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    let r = chili(&pool, u).await;
+    assert!(r.steps.is_empty());
+
+    let set = |steps: Vec<&str>| RecipePatch {
+        steps: Some(steps.into_iter().map(String::from).collect()),
+        ..Default::default()
+    };
+    // Trimmed, empty steps dropped, order kept.
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        set(vec![" Dorer ", "", "Mijoter", "  ", "Servir"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.steps, ["Dorer", "Mijoter", "Servir"]);
+    // A patch without steps keeps them; the list reads back the same way.
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            description: Some("Se congèle bien".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.steps.len(), 3);
+    assert_eq!(recipes::list(&pool, u).await.unwrap()[0].steps, r.steps);
+    // Replacement reorders.
+    let r = recipes::update(&pool, u, r.id, set(vec!["Servir", "Dorer"]))
+        .await
+        .unwrap();
+    assert_eq!(r.steps, ["Servir", "Dorer"]);
+
+    // Limits; a refused update leaves the steps unchanged.
+    let long = "x".repeat(1001);
+    assert!(matches!(
+        recipes::update(&pool, u, r.id, set(vec![&long])).await,
+        Err(Error::Validation(_))
+    ));
+    let many = vec!["a"; 101];
+    assert!(matches!(
+        recipes::update(&pool, u, r.id, set(many)).await,
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(
+        recipes::get(&pool, u, r.id).await.unwrap().steps,
+        ["Servir", "Dorer"]
+    );
+    recipes::update(&pool, u, r.id, set(vec!["a"; 100]))
+        .await
+        .unwrap();
+
+    // Other users see and change nothing.
+    assert!(recipes::list(&pool, other).await.unwrap().is_empty());
+    assert!(matches!(
+        recipes::update(&pool, other, r.id, set(vec!["volé"])).await,
+        Err(Error::NotFound)
+    ));
+    assert_eq!(recipes::get(&pool, u, r.id).await.unwrap().steps.len(), 100);
+}
+
+/// Migration 0005 splits multi-line descriptions into steps.
+#[sqlx::test(migrations = false)]
+async fn migration_splits_descriptions_into_steps(pool: PgPool) {
+    use sqlx::migrate::Migrate;
+    let mut conn = pool.acquire().await.unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version < 5) {
+        conn.apply(m).await.unwrap();
+    }
+    drop(conn);
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let mk = |name: &'static str, desc: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO recipes (user_id, name, description, portions) VALUES ($1, $2, $3, 1) RETURNING id",
+            )
+            .bind(u)
+            .bind(name)
+            .bind(desc)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let multi = mk("Multi", "1. Couper\r\n\n  Cuire  \nServir\n").await;
+    let single = mk("Une", "Se congèle bien").await;
+    let empty = mk("Vide", "").await;
+    let mut conn = pool.acquire().await.unwrap();
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version >= 5) {
+        conn.apply(m).await.unwrap();
+    }
+    drop(conn);
+    let r = recipes::get(&pool, u, multi).await.unwrap();
+    assert_eq!(r.steps, ["1. Couper", "Cuire", "Servir"]);
+    assert_eq!(r.description, "");
+    let r = recipes::get(&pool, u, single).await.unwrap();
+    assert!(r.steps.is_empty());
+    assert_eq!(r.description, "Se congèle bien");
+    assert!(recipes::get(&pool, u, empty)
+        .await
+        .unwrap()
+        .steps
+        .is_empty());
 }
