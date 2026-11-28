@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::dishes::{self, Dish, DishKind, MacrosFor, NewDish};
 use crate::error::{invalid, Error, Result};
-use crate::model::{check_amount, check_name, Macros, Slot};
+use crate::model::{check_amount, check_name, Macros, Slot, NAME_MAX};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RecipeItem {
@@ -105,6 +105,14 @@ pub struct CookRecipe {
     pub scale: f64,
     /// Portions actually made; defaults to the recipe's portions × scale.
     pub portions: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateRecipe {
+    pub recipe_id: Uuid,
+    /// Name of the copy; default "<name> (copie)", numbered if already taken.
+    pub name: Option<String>,
 }
 
 fn one() -> f64 {
@@ -389,6 +397,85 @@ pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// "<base> (copie)", then "(copie 2)", "(copie 3)"… : the first one not in `taken` (lowercase).
+/// A previous copy suffix is dropped from the base, and the base is shortened to fit NAME_MAX.
+fn copy_name(name: &str, taken: &std::collections::HashSet<String>) -> String {
+    let mut base = name.trim();
+    if let Some(i) = base.rfind(" (copie") {
+        let rest = &base[i + " (copie".len()..];
+        let num = rest.strip_suffix(')').map(|n| n.trim());
+        if num.is_some_and(|n| n.is_empty() || n.chars().all(|c| c.is_ascii_digit())) && i > 0 {
+            base = &base[..i];
+        }
+    }
+    (1..)
+        .map(|n| {
+            let suffix = if n == 1 {
+                " (copie)".to_string()
+            } else {
+                format!(" (copie {n})")
+            };
+            let keep = NAME_MAX.saturating_sub(suffix.chars().count());
+            let b: String = base.chars().take(keep).collect();
+            format!("{}{suffix}", b.trim_end())
+        })
+        .find(|c| !taken.contains(&c.to_lowercase()))
+        .expect("an unused copy number exists")
+}
+
+/// Copies a recipe with its ingredients, steps and remarks, in one transaction.
+pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<Recipe> {
+    let given = d.name.as_deref().map(check_name).transpose()?;
+    let mut tx = pool.begin().await?;
+    let src: String =
+        sqlx::query_scalar("SELECT name FROM recipes WHERE user_id = $1 AND id = $2 FOR SHARE")
+            .bind(user)
+            .bind(d.recipe_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(Error::NotFound)?;
+    let name = match given {
+        Some(n) => n,
+        None => {
+            let taken: Vec<String> =
+                sqlx::query_scalar("SELECT lower(name) FROM recipes WHERE user_id = $1")
+                    .bind(user)
+                    .fetch_all(&mut *tx)
+                    .await?;
+            copy_name(&src, &taken.into_iter().collect())
+        }
+    };
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO recipes (user_id, name, description, portions, default_slot)
+         SELECT user_id, $3, description, portions, default_slot FROM recipes WHERE user_id = $1 AND id = $2
+         RETURNING id",
+    )
+    .bind(user)
+    .bind(d.recipe_id)
+    .bind(&name)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO recipe_items (recipe_id, position, ingredient_id, grams)
+         SELECT $2, position, ingredient_id, grams FROM recipe_items WHERE recipe_id = $1",
+    )
+    .bind(d.recipe_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO recipe_steps (recipe_id, position, text)
+         SELECT $2, position, text FROM recipe_steps WHERE recipe_id = $1",
+    )
+    .bind(d.recipe_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    let recipe = get_in(&mut tx, user, id).await?;
+    tx.commit().await?;
+    Ok(recipe)
+}
+
 fn fmt_grams(g: f64) -> String {
     if g >= 1000.0 && (g % 100.0) == 0.0 {
         format!("{} kg", g / 1000.0)
@@ -468,4 +555,45 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     .await?;
     tx.commit().await?;
     Ok(dish)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn taken(names: &[&str]) -> HashSet<String> {
+        names.iter().map(|n| n.to_lowercase()).collect()
+    }
+
+    #[test]
+    fn copy_names() {
+        assert_eq!(copy_name("Chili", &taken(&["Chili"])), "Chili (copie)");
+        assert_eq!(
+            copy_name("Chili", &taken(&["Chili", "chili (COPIE)"])),
+            "Chili (copie 2)"
+        );
+        // Copying a copy numbers it instead of stacking suffixes.
+        assert_eq!(
+            copy_name("Chili (copie)", &taken(&["Chili", "Chili (copie)"])),
+            "Chili (copie 2)"
+        );
+        assert_eq!(
+            copy_name(
+                "Chili (copie 2)",
+                &taken(&["Chili (copie)", "Chili (copie 2)"])
+            ),
+            "Chili (copie 3)"
+        );
+        // Not a copy suffix: kept.
+        assert_eq!(
+            copy_name("Pâte (copieuse)", &taken(&[])),
+            "Pâte (copieuse) (copie)"
+        );
+        // Long names are shortened to fit.
+        let long = "x".repeat(NAME_MAX);
+        let c = copy_name(&long, &taken(&[]));
+        assert_eq!(c.chars().count(), NAME_MAX);
+        assert!(c.ends_with(" (copie)"));
+    }
 }

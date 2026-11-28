@@ -81,6 +81,7 @@ Dans `claude_desktop_config.json` :
 | `eat_dish` | Enregistre N portions (pas de 0,5) d'un plat comme repas et les décompte du stock, en une transaction. Supprimer ce repas restitue les portions |
 | `list_ingredients`, `create_ingredient`, `update_ingredient`, `delete_ingredient` | Ingrédients, macros pour 100 g (+ poids d'une pièce). Noms uniques ; suppression refusée si une recette l'utilise |
 | `list_recipes`, `create_recipe`, `update_recipe`, `delete_recipe` | Recettes : ingrédients en grammes, macros totales et par portion calculées, `steps` (liste ordonnée d'instructions, 100 au plus, 1 000 caractères chacune), `description` = remarques (astuces, conservation). `items` et `steps` remplacent chacun toute la liste |
+| `duplicate_recipe` | Copie une recette (ingrédients, étapes, remarques) pour en faire une variante ; nom par défaut « <nom> (copie) », numéroté si déjà pris |
 | `cook_recipe` | Cuisine une recette : crée un plat batch (totaux × `scale`, divisés en `portions` ; par défaut portions de la recette × `scale`, arrondies à la demi-portion), en une transaction |
 
 Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.

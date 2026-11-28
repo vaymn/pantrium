@@ -150,6 +150,7 @@ pub fn router(state: AppState) -> Router {
             get(get_recipe).patch(update_recipe).delete(delete_recipe),
         )
         .route("/recipes/{id}/cook", post(cook_recipe))
+        .route("/recipes/{id}/duplicate", post(duplicate_recipe))
         .route("/days", get(days_range))
         .route("/days/{day}", get(day_summary))
         .with_state(state)
@@ -444,6 +445,29 @@ async fn delete_recipe(
 ) -> Result<StatusCode, ApiError> {
     recipes::delete(&s.pool, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Body of `POST /recipes/{id}/duplicate`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DuplicateBody {
+    name: Option<String>,
+}
+
+async fn duplicate_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DuplicateBody>,
+) -> Result<(StatusCode, Json<recipes::Recipe>), ApiError> {
+    let d = recipes::DuplicateRecipe {
+        recipe_id: id,
+        name: b.name,
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(recipes::duplicate(&s.pool, user.id, d).await?),
+    ))
 }
 
 /// Body of `POST /recipes/{id}/cook` (the recipe id comes from the path).

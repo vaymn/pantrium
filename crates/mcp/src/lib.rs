@@ -424,6 +424,17 @@ impl Pantrium {
         reply(recipes::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
+    #[tool(
+        description = "Copy a recipe (ingredients, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\"."
+    )]
+    async fn duplicate_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(d): Parameters<recipes::DuplicateRecipe>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(recipes::duplicate(&self.pool, self.uid(&ctx)?, d).await)
+    }
+
     #[tool(description = "Delete a recipe. Dishes already cooked from it are kept.")]
     async fn delete_recipe(
         &self,
