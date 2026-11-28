@@ -31,10 +31,13 @@ apt-get install -y -qq postgresql caddy </dev/null >/dev/null
 
 # The package may leave the cluster stopped (or, on some images, not created): make sure it
 # runs before talking to it.
-if ! pg_lsclusters -h | grep -q .; then
+# (Capture first: `cmd | grep -q` under pipefail can fail on SIGPIPE.)
+if [ -z "$(pg_lsclusters -h)" ]; then
   pg_createcluster "$(ls /usr/lib/postgresql | sort -V | tail -n 1)" main >/dev/null
 fi
-systemctl enable --now postgresql >/dev/null 2>&1 || true
+# Must be enabled, or PostgreSQL would not come back after a reboot of the container.
+systemctl enable postgresql >/dev/null 2>&1
+systemctl start postgresql >/dev/null 2>&1 || true
 pg_lsclusters -h | awk '$4 != "online" {print $1, $2}' | while read -r v c; do pg_ctlcluster "$v" "$c" start; done
 for _ in $(seq 30); do runuser -u postgres -- pg_isready -q && break; sleep 1; done
 runuser -u postgres -- pg_isready -q || { echo "PostgreSQL did not start" >&2; exit 1; }

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 version=$(git describe --tags --always --dirty)
 # Honour a shared target dir (e.g. git worktrees pointing at one build cache).
-target=${CARGO_TARGET_DIR:-target}
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 out="$target/pantrium-$version"
 
 cargo build --release -p pantrium-server -p pantrium-mcp

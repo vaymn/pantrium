@@ -11,14 +11,16 @@ domain=pantrium.test
 img=pantrium-install-test
 
 docker build -q -t "$img" deploy/test >/dev/null
-cid=$(docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  --tmpfs /run --tmpfs /run/lock "$img")
+# Private cgroup namespace: the recommended setup for systemd >= 248 on cgroup v2.
+cid=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock "$img")
 trap 'docker rm -f "$cid" >/dev/null' EXIT
 x() { docker exec -i "$cid" bash -c "$1"; }
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-for _ in $(seq 30); do x 'systemctl is-system-running' 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
+state() { x 'systemctl is-system-running' 2>/dev/null || true; }
+for _ in $(seq 60); do [[ "$(state)" =~ running|degraded ]] && break; sleep 1; done
+[[ "$(state)" =~ running|degraded ]] || fail "systemd did not come up: $(state)"
 
 step "fresh install"
 docker cp "$tarball" "$cid:/root/release.tar.gz"
@@ -28,11 +30,14 @@ printf '%s\n\n' "$domain" | x 'cd /root/rel && ./deploy/install.sh'
 
 step "services"
 for s in postgresql pantrium caddy pantrium-backup.timer; do
+  x "systemctl is-enabled --quiet $s" || fail "$s not enabled (would not survive a reboot)"
   x "systemctl is-active --quiet $s" || { x "systemctl status $s --no-pager | tail -20"; fail "$s not active"; }
 done
 [ "$(x 'stat -c "%a %U:%G" /etc/pantrium.env')" = "640 root:pantrium" ] || fail "env file permissions"
-x 'grep -q "tls internal" /etc/caddy/Caddyfile' || fail "tls internal missing from Caddyfile"
-x 'grep -q "DATABASE_URL" /proc/$(pidof caddy)/environ' && fail "Caddy sees the database URL"
+[[ "$(x 'cat /etc/caddy/Caddyfile')" == *"tls internal"* ]] || fail "tls internal missing from Caddyfile"
+caddy_pid=$(x 'systemctl show -p MainPID --value caddy')
+[ "${caddy_pid:-0}" -gt 0 ] || fail "no Caddy process"
+[[ "$(x "tr '\\0' '\\n' </proc/$caddy_pid/environ")" == *DATABASE_URL=* ]] && fail "Caddy sees the database URL"
 
 step "HTTPS through Caddy"
 curl_in="curl -sk --resolve $domain:443:127.0.0.1"
@@ -57,15 +62,18 @@ step "backup"
 x 'systemctl start pantrium-backup.service'
 dump=$(x 'ls /var/backups/pantrium/*.dump' | head -n 1)
 [ "$(x "stat -c %a $dump")" = 600 ] || fail "dump permissions"
-x "pg_restore -l $dump" | grep -q 'TABLE DATA public meals' || fail "dump content"
+[[ "$(x "pg_restore -l $dump")" == *"TABLE DATA public meals"* ]] || fail "dump content"
 
-step "upgrade re-run"
+# Same version re-installed: checks idempotence (a real version bump with a new migration is
+# exercised by the migrations running at each start).
+step "upgrade re-run (idempotence)"
 # A local edit of the Caddyfile (e.g. switching TLS mode) must survive upgrades.
 x 'echo "# local edit" >> /etc/caddy/Caddyfile'
 before=$(x 'sha256sum /etc/pantrium.env /etc/caddy/Caddyfile')
 x 'cd /root/rel && ./deploy/install.sh' </dev/null
 [ "$(x 'sha256sum /etc/pantrium.env /etc/caddy/Caddyfile')" = "$before" ] || fail "upgrade touched env file or Caddyfile"
 x 'systemctl is-active --quiet pantrium' || fail "pantrium not active after upgrade"
+x 'systemctl is-active --quiet caddy' || fail "caddy not active after upgrade"
 for _ in $(seq 30); do x "$curl_in https://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
 [ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login")" = 200 ] \
   || fail "login after upgrade"
