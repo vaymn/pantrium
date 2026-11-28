@@ -64,6 +64,7 @@ export interface Dish extends Macros {
   created_at: string
   last_used_at: string | null
   available: boolean
+  recipe_id: string | null
 }
 
 export interface NewDish extends Macros {
@@ -96,6 +97,35 @@ export interface NewActivity {
   minutes?: number | null
   kcal: number
   note?: string | null
+}
+
+export interface Ingredient extends Macros {
+  id: string
+  name: string
+  /** Weight of one piece in grams. Macros are per 100 g. */
+  piece_g: number | null
+  created_at: string
+}
+export type NewIngredient = Macros & { name: string; piece_g?: number | null }
+
+export interface RecipeItem { ingredient_id: string; ingredient: string; grams: number; macros: Macros }
+export interface Recipe {
+  id: string
+  name: string
+  description: string
+  portions: number
+  default_slot: Slot | null
+  items: RecipeItem[]
+  total: Macros
+  per_portion: Macros
+  created_at: string
+}
+export interface RecipeInput {
+  name: string
+  description: string
+  portions: number
+  default_slot: Slot | null
+  items: { ingredient_id: string; grams: number }[]
 }
 
 export class ApiError extends Error {
@@ -133,6 +163,15 @@ export const api = {
   createActivity: (a: NewActivity) => req<Activity>('POST', '/activities', a),
   goals: () => req<Goals>('GET', '/goals'),
   updateGoals: (p: Partial<Macros> & { weight_kg?: number | null }) => req<Goals>('PATCH', '/goals', p),
+  ingredients: () => req<Ingredient[]>('GET', '/ingredients'),
+  createIngredient: (i: NewIngredient) => req<Ingredient>('POST', '/ingredients', i),
+  updateIngredient: (id: string, i: Partial<NewIngredient>) => req<Ingredient>('PATCH', `/ingredients/${id}`, i),
+  deleteIngredient: (id: string) => req<void>('DELETE', `/ingredients/${id}`),
+  recipes: () => req<Recipe[]>('GET', '/recipes'),
+  createRecipe: (r: RecipeInput) => req<Recipe>('POST', '/recipes', r),
+  updateRecipe: (id: string, r: Partial<RecipeInput>) => req<Recipe>('PATCH', `/recipes/${id}`, r),
+  deleteRecipe: (id: string) => req<void>('DELETE', `/recipes/${id}`),
+  cookRecipe: (id: string, b: { scale: number; portions: number }) => req<Dish>('POST', `/recipes/${id}/cook`, b),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),
   updateActivity: (id: string, p: ActivityPatch) => req<Activity>('PATCH', `/activities/${id}`, p),

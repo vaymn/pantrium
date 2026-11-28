@@ -6,6 +6,7 @@ import AddActivitySheet from './components/AddActivitySheet.vue'
 import AddMealSheet from './components/AddMealSheet.vue'
 import GoalsSheet from './components/GoalsSheet.vue'
 import HistoryView from './components/HistoryView.vue'
+import RecipesView from './components/RecipesView.vue'
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
@@ -27,7 +28,7 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
-const view = ref<'day' | 'history'>('day')
+const view = ref<'day' | 'history' | 'recipes'>('day')
 // Bumped after every save so the history view reloads too.
 const revision = ref(0)
 // Which creation sheet is open.
@@ -133,6 +134,7 @@ function onSaved() {
       <div class="segmented" role="group" aria-label="Vue">
         <button type="button" :aria-pressed="view === 'day'" @click="view = 'day'">Jour</button>
         <button type="button" :aria-pressed="view === 'history'" @click="view = 'history'">Historique</button>
+        <button type="button" :aria-pressed="view === 'recipes'" @click="view = 'recipes'">Recettes</button>
       </div>
       <div class="topbar-actions">
         <button type="button" class="linkbtn" @click="adding = 'goals'">Objectifs</button>
@@ -141,6 +143,7 @@ function onSaved() {
     </nav>
 
     <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
+    <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
 
     <template v-else>
     <div class="daybar">
