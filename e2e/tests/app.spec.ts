@@ -88,7 +88,8 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await detail.getByLabel('Portions', { exact: true }).fill('6')
   await page.screenshot({ path: info.outputPath('recipe-detail.png') })
   await expect(detail.getByRole('button', { name: 'Je cuisine 6 portions' })).toBeEnabled()
-  // Enter submits; a second Enter while the first cook is pending must not cook twice.
+  // Enter submits; a second Enter while the cook is pending creates no second dish (the loading
+  // button blocks implicit submission, and cook() also guards on busy).
   const field = detail.getByLabel('Portions', { exact: true })
   await field.focus()
   await page.keyboard.press('Enter')
