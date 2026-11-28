@@ -25,8 +25,22 @@ if [ ! -f "$env_file" ]; then
   case "${internal:-o}" in [nN]*) tls_line="" ;; *) tls_line="tls internal" ;; esac
 fi
 
-apt-get update -qq
-apt-get install -y -qq postgresql caddy >/dev/null
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq </dev/null
+apt-get install -y -qq postgresql caddy </dev/null >/dev/null
+
+# The package may leave the cluster stopped (or, on some images, not created): make sure it
+# runs before talking to it.
+# (Capture first: `cmd | grep -q` under pipefail can fail on SIGPIPE.)
+if [ -z "$(pg_lsclusters -h)" ]; then
+  pg_createcluster "$(ls /usr/lib/postgresql | sort -V | tail -n 1)" main >/dev/null
+fi
+# Must be enabled, or PostgreSQL would not come back after a reboot of the container.
+systemctl enable postgresql >/dev/null 2>&1
+systemctl start postgresql >/dev/null 2>&1 || true
+pg_lsclusters -h | awk '$4 != "online" {print $1, $2}' | while read -r v c; do pg_ctlcluster "$v" "$c" start; done
+for _ in $(seq 30); do runuser -u postgres -- pg_isready -q && break; sleep 1; done
+runuser -u postgres -- pg_isready -q || { echo "PostgreSQL did not start" >&2; exit 1; }
 
 id pantrium >/dev/null 2>&1 || useradd --system --home "$prefix" --shell /usr/sbin/nologin pantrium
 install -d -o root -g root "$prefix" "$prefix/bin"
