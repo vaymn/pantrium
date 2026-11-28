@@ -69,7 +69,8 @@ fn today() -> NaiveDate {
 fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, McpError> {
     match r {
         Ok(v) => {
-            let text = serde_json::to_string_pretty(&v).map_err(|e| McpError::internal_error(e.to_string(), None))?;
+            let text = serde_json::to_string_pretty(&v)
+                .map_err(|e| McpError::internal_error(e.to_string(), None))?;
             Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
         }
         Err(Error::NotFound) => Ok(CallToolResult::error(vec![ContentBlock::text("not found")])),
@@ -84,46 +85,92 @@ fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, Mc
 #[tool_router]
 impl Pantrium {
     pub fn new(pool: PgPool, user: Uuid) -> Self {
-        Self { pool, user, tool_router: Self::tool_router() }
+        Self {
+            pool,
+            user,
+            tool_router: Self::tool_router(),
+        }
     }
 
-    #[tool(description = "Log a meal with its estimated macros. Put the portion/estimation assumption in `note`.")]
-    async fn log_meal(&self, Parameters(m): Parameters<meals::NewMeal>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Log a meal with its estimated macros. Put the portion/estimation assumption in `note`."
+    )]
+    async fn log_meal(
+        &self,
+        Parameters(m): Parameters<meals::NewMeal>,
+    ) -> Result<CallToolResult, McpError> {
         reply(meals::create(&self.pool, self.user, m).await)
     }
 
-    #[tool(description = "Change some fields of a logged meal (only given fields change; empty note clears it).")]
-    async fn update_meal(&self, Parameters(u): Parameters<UpdateMeal>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Change some fields of a logged meal (only given fields change; empty note clears it)."
+    )]
+    async fn update_meal(
+        &self,
+        Parameters(u): Parameters<UpdateMeal>,
+    ) -> Result<CallToolResult, McpError> {
         reply(meals::update(&self.pool, self.user, u.id, u.patch).await)
     }
 
     #[tool(description = "Delete a logged meal.")]
-    async fn delete_meal(&self, Parameters(a): Parameters<IdArg>) -> Result<CallToolResult, McpError> {
-        reply(meals::delete(&self.pool, self.user, a.id).await.map(|_| "deleted"))
+    async fn delete_meal(
+        &self,
+        Parameters(a): Parameters<IdArg>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            meals::delete(&self.pool, self.user, a.id)
+                .await
+                .map(|_| "deleted"),
+        )
     }
 
-    #[tool(description = "Log an activity with the estimated extra kcal burned. Put the assumption in `note`.")]
-    async fn log_activity(&self, Parameters(a): Parameters<activities::NewActivity>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Log an activity with the estimated extra kcal burned. Put the assumption in `note`."
+    )]
+    async fn log_activity(
+        &self,
+        Parameters(a): Parameters<activities::NewActivity>,
+    ) -> Result<CallToolResult, McpError> {
         reply(activities::create(&self.pool, self.user, a).await)
     }
 
     #[tool(description = "Change some fields of a logged activity (only given fields change).")]
-    async fn update_activity(&self, Parameters(u): Parameters<UpdateActivity>) -> Result<CallToolResult, McpError> {
+    async fn update_activity(
+        &self,
+        Parameters(u): Parameters<UpdateActivity>,
+    ) -> Result<CallToolResult, McpError> {
         reply(activities::update(&self.pool, self.user, u.id, u.patch).await)
     }
 
     #[tool(description = "Delete a logged activity.")]
-    async fn delete_activity(&self, Parameters(a): Parameters<IdArg>) -> Result<CallToolResult, McpError> {
-        reply(activities::delete(&self.pool, self.user, a.id).await.map(|_| "deleted"))
+    async fn delete_activity(
+        &self,
+        Parameters(a): Parameters<IdArg>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            activities::delete(&self.pool, self.user, a.id)
+                .await
+                .map(|_| "deleted"),
+        )
     }
 
-    #[tool(description = "Summary of a day: intake totals, goals adjusted by activity bonus, kcal remaining, macro split, meals and activities with their ids.")]
-    async fn day_summary(&self, Parameters(a): Parameters<DayArg>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Summary of a day: intake totals, goals adjusted by activity bonus, kcal remaining, macro split, meals and activities with their ids."
+    )]
+    async fn day_summary(
+        &self,
+        Parameters(a): Parameters<DayArg>,
+    ) -> Result<CallToolResult, McpError> {
         reply(summary::day(&self.pool, self.user, a.day.unwrap_or_else(today)).await)
     }
 
-    #[tool(description = "Per-day totals (intake, burned, adjusted kcal goal) over a date range, max one year.")]
-    async fn history(&self, Parameters(a): Parameters<RangeArg>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Per-day totals (intake, burned, adjusted kcal goal) over a date range, max one year."
+    )]
+    async fn history(
+        &self,
+        Parameters(a): Parameters<RangeArg>,
+    ) -> Result<CallToolResult, McpError> {
         reply(summary::range(&self.pool, self.user, a.from, a.to.unwrap_or_else(today)).await)
     }
 
@@ -132,8 +179,13 @@ impl Pantrium {
         reply(goals::get(&self.pool, self.user).await)
     }
 
-    #[tool(description = "Change the user's daily goals and/or body weight (only given fields change).")]
-    async fn set_goals(&self, Parameters(p): Parameters<goals::GoalsPatch>) -> Result<CallToolResult, McpError> {
+    #[tool(
+        description = "Change the user's daily goals and/or body weight (only given fields change)."
+    )]
+    async fn set_goals(
+        &self,
+        Parameters(p): Parameters<goals::GoalsPatch>,
+    ) -> Result<CallToolResult, McpError> {
         reply(goals::update(&self.pool, self.user, p).await)
     }
 }
@@ -142,7 +194,10 @@ impl Pantrium {
 impl ServerHandler for Pantrium {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(rmcp::model::Implementation::new("pantrium", env!("CARGO_PKG_VERSION")))
+            .with_server_info(rmcp::model::Implementation::new(
+                "pantrium",
+                env!("CARGO_PKG_VERSION"),
+            ))
             .with_instructions(INSTRUCTIONS)
     }
 }

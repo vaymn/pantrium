@@ -22,12 +22,22 @@ pub struct Bonus {
 pub fn activity_bonus(burned: f64) -> Bonus {
     let burned = burned.max(0.0);
     let kcal = (burned * BONUS_SHARE).round().min(BONUS_CAP_KCAL);
-    Bonus { burned, kcal, carbs: (kcal * 0.8 / 4.0).round(), fat: (kcal * 0.2 / 9.0).round() }
+    Bonus {
+        burned,
+        kcal,
+        carbs: (kcal * 0.8 / 4.0).round(),
+        fat: (kcal * 0.2 / 9.0).round(),
+    }
 }
 
 /// Daily goals adjusted by the day's activity bonus (protein unchanged).
 pub fn adjusted(base: Macros, bonus: Bonus) -> Macros {
-    Macros { kcal: base.kcal + bonus.kcal, protein: base.protein, carbs: base.carbs + bonus.carbs, fat: base.fat + bonus.fat }
+    Macros {
+        kcal: base.kcal + bonus.kcal,
+        protein: base.protein,
+        carbs: base.carbs + bonus.carbs,
+        fat: base.fat + bonus.fat,
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, sqlx::FromRow, PartialEq)]
@@ -42,7 +52,12 @@ pub struct Goals {
 
 impl Goals {
     pub fn macros(&self) -> Macros {
-        Macros { kcal: self.kcal, protein: self.protein, carbs: self.carbs, fat: self.fat }
+        Macros {
+            kcal: self.kcal,
+            protein: self.protein,
+            carbs: self.carbs,
+            fat: self.fat,
+        }
     }
 }
 
@@ -66,13 +81,20 @@ pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
 
 pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
     let cur = get(pool, user).await?;
-    let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> { v.map(|v| check_amount(f, v)).transpose().map(|v| v.unwrap_or(d)) };
+    let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
+        v.map(|v| check_amount(f, v))
+            .transpose()
+            .map(|v| v.unwrap_or(d))
+    };
     let g = Goals {
         kcal: pick("kcal", p.kcal, cur.kcal)?.round(),
         protein: pick("protein", p.protein, cur.protein)?,
         carbs: pick("carbs", p.carbs, cur.carbs)?,
         fat: pick("fat", p.fat, cur.fat)?,
-        weight_kg: match p.weight_kg { Some(w) => Some(check_amount("weight_kg", w)?), None => cur.weight_kg },
+        weight_kg: match p.weight_kg {
+            Some(w) => Some(check_amount("weight_kg", w)?),
+            None => cur.weight_kg,
+        },
     };
     sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6 WHERE user_id = $1")
         .bind(user)
@@ -100,8 +122,21 @@ mod tests {
 
     #[test]
     fn adjusted_keeps_protein() {
-        let base = Macros { kcal: 2200.0, protein: 140.0, carbs: 240.0, fat: 75.0 };
+        let base = Macros {
+            kcal: 2200.0,
+            protein: 140.0,
+            carbs: 240.0,
+            fat: 75.0,
+        };
         let g = adjusted(base, activity_bonus(400.0));
-        assert_eq!(g, Macros { kcal: 2400.0, protein: 140.0, carbs: 280.0, fat: 79.0 });
+        assert_eq!(
+            g,
+            Macros {
+                kcal: 2400.0,
+                protein: 140.0,
+                carbs: 280.0,
+                fat: 79.0
+            }
+        );
     }
 }

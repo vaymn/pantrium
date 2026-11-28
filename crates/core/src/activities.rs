@@ -61,7 +61,12 @@ pub async fn create(pool: &PgPool, user: Uuid, a: NewActivity) -> Result<Activit
 
 pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Activity> {
     let q = format!("SELECT {COLS} FROM activities WHERE user_id = $1 AND id = $2");
-    sqlx::query_as(&q).bind(user).bind(id).fetch_optional(pool).await?.ok_or(Error::NotFound)
+    sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::NotFound)
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Result<Activity> {
@@ -74,16 +79,32 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
         .bind(user)
         .bind(id)
         .bind(p.day.unwrap_or(cur.day))
-        .bind(match p.name { Some(n) => check_name(&n)?, None => cur.name })
-        .bind(match p.minutes { Some(m) => Some(check_amount("minutes", m)?), None => cur.minutes })
-        .bind(match p.kcal { Some(k) => check_amount("kcal", k)?.round(), None => cur.kcal })
-        .bind(match p.note { Some(n) => clean_note(Some(n)), None => cur.note })
+        .bind(match p.name {
+            Some(n) => check_name(&n)?,
+            None => cur.name,
+        })
+        .bind(match p.minutes {
+            Some(m) => Some(check_amount("minutes", m)?),
+            None => cur.minutes,
+        })
+        .bind(match p.kcal {
+            Some(k) => check_amount("kcal", k)?.round(),
+            None => cur.kcal,
+        })
+        .bind(match p.note {
+            Some(n) => clean_note(Some(n)),
+            None => cur.note,
+        })
         .fetch_one(pool)
         .await?)
 }
 
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM activities WHERE user_id = $1 AND id = $2").bind(user).bind(id).execute(pool).await?;
+    let r = sqlx::query("DELETE FROM activities WHERE user_id = $1 AND id = $2")
+        .bind(user)
+        .bind(id)
+        .execute(pool)
+        .await?;
     if r.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
@@ -91,6 +112,12 @@ pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
 }
 
 pub async fn list_day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<Vec<Activity>> {
-    let q = format!("SELECT {COLS} FROM activities WHERE user_id = $1 AND day = $2 ORDER BY created_at");
-    Ok(sqlx::query_as(&q).bind(user).bind(day).fetch_all(pool).await?)
+    let q = format!(
+        "SELECT {COLS} FROM activities WHERE user_id = $1 AND day = $2 ORDER BY created_at"
+    );
+    Ok(sqlx::query_as(&q)
+        .bind(user)
+        .bind(day)
+        .fetch_all(pool)
+        .await?)
 }
