@@ -3,9 +3,36 @@
 Le serveur MCP (`pantrium-mcp`) est l'interface principale : l'agent estime les apports et les
 dépenses, puis les enregistre. Il note son hypothèse d'estimation dans `note`.
 
-Transport actuel : **stdio** (local). Le transport HTTP distant avec authentification arrive au jalon M3.
+Deux transports :
+- **HTTP distant** (recommandé) : `https://<domaine>/mcp`, servi par `pantrium-server`, authentifié par un
+  token d'API (`Authorization: Bearer pnt_…`). Le token détermine l'utilisateur.
+- **stdio** (local) : le binaire `pantrium-mcp`, qui se connecte directement à la base et agit pour
+  `PANTRIUM_DEFAULT_USER`.
 
-## Build
+## Token d'API
+
+Dans l'interface : menu ☰ → « Créer un token » (affiché une seule fois), ou en ligne de commande :
+`pantrium-server create-token <utilisateur> "Claude Code"`. Un token se révoque depuis le même menu.
+
+## HTTP distant
+
+Claude Code :
+
+```sh
+claude mcp add --transport http pantrium https://pantrium.maison.lan/mcp \
+  --header "Authorization: Bearer pnt_…"
+```
+
+Tout client MCP qui permet d'ajouter un en-tête `Authorization` fonctionne de la même façon.
+
+**claude.ai (connecteurs personnalisés)** : à notre connaissance, l'interface de claude.ai ne permet pas
+de saisir un en-tête `Authorization` fixe ; elle attend un serveur sans authentification ou avec OAuth.
+Pantrium n'implémente pas OAuth pour l'instant : depuis claude.ai, passer par Claude Code / Claude Desktop,
+ou ajouter OAuth (à planifier). Le serveur doit aussi être joignable depuis Internet pour claude.ai.
+
+## stdio (local)
+
+### Build
 
 ```sh
 cargo build --release -p pantrium-mcp   # binaire : target/release/pantrium-mcp
@@ -15,7 +42,7 @@ Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_TZ` (fuseau 
 doit correspondre à celui du serveur HTTP pour voir les mêmes données). Les migrations sont
 appliquées au démarrage.
 
-## Claude Code
+### Claude Code
 
 ```sh
 claude mcp add pantrium \
@@ -23,7 +50,7 @@ claude mcp add pantrium \
   -- /chemin/vers/pantrium/target/release/pantrium-mcp
 ```
 
-## Claude Desktop
+### Claude Desktop
 
 Dans `claude_desktop_config.json` :
 

@@ -1,0 +1,8 @@
+# HTTPS reverse proxy. With a public domain, Caddy gets a Let's Encrypt certificate automatically
+# (ports 80/443 must be reachable). On a closed LAN, uncomment `tls internal` (Caddy's own CA,
+# whose root must then be trusted by your devices).
+{$PANTRIUM_DOMAIN} {
+	# tls internal
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
