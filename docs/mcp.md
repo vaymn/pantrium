@@ -49,6 +49,7 @@ Dans `claude_desktop_config.json` :
 | `get_goals`, `set_goals` | Objectifs journaliers et poids |
 | `list_dishes` | Plats préparés (batch avec portions restantes, récurrents), disponibles d'abord. Macros par portion |
 | `create_dish`, `update_dish`, `delete_dish` | Plats. Batch : `portions` + `macros_for: total` pour donner les valeurs du plat entier. `update_dish` : `{ id, changes }`, `portions_left` pour corriger le stock |
+| `adjust_dish_stock` | Ajoute ou retire des portions du stock sans repas (`delta` relatif, borné entre 0 et le total), appliqué sous verrou |
 | `eat_dish` | Enregistre N portions (pas de 0,5) d'un plat comme repas et les décompte du stock, en une transaction. Supprimer ce repas restitue les portions |
 
 Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.

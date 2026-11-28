@@ -121,6 +121,17 @@ async fn dish_flow(pool: PgPool) {
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
 
+    let (st, d) = call(
+        &app,
+        "POST",
+        &format!("/dishes/{id}/stock"),
+        Some(json!({ "delta": -1 })),
+    )
+    .await;
+    assert_eq!(
+        (st, d["portions_left"].as_f64()),
+        (StatusCode::OK, Some(4.0))
+    );
     let (_, d) = call(
         &app,
         "PATCH",

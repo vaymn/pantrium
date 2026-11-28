@@ -24,10 +24,8 @@ async function act(d: Dish, action: () => Promise<unknown>) {
 }
 
 const eat = (d: Dish) => act(d, () => api.eatDish(d.id, { day: props.day, slot: d.default_slot ?? slotNow() }))
-const adjust = (d: Dish, delta: number) => {
-  const next = Math.min(d.portions ?? 0, Math.max(0, (d.portions_left ?? 0) + delta))
-  if (next !== d.portions_left) act(d, () => api.updateDish(d.id, { portions_left: next }))
-}
+// Relative change applied server-side under lock: a stale list cannot undo portions eaten meanwhile.
+const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, delta))
 </script>
 
 <template>

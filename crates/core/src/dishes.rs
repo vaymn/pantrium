@@ -1,15 +1,17 @@
 //! Dishes: meal prep batches (portions counted down) and recurring dishes (no counter).
-//! Macros are stored per portion.
+//! Macros are stored per portion, unrounded: rounding happens on display and when a meal is logged,
+//! so a batch entered as totals adds back up to those totals.
+//! Every write that touches `portions_left` runs in a transaction with the dish row locked.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::error::{invalid, Error, Result};
 use crate::meals::{self, Meal, NewMeal};
-use crate::model::{check_amount, check_name, r1, Macros, Slot};
+use crate::model::{check_amount, check_name, Macros, Slot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "dish_kind", rename_all = "lowercase")]
@@ -170,7 +172,7 @@ pub async fn create(pool: &PgPool, user: Uuid, d: NewDish) -> Result<Dish> {
         (MacrosFor::Total, Some(p)) => p,
         (MacrosFor::Total, None) => return invalid("macros_for = total needs a batch dish"),
     };
-    let per = |f: &str, v: f64| check_amount(f, v).map(|v| r1(v / div));
+    let per = |f: &str, v: f64| check_amount(f, v).map(|v| v / div);
     let q = format!(
         "INSERT INTO dishes (user_id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat)
          VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10) RETURNING {COLS}"
@@ -209,8 +211,22 @@ pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Dish>> {
     Ok(sqlx::query_as(&q).bind(user).fetch_all(pool).await?)
 }
 
+/// Locks the dish row for the rest of the transaction.
+async fn lock(tx: &mut PgConnection, user: Uuid, id: Uuid) -> Result<Dish> {
+    let q = format!("SELECT {COLS} FROM dishes WHERE user_id = $1 AND id = $2 FOR UPDATE");
+    sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .fetch_optional(tx)
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+/// Under the row lock, so values not in the patch (notably `portions_left`) are current
+/// and a concurrent `eat` cannot be overwritten.
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result<Dish> {
-    let cur = get(pool, user, id).await?;
+    let mut tx = pool.begin().await?;
+    let cur = lock(&mut tx, user, id).await?;
     let batch = cur.kind == DishKind::Batch;
     if !batch && (p.portions.is_some() || p.portions_left.is_some()) {
         return invalid("a recurring dish has no portions");
@@ -232,16 +248,13 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
         None => cur.portions_left.zip(portions).map(|(l, t)| l.min(t)),
     };
     let amount = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
-        Ok(v.map(|v| check_amount(f, v))
-            .transpose()?
-            .map(r1)
-            .unwrap_or(d))
+        Ok(v.map(|v| check_amount(f, v)).transpose()?.unwrap_or(d))
     };
     let q = format!(
         "UPDATE dishes SET name = $3, description = $4, default_slot = $5, portions = $6, portions_left = $7,
          kcal = $8, protein = $9, carbs = $10, fat = $11 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
-    Ok(sqlx::query_as(&q)
+    let dish = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
         .bind(match p.name {
@@ -260,8 +273,34 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
         .bind(amount("protein", p.protein, cur.protein)?)
         .bind(amount("carbs", p.carbs, cur.carbs)?)
         .bind(amount("fat", p.fat, cur.fat)?)
-        .fetch_one(pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(dish)
+}
+
+/// Adds `delta` portions to a batch's stock (negative to remove), clamped to `0..=portions`.
+/// Relative, so a client with a stale view cannot undo portions eaten meanwhile.
+pub async fn adjust_stock(pool: &PgPool, user: Uuid, id: Uuid, delta: f64) -> Result<Dish> {
+    if !delta.is_finite() || delta == 0.0 || (delta * 2.0).fract() != 0.0 {
+        return invalid("delta must be a non-zero multiple of 0.5");
+    }
+    let mut tx = pool.begin().await?;
+    let cur = lock(&mut tx, user, id).await?;
+    let (Some(total), Some(left)) = (cur.portions, cur.portions_left) else {
+        return invalid("a recurring dish has no portions");
+    };
+    let q = format!(
+        "UPDATE dishes SET portions_left = $3 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
+    );
+    let dish = sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .bind((left + delta).clamp(0.0, total))
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(dish)
 }
 
 /// Deletes a dish. Meals already taken from it are kept (unlinked).
@@ -285,13 +324,7 @@ pub async fn eat(pool: &PgPool, user: Uuid, e: EatDish) -> Result<Eaten> {
         return invalid("portions must be > 0");
     }
     let mut tx = pool.begin().await?;
-    let q = format!("SELECT {COLS} FROM dishes WHERE user_id = $1 AND id = $2 FOR UPDATE");
-    let dish: Dish = sqlx::query_as(&q)
-        .bind(user)
-        .bind(e.dish_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::NotFound)?;
+    let dish: Dish = lock(&mut tx, user, e.dish_id).await?;
     let Some(slot) = e.slot.or(dish.default_slot) else {
         return invalid("slot is required: this dish has no usual slot");
     };
