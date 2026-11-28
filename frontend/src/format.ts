@@ -15,3 +15,12 @@ export const today = () => iso(new Date())
 export const r0 = (n: number) => Math.round(n || 0)
 export const r1 = (n: number) => Math.round((n || 0) * 10) / 10
 export const fmt = (n: number) => r0(n).toLocaleString('fr-FR')
+
+/** Slot matching the current time of day (same thresholds as the original artifact). */
+export function slotNow(): Slot {
+  const d = new Date()
+  const h = d.getHours() + d.getMinutes() / 60
+  return h < 10.5 ? 'breakfast' : h < 15 ? 'lunch' : h < 18.5 ? 'snack' : 'dinner'
+}
+
+export const fmtPortions = (n: number) => (Math.round(n * 2) / 2).toLocaleString('fr-FR')
