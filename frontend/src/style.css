@@ -20,9 +20,9 @@
     color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
-    --bg: #111111; --surface: #111111; --ink: #f2f2f2; --muted: #a6a6a6; --line: #f2f2f2;
-    --accent: #f2f2f2; --accent-ink: #111111; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6b62;
+:root[data-theme="dark"] { /* same values as the block above: keep the two in sync */
+  --bg: #111111; --surface: #111111; --ink: #f2f2f2; --muted: #a6a6a6; --line: #f2f2f2;
+  --accent: #f2f2f2; --accent-ink: #111111; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6b62;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -130,7 +130,6 @@ textarea { resize: vertical; min-height: 64px; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 /* Narrow phones: tabs and actions must fit without horizontal scrolling. */
 @media (max-width: 480px) {
-  .topbar { flex-wrap: wrap; row-gap: 8px; }
   .segmented button { padding: 8px 10px; }
   /* Goals stay reachable from the ☰ menu; the top bar keeps one row. */
   .topbar { flex-wrap: nowrap; }
@@ -219,16 +218,16 @@ th { color: var(--muted); font-weight: 600; }
 }
 
 /* ---- Nutrition-label look (overrides the base component styles above) ---- */
+/* Square corners and no shadows everywhere: the base border-radius values above are inert. */
 * { border-radius: 0 !important; box-shadow: none !important; }
 h1 { font-weight: 800; letter-spacing: -0.01em; }
 h2, .chart figcaption { font-family: "Archivo Narrow", var(--font-body); font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink); }
 .card { border: 0; border-top: var(--rule-thick); padding: 10px 0 0; background: none; }
 .tile { border: 0; border-top: var(--rule); padding: 8px 0; background: none; }
 .tile b { font-weight: 800; }
-.kcal .big { font-weight: 800; font-size: 48px; letter-spacing: -0.02em; }
+.kcal .big { font-weight: 700; font-size: 48px; letter-spacing: -0.02em; }
 .track { height: 4px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .macros { border-top: var(--rule); padding-top: 10px; }
-.kcal .big { font-weight: 700; }
 .bonus { background: none; padding: 0; color: var(--ink); font-weight: 700; }
 .tag { border: 0; padding: 0; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
 .slot { gap: 0; }
