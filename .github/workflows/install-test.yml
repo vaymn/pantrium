@@ -3,12 +3,14 @@ name: Install test
 # Runs deploy/install.sh in a Debian 13 container with systemd (stand-in for the LXC).
 on:
   pull_request:
+    # Deployment changes only; application changes are covered by the main CI.
     paths: ["deploy/**", "migrations/**", ".github/workflows/install-test.yml"]
   workflow_dispatch:
 
 jobs:
   install:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
