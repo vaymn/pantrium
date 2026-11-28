@@ -523,16 +523,26 @@ async fn step_ingredients(pool: PgPool) {
         .await
         .unwrap()
         .id;
-    for bad in [
-        vec![step("x", vec![(foreign, None)])],
-        vec![step("x", vec![(beef, Some(501.0))])],
-        vec![step("x", vec![(beef, None), (beef, Some(1.0))])],
-        vec![step("x", vec![(beef, Some(0.0))])],
+    for (bad, why) in [
+        (vec![step("x", vec![(foreign, None)])], "not in the recipe"),
+        (vec![step("x", vec![(beef, Some(501.0))])], "add up to more"),
+        (
+            vec![
+                step("x", vec![(beef, Some(300.0))]),
+                step("y", vec![(beef, Some(201.0))]),
+            ],
+            "add up to more",
+        ),
+        (
+            vec![step("x", vec![(beef, None), (beef, Some(1.0))])],
+            "twice",
+        ),
+        (vec![step("x", vec![(beef, Some(0.0))])], "must be > 0"),
     ] {
-        assert!(matches!(
-            recipes::update(&pool, u, r.id, set(bad)).await,
-            Err(Error::Validation(_))
-        ));
+        match recipes::update(&pool, u, r.id, set(bad)).await {
+            Err(Error::Validation(m)) => assert!(m.contains(why), "{m} should say {why}"),
+            other => panic!("expected a validation error ({why}), got {other:?}"),
+        }
     }
     assert_eq!(recipes::get(&pool, u, r.id).await.unwrap().steps, r.steps);
 
