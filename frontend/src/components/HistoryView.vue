@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
 import { addDays, parse, r0, r1 } from '../format'
 import BarChart from './BarChart.vue'
+import { fontsReady } from '../fonts'
 import type { TableColumn, TabsItem } from '@nuxt/ui'
 
 const g = (v: number) => r1(v).toLocaleString('fr-FR')
@@ -70,7 +71,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 <template>
   <section class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-3">
-      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
+      <UTabs :key="fontsReady ? 'fonts' : 'fallback'" v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
       <UButton variant="ghost" :icon="showTable ? 'i-iconoir-stats-report' : 'i-iconoir-table'" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</UButton>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" />

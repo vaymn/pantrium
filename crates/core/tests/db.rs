@@ -148,6 +148,7 @@ async fn day_summary_applies_activity_bonus(pool: PgPool) {
     let kcal: Vec<f64> = r.iter().map(|t| t.kcal).collect();
     assert_eq!(kcal, vec![0.0, 1000.0, 1400.0]);
     assert_eq!(r[2].goal_kcal, 2350.0);
+    assert_eq!((r[0].activity_count, r[2].activity_count), (0, 1));
     assert_eq!(
         (r[2].goal_carbs, r[2].goal_protein, r[0].goal_carbs),
         (270.0, 140.0, 240.0)
