@@ -4,28 +4,76 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use pantrium_server::{router, AppState};
+use pantrium_server::{app as build_app, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-async fn app(pool: PgPool) -> Router {
-    let user = pantrium_core::users::ensure_user(&pool, "test")
-        .await
-        .unwrap();
-    router(AppState { pool, user })
+/// The full app plus credentials of a test user.
+struct T {
+    router: Router,
+    /// `Authorization` header value; `None` sends the request anonymously.
+    auth: Option<String>,
+    cookie: Option<String>,
 }
 
-async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let mut req = Request::builder().method(method).uri(uri);
+fn state(pool: PgPool) -> AppState {
+    AppState {
+        pool,
+        tz: chrono_tz::Europe::Paris,
+        secure_cookie: true,
+        allowed_hosts: vec!["localhost".into()],
+    }
+}
+
+async fn app(pool: PgPool) -> T {
+    let id = pantrium_core::auth::set_password(&pool, "test", "mot de passe test")
+        .await
+        .unwrap();
+    let (_, secret) = pantrium_core::auth::create_token(&pool, id, "tests")
+        .await
+        .unwrap();
+    T {
+        router: build_app(state(pool), None),
+        auth: Some(format!("Bearer {secret}")),
+        cookie: None,
+    }
+}
+
+async fn raw(app: &T, method: &str, uri: &str, body: Option<Value>) -> axum::response::Response {
+    let uri = if uri.starts_with("/mcp") || uri.starts_with("/api") {
+        uri.to_string()
+    } else {
+        format!("/api{uri}")
+    };
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("host", "localhost");
+    if let Some(a) = &app.auth {
+        req = req.header("authorization", a);
+    }
+    if let Some(c) = &app.cookie {
+        req = req.header("cookie", c);
+    }
     let body = match body {
         Some(b) => {
-            req = req.header("content-type", "application/json");
+            req = req
+                .header("content-type", "application/json")
+                .header("accept", "application/json, text/event-stream");
             Body::from(b.to_string())
         }
         None => Body::empty(),
     };
-    let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    app.router
+        .clone()
+        .oneshot(req.body(body).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn call(app: &T, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let res = raw(app, method, uri, body).await;
     let status = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     (
@@ -146,4 +194,103 @@ async fn dish_flow(pool: PgPool) {
         call(&app, "DELETE", &format!("/dishes/{id}"), None).await.0,
         StatusCode::NO_CONTENT
     );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn anonymous_requests_are_rejected(pool: PgPool) {
+    let mut t = app(pool).await;
+    t.auth = None;
+    for uri in [
+        "/days/2026-11-28",
+        "/meals?day=2026-11-28",
+        "/dishes",
+        "/goals",
+        "/tokens",
+        "/auth/me",
+    ] {
+        assert_eq!(
+            call(&t, "GET", uri, None).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{uri}"
+        );
+    }
+    t.auth = Some("Bearer pnt_wrong".into());
+    assert_eq!(
+        call(&t, "GET", "/goals", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(call(&t, "GET", "/health", None).await.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn cookie_login_flow(pool: PgPool) {
+    let mut t = app(pool).await;
+    t.auth = None;
+    let bad = json!({ "name": "test", "password": "faux mot de passe" });
+    assert_eq!(
+        call(&t, "POST", "/auth/login", Some(bad)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let res = raw(
+        &t,
+        "POST",
+        "/auth/login",
+        Some(json!({ "name": "test", "password": "mot de passe test" })),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let set_cookie = res.headers()["set-cookie"].to_str().unwrap().to_string();
+    assert!(
+        set_cookie.contains("HttpOnly")
+            && set_cookie.contains("Secure")
+            && set_cookie.contains("SameSite=Lax")
+    );
+    t.cookie = Some(set_cookie.split(';').next().unwrap().to_string());
+
+    let (st, me) = call(&t, "GET", "/auth/me", None).await;
+    assert_eq!((st, me["name"].as_str()), (StatusCode::OK, Some("test")));
+
+    // Tokens can be managed from the browser session.
+    let (st, created) = call(&t, "POST", "/tokens", Some(json!({ "name": "Claude" }))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert!(created["secret"].as_str().unwrap().starts_with("pnt_"));
+    let (_, list) = call(&t, "GET", "/tokens", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(list[0].get("secret").is_none());
+
+    assert_eq!(
+        call(&t, "POST", "/auth/logout", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&t, "GET", "/auth/me", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn remote_mcp_uses_the_token_user(pool: PgPool) {
+    let t = app(pool.clone()).await;
+    let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } } });
+    let (st, r) = call(&t, "POST", "/mcp", Some(init.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+
+    let log = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "log_meal", "arguments":
+        { "day": "2026-11-28", "slot": "lunch", "name": "Soupe", "kcal": 300, "protein": 10, "carbs": 40, "fat": 8 } } });
+    let res = raw(&t, "POST", "/mcp", Some(log)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    // The meal belongs to the token's user, visible through the API with the same token.
+    let (_, day) = call(&t, "GET", "/days/2026-11-28", None).await;
+    assert_eq!(day["meals"][0]["name"], "Soupe", "{day}");
+
+    let anon = T {
+        router: t.router.clone(),
+        auth: None,
+        cookie: None,
+    };
+    let res = raw(&anon, "POST", "/mcp", Some(init)).await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(res.headers()["www-authenticate"], "Bearer");
 }

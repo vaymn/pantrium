@@ -13,7 +13,7 @@ async fn connect(pool: PgPool) -> RunningService<RoleClient, ()> {
         .unwrap();
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
     tokio::spawn(async move {
-        let s = Pantrium::new(pool, user, chrono_tz::Europe::Paris)
+        let s = Pantrium::new(pool, Some(user), chrono_tz::Europe::Paris)
             .serve(server_io)
             .await
             .unwrap();
