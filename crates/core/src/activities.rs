@@ -19,6 +19,7 @@ pub struct Activity {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewActivity {
     /// Day of the activity, YYYY-MM-DD.
     pub day: NaiveDate,
@@ -33,10 +34,14 @@ pub struct NewActivity {
 
 /// Partial update: only provided fields change. An empty `note` clears it.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ActivityPatch {
     pub day: Option<NaiveDate>,
     pub name: Option<String>,
-    pub minutes: Option<f64>,
+    /// `null` clears it.
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    #[schemars(with = "Option<f64>")]
+    pub minutes: Option<Option<f64>>,
     pub kcal: Option<f64>,
     pub note: Option<String>,
 }
@@ -84,7 +89,8 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
             None => cur.name,
         })
         .bind(match p.minutes {
-            Some(m) => Some(check_amount("minutes", m)?),
+            Some(Some(m)) => Some(check_amount("minutes", m)?),
+            Some(None) => None,
             None => cur.minutes,
         })
         .bind(match p.kcal {

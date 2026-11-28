@@ -6,14 +6,16 @@ import SummaryCard from './components/SummaryCard.vue'
 import WeekChart from './components/WeekChart.vue'
 import { SLOTS, addDays, parse, r0, r1, today } from './format'
 
-const day = ref(today())
+// `now` is today's date, kept current so the view follows midnight.
+const now = ref(today())
+const day = ref(now.value)
 const summary = ref<DaySummary | null>(null)
 const week = ref<DayTotal[]>([])
 const error = ref('')
 const editing = ref<Editing | null>(null)
 
 const title = computed(() => {
-  const t = today()
+  const t = now.value
   const label = day.value === t ? "Aujourd'hui" : day.value === addDays(t, -1) ? 'Hier' : parse(day.value).toLocaleDateString('fr-FR', { weekday: 'long' })
   return label.charAt(0).toUpperCase() + label.slice(1)
 })
@@ -37,16 +39,35 @@ async function load() {
     week.value = w
     error.value = ''
   } catch {
-    error.value = "Impossible de joindre l'API."
+    if (d === day.value) error.value = "Impossible de joindre l'API."
   }
 }
 
 watch(day, load)
 onMounted(load)
 // The agent logs entries through MCP: refresh when the tab comes back.
-const onVisible = () => document.visibilityState === 'visible' && load()
-onMounted(() => document.addEventListener('visibilitychange', onVisible))
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
+// If the date changed while the tab was open, follow it when the user was on "today".
+function tick() {
+  const t = today()
+  if (t === now.value) return false
+  const wasToday = day.value === now.value
+  now.value = t
+  if (wasToday) day.value = t // the watcher reloads
+  return wasToday
+}
+function onVisible() {
+  if (document.visibilityState !== 'visible') return
+  if (!tick()) load()
+}
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisible)
+  timer = setInterval(tick, 60_000)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible)
+  clearInterval(timer)
+})
 
 function onSaved() {
   editing.value = null
@@ -59,7 +80,7 @@ function onSaved() {
     <div class="daybar">
       <button class="iconbtn" aria-label="Jour précédent" @click="day = addDays(day, -1)">‹</button>
       <h1>{{ title }}<small>{{ subtitle }}</small></h1>
-      <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= today()" @click="day = addDays(day, 1)">›</button>
+      <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)">›</button>
     </div>
 
     <p v-if="error" class="notice">{{ error }}</p>
@@ -95,7 +116,7 @@ function onSaved() {
         <button v-for="a in summary.activities" :key="a.id" type="button" class="meal act" @click="editing = { kind: 'activity', item: a }">
           <span class="name">{{ a.name }}</span>
           <span class="kc num">−{{ r0(a.kcal) }} kcal</span>
-          <span class="mac num">{{ a.minutes ? r0(a.minutes) + ' min · ' : '' }}bonus {{ Math.round(a.kcal / 2) }} kcal</span>
+          <span v-if="a.minutes" class="mac num">{{ r0(a.minutes) }} min</span>
           <span v-if="a.note" class="note">{{ a.note }}</span>
         </button>
       </section>

@@ -36,6 +36,7 @@ impl Meal {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewMeal {
     /// Day of the meal, YYYY-MM-DD.
     pub day: NaiveDate,
@@ -54,6 +55,7 @@ pub struct NewMeal {
 
 /// Partial update: only provided fields change. An empty `note` clears it.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MealPatch {
     pub day: Option<NaiveDate>,
     pub slot: Option<Slot>,

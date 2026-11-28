@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{invalid, Result};
 
+/// Deserializes a field where absent = keep (`None`) and `null` = clear (`Some(None)`).
+/// Use with `#[serde(default, deserialize_with = "...")]`.
+pub(crate) fn nullable<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "meal_slot", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]

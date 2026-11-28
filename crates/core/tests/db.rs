@@ -161,7 +161,7 @@ async fn goals_partial_update(pool: PgPool) {
         u,
         goals::GoalsPatch {
             kcal: Some(2000.0),
-            weight_kg: Some(72.5),
+            weight_kg: Some(Some(72.5)),
             ..Default::default()
         },
     )
@@ -172,4 +172,52 @@ async fn goals_partial_update(pool: PgPool) {
         (2000.0, 140.0, Some(72.5))
     );
     assert_eq!(goals::get(&pool, u).await.unwrap(), g);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn null_clears_optional_fields(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let act = activities::NewActivity {
+        day: d("2026-11-28"),
+        name: "Vélo".into(),
+        minutes: Some(45.0),
+        kcal: 300.0,
+        note: None,
+    };
+    let a = activities::create(&pool, u, act).await.unwrap();
+
+    let keep: activities::ActivityPatch = serde_json::from_str(r#"{"kcal": 250}"#).unwrap();
+    assert_eq!(
+        activities::update(&pool, u, a.id, keep)
+            .await
+            .unwrap()
+            .minutes,
+        Some(45.0)
+    );
+    let clear: activities::ActivityPatch = serde_json::from_str(r#"{"minutes": null}"#).unwrap();
+    assert_eq!(
+        activities::update(&pool, u, a.id, clear)
+            .await
+            .unwrap()
+            .minutes,
+        None
+    );
+
+    goals::update(
+        &pool,
+        u,
+        serde_json::from_str(r#"{"weight_kg": 70}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    let g = goals::update(
+        &pool,
+        u,
+        serde_json::from_str(r#"{"weight_kg": null}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(g.weight_kg, None);
+
+    assert!(serde_json::from_str::<meals::MealPatch>(r#"{"kcals": 1}"#).is_err());
 }

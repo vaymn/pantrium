@@ -11,7 +11,7 @@ Transport actuel : **stdio** (local). Le transport HTTP distant avec authentific
 cargo build --release -p pantrium-mcp   # binaire : target/release/pantrium-mcp
 ```
 
-Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_DEFAULT_USER` (défaut : `default`,
+Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_TZ` (fuseau de l'utilisateur, défaut `Europe/Paris` : sert à déterminer « aujourd'hui », indépendamment du fuseau de la machine), `PANTRIUM_DEFAULT_USER` (défaut : `default`,
 doit correspondre à celui du serveur HTTP pour voir les mêmes données). Les migrations sont
 appliquées au démarrage.
 
@@ -42,10 +42,11 @@ Dans `claude_desktop_config.json` :
 
 | Outil | Rôle |
 |---|---|
-| `log_meal`, `update_meal`, `delete_meal` | Repas (mise à jour partielle : seuls les champs fournis changent) |
+| `log_meal`, `update_meal`, `delete_meal` | Repas. Mise à jour : `{ id, changes: { … } }`, seuls les champs fournis changent, un champ inconnu est refusé |
 | `log_activity`, `update_activity`, `delete_activity` | Activités (kcal dépensées en plus d'une journée normale) |
 | `day_summary` | Bilan du jour : totaux, objectifs ajustés par le bonus d'activité, reste, repas et activités avec leurs ids |
 | `history` | Totaux par jour sur une période (un an maximum) |
 | `get_goals`, `set_goals` | Objectifs journaliers et poids |
 
-Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui (heure locale du serveur MCP).
+Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.
+Dans `changes`, `null` efface un champ optionnel (`minutes`, `weight_kg`) et une `note` vide efface la note.

@@ -37,12 +37,28 @@ async function run(action: () => Promise<unknown>) {
   }
 }
 
+// v-model on a cleared number input yields '' (and +'' would be 0): treat it as missing.
+const isBlank = (v: unknown) => v === null || v === undefined || String(v).trim() === ''
+const num = (v: unknown) => (isBlank(v) ? NaN : Number(v))
+const valid = (v: number) => Number.isFinite(v) && v >= 0
+
 function save() {
-  run(() =>
-    isMeal
-      ? api.updateMeal(src.id, { name: f.name, slot: f.slot, kcal: +f.kcal, protein: +f.protein, carbs: +f.carbs, fat: +f.fat, note: f.note })
-      : api.updateActivity(src.id, { name: f.name, kcal: +f.kcal, note: f.note, ...(f.minutes != null && String(f.minutes) !== '' ? { minutes: +f.minutes } : {}) }),
-  )
+  if (isMeal) {
+    const [kcal, protein, carbs, fat] = [f.kcal, f.protein, f.carbs, f.fat].map(num)
+    if (![kcal, protein, carbs, fat].every(valid)) {
+      error.value = 'Renseigne kcal, protéines, glucides et lipides (nombres positifs).'
+      return
+    }
+    run(() => api.updateMeal(src.id, { name: f.name, slot: f.slot, kcal, protein, carbs, fat, note: f.note }))
+  } else {
+    const kcal = num(f.kcal)
+    const minutes = isBlank(f.minutes) ? null : num(f.minutes)
+    if (!valid(kcal) || (minutes !== null && !valid(minutes))) {
+      error.value = 'La dépense et la durée doivent être des nombres positifs.'
+      return
+    }
+    run(() => api.updateActivity(src.id, { name: f.name, kcal, minutes, note: f.note }))
+  }
 }
 
 function remove() {
