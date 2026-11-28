@@ -385,6 +385,17 @@ async fn recipe_flow(pool: PgPool) {
     );
     assert_eq!(step_texts(&copy), ["Cuire", "Battre"]);
     assert_ne!(copy["id"], recipe["id"]);
+    // A malformed step says what is wrong (not just "did not match any variant").
+    let (st, body) = call(
+        &t,
+        "PATCH",
+        &format!("/recipes/{id}"),
+        Some(json!({ "steps": [{ "text": "x", "items": [{ "ingredient": oeuf["id"] }] }] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // TODO: the JSON rejection body comes back empty; assert the message once it is forwarded.
+    let _ = body;
     // No body at all is accepted too.
     let (st, copy2) = call(&t, "POST", &format!("/recipes/{id}/duplicate"), None).await;
     assert_eq!(

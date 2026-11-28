@@ -79,30 +79,23 @@ const recipeGrams = computed(() => {
   for (const it of items.value) if (it.ingredient_id) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + (num(it.grams) > 0 ? num(it.grams) : 0))
   return m
 })
-const linkChoices = (s: { items: StepLink[] }) =>
+const linkChoices = (s: { items: StepLink[] }): { value: string; label: string }[] =>
   [...recipeGrams.value.keys()].filter((id) => !s.items.some((l) => l.ingredient_id === id)).map((id) => ({ value: id, label: ingName(id) }))
 const linkIngredient = (s: { items: StepLink[] }, id: string) => id && s.items.push({ ingredient_id: id, grams: '' })
 // Recipe ingredients that no step mentions (shown once steps start listing ingredients).
 const unused = computed(() =>
   steps.value.some((s) => s.items.length) ? [...recipeGrams.value.keys()].filter((id) => !steps.value.some((s) => s.items.some((l) => l.ingredient_id === id))) : [],
 )
-// An ingredient removed from the recipe leaves the steps that used it; say so.
-const linkNotice = ref('')
-watch(
-  () => [...recipeGrams.value.keys()],
-  (ids) => {
-    const gone = new Map<string, number[]>()
-    steps.value.forEach((s, n) => {
-      s.items = s.items.filter((l) => {
-        if (ids.includes(l.ingredient_id)) return true
-        gone.set(l.ingredient_id, [...(gone.get(l.ingredient_id) ?? []), n + 1])
-        return false
-      })
-    })
-    if (gone.size)
-      linkNotice.value = [...gone].map(([id, ns]) => `${ingName(id)} retiré de l'étape ${ns.join(', ')}`).join(' ; ') + '.'
-  },
-)
+// Links to an ingredient no longer in the recipe are kept while editing (putting it back restores
+// them), shown as such, and left out when saving.
+const inRecipe = (id: string) => recipeGrams.value.has(id)
+const linkNotice = computed(() => {
+  const gone = new Map<string, number[]>()
+  steps.value.forEach((s, n) => s.items.forEach((l) => inRecipe(l.ingredient_id) || gone.set(l.ingredient_id, [...(gone.get(l.ingredient_id) ?? []), n + 1])))
+  return gone.size
+    ? [...gone].map(([id, ns]) => `${ingName(id)} n'est plus dans la recette : retiré de l'étape ${ns.join(', ')} à l'enregistrement`).join(' ; ') + '.'
+    : ''
+})
 
 // Live totals from the ingredients' macros per 100 g (the server computes the same).
 const total = computed(() =>
@@ -158,10 +151,17 @@ function save() {
   if (list.some((it) => !it.ingredient_id || !(it.grams > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
   const stepList = steps.value
     .filter((s) => s.text.trim())
-    .map((s) => ({ text: s.text.trim(), items: s.items.map((l) => ({ ingredient_id: l.ingredient_id, grams: String(l.grams).trim() === '' ? null : num(l.grams) })) }))
+    .map((s) => ({ text: s.text.trim(), items: s.items.filter((l) => inRecipe(l.ingredient_id)).map((l) => ({ ingredient_id: l.ingredient_id, grams: String(l.grams).trim() === '' ? null : num(l.grams) })) }))
   if (stepList.some((s) => [...s.text].length > 1000)) return void (error.value = 'Une étape fait au plus 1 000 caractères.')
-  const tooMuch = stepList.flatMap((s) => s.items).find((l) => l.grams !== null && !(l.grams > 0 && l.grams <= (recipeGrams.value.get(l.ingredient_id) ?? 0) + 1e-9))
-  if (tooMuch) return void (error.value = `Quantité d'étape invalide pour ${ingName(tooMuch.ingredient_id)} : entre 0 et la quantité de la recette.`)
+  // Partial quantities: each > 0, and together at most the recipe's quantity (same rule as the server).
+  const parts = new Map<string, number>()
+  for (const l of stepList.flatMap((s) => s.items)) {
+    if (l.grams === null) continue
+    if (!(l.grams > 0)) return void (error.value = `Quantité d'étape invalide pour ${ingName(l.ingredient_id)}.`)
+    parts.set(l.ingredient_id, (parts.get(l.ingredient_id) ?? 0) + l.grams)
+  }
+  const over = [...parts].find(([id, g]) => g > (recipeGrams.value.get(id) ?? 0) + 1e-9)
+  if (over) return void (error.value = `${ingName(over[0])} : les quantités des étapes dépassent celle de la recette (${r0(recipeGrams.value.get(over[0]) ?? 0)} g).`)
   if (stepList.length > 100) return void (error.value = '100 étapes au plus.')
   const body = { name: f.name, description: f.description, portions: p, default_slot: f.default_slot || null, items: list, steps: stepList }
   run(() => (rec ? api.updateRecipe(rec.id, body) : api.createRecipe(body)))
@@ -214,8 +214,8 @@ function remove() {
           <span class="stepnum num" aria-hidden="true">{{ n + 1 }}</span>
           <div class="flex min-w-0 flex-col gap-1">
             <UTextarea v-model="s.text" autoresize :rows="1" :aria-label="`Étape ${n + 1}`" class="w-full" @keydown="stepKeydown($event, n)" />
-            <div v-for="(l, k) in s.items" :key="l.ingredient_id" class="linkrow">
-              <span class="truncate text-sm">{{ ingName(l.ingredient_id) }}</span>
+            <div v-for="(l, k) in s.items" :key="l.ingredient_id" class="linkrow" :class="{ 'opacity-50': !inRecipe(l.ingredient_id) }">
+              <span class="truncate text-sm" :class="{ 'line-through': !inRecipe(l.ingredient_id) }">{{ ingName(l.ingredient_id) }}</span>
               <UInput v-model="l.grams" type="number" inputmode="decimal" min="0" size="sm" :placeholder="`tout (${r0(recipeGrams.get(l.ingredient_id) ?? 0)})`" :aria-label="`Grammes de ${ingName(l.ingredient_id)} à l'étape ${n + 1}`" />
               <span class="text-xs text-muted">g</span>
               <UButton color="neutral" variant="ghost" size="xs" icon="i-iconoir-xmark" :aria-label="`Retirer ${ingName(l.ingredient_id)} de l'étape ${n + 1}`" @click="s.items.splice(k, 1)" />

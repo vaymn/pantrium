@@ -55,11 +55,28 @@ pub struct StepItem {
 }
 
 /// A step: just its text, or its text with the recipe ingredients it uses.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[derive(Debug, Clone, JsonSchema)]
+#[schemars(untagged)]
 pub enum StepInput {
     Text(String),
     Detailed(StepDetail),
+}
+
+// Hand-written instead of `#[serde(untagged)]`, which hides the actual mistake (unknown field,
+// bad id) behind "did not match any variant": the agent needs it to fix its call.
+impl<'de> Deserialize<'de> for StepInput {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) => Ok(StepInput::Text(s)),
+            v @ serde_json::Value::Object(_) => StepDetail::deserialize(v)
+                .map(StepInput::Detailed)
+                .map_err(|e| D::Error::custom(format!("step: {e}"))),
+            _ => Err(D::Error::custom(
+                "a step is a string or an object { text, items }",
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -77,8 +94,8 @@ pub struct StepDetail {
 pub struct StepItemInput {
     /// Must be one of the recipe's ingredients.
     pub ingredient_id: Uuid,
-    /// Grams used in this step when the ingredient is split over several steps (at most the
-    /// recipe's quantity); omit when the step uses all of it.
+    /// Grams used in this step when the ingredient is split over several steps; omit when the
+    /// step uses all of it. The partial quantities of an ingredient add up to at most the recipe's.
     pub grams: Option<f64>,
 }
 
@@ -332,7 +349,7 @@ async fn ingredient_totals(conn: &mut PgConnection, recipe: Uuid) -> Result<Hash
 }
 
 /// After the ingredient list changed: step ingredients no longer in the recipe are removed, and
-/// partial quantities above the recipe's new quantity become "all of it".
+/// partial quantities of an ingredient that add up to more than its new quantity become "all of it".
 async fn prune_step_items(conn: &mut PgConnection, recipe: Uuid) -> Result<()> {
     sqlx::query(
         "DELETE FROM recipe_step_items si WHERE si.recipe_id = $1
@@ -342,8 +359,9 @@ async fn prune_step_items(conn: &mut PgConnection, recipe: Uuid) -> Result<()> {
     .execute(&mut *conn)
     .await?;
     sqlx::query(
-        "UPDATE recipe_step_items si SET grams = NULL WHERE si.recipe_id = $1 AND si.grams >
-         (SELECT sum(ri.grams) FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
+        "UPDATE recipe_step_items si SET grams = NULL WHERE si.recipe_id = $1 AND si.grams IS NOT NULL
+         AND (SELECT sum(o.grams) FROM recipe_step_items o WHERE o.recipe_id = $1 AND o.ingredient_id = si.ingredient_id)
+           > (SELECT sum(ri.grams) FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
     )
     .bind(recipe)
     .execute(&mut *conn)
@@ -471,6 +489,7 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
         return Ok(());
     }
     let totals = ingredient_totals(conn, recipe).await?;
+    let mut parts: HashMap<Uuid, f64> = HashMap::new();
     let (mut step_pos, mut pos, mut ids, mut grams) = (vec![], vec![], vec![], vec![]);
     for (n, s) in steps.iter().enumerate() {
         for (k, (id, g)) in s.items.iter().enumerate() {
@@ -480,11 +499,15 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
                     n + 1
                 ));
             };
-            if g.is_some_and(|g| g > total + 1e-9) {
-                return invalid(format!(
-                    "step {}: more grams than the recipe's {total} g",
-                    n + 1
-                ));
+            if let Some(g) = g {
+                let sum = parts.entry(*id).or_default();
+                *sum += g;
+                if *sum > total + 1e-9 {
+                    return invalid(format!(
+                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {total} g",
+                        n + 1
+                    ));
+                }
             }
             step_pos.push(n as i32);
             pos.push(k as i32);
