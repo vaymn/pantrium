@@ -14,6 +14,12 @@ const valid = computed(() => typeof portions.value === 'number' && portions.valu
 // Factor applied to every quantity; the recipe's own portions while the field is invalid.
 const factor = computed(() => (valid.value ? (portions.value as number) / props.recipe.portions : 1))
 const changed = computed(() => portions.value !== props.recipe.portions)
+// Whole quantity of each ingredient in the recipe, for step ingredients without a partial one.
+const whole = computed(() => {
+  const m = new Map<string, number>()
+  for (const it of props.recipe.items) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + it.grams)
+  return m
+})
 const pieceG = computed(() => new Map(props.ingredients.map((i) => [i.id, i.piece_g])))
 const total = computed(() => {
   const t = props.recipe.total
@@ -90,7 +96,10 @@ async function cook() {
     <section v-if="recipe.steps.length">
       <h3 class="mb-1 font-semibold text-highlighted">Étapes</h3>
       <ol class="flex list-decimal flex-col gap-1 ps-6 text-sm">
-        <li v-for="(s, n) in recipe.steps" :key="n" class="whitespace-pre-line">{{ s }}</li>
+        <li v-for="(s, n) in recipe.steps" :key="n">
+          <span class="whitespace-pre-line">{{ s.text }}</span>
+          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${fmtQty((i.grams ?? whole.get(i.ingredient_id) ?? 0) * factor, pieceG.get(i.ingredient_id))}`).join(' · ') }}</span>
+        </li>
       </ol>
     </section>
 
