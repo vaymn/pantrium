@@ -148,6 +148,10 @@ async fn day_summary_applies_activity_bonus(pool: PgPool) {
     let kcal: Vec<f64> = r.iter().map(|t| t.kcal).collect();
     assert_eq!(kcal, vec![0.0, 1000.0, 1400.0]);
     assert_eq!(r[2].goal_kcal, 2350.0);
+    assert_eq!(
+        (r[2].goal_carbs, r[2].goal_protein, r[0].goal_carbs),
+        (270.0, 140.0, 240.0)
+    );
     assert!(summary::range(&pool, u, d("2026-11-28"), d("2026-11-26"))
         .await
         .is_err());

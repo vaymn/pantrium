@@ -2,6 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, setUnauthorizedHandler, type DaySummary, type DayTotal, type Dish, type User } from './api'
 import AccountSheet from './components/AccountSheet.vue'
+import AddActivitySheet from './components/AddActivitySheet.vue'
+import AddMealSheet from './components/AddMealSheet.vue'
+import GoalsSheet from './components/GoalsSheet.vue'
+import HistoryView from './components/HistoryView.vue'
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
@@ -23,6 +27,16 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
+const view = ref<'day' | 'history'>('day')
+// Bumped after every save so the history view reloads too.
+const revision = ref(0)
+// Which creation sheet is open.
+const adding = ref<'meal' | 'activity' | 'goals' | null>(null)
+function onAdded() {
+  adding.value = null
+  revision.value++
+  load()
+}
 
 const title = computed(() => {
   const t = now.value
@@ -62,6 +76,8 @@ function signedOut() {
   accountOpen.value = false
   dishOpen.value = undefined
   editing.value = null
+  adding.value = null
+  view.value = 'day'
   summary.value = null
   week.value = []
   dishes.value = []
@@ -113,11 +129,24 @@ function onSaved() {
 <template>
   <main v-if="user === null"><LoginView @logged="onLogged" /></main>
   <main v-else-if="user">
+    <nav class="topbar">
+      <div class="segmented" role="group" aria-label="Vue">
+        <button type="button" :aria-pressed="view === 'day'" @click="view = 'day'">Jour</button>
+        <button type="button" :aria-pressed="view === 'history'" @click="view = 'history'">Historique</button>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="linkbtn" @click="adding = 'goals'">Objectifs</button>
+        <button class="iconbtn" aria-label="Compte et accès MCP" @click="accountOpen = true">☰</button>
+      </div>
+    </nav>
+
+    <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
+
+    <template v-else>
     <div class="daybar">
       <button class="iconbtn" aria-label="Jour précédent" @click="day = addDays(day, -1)">‹</button>
       <h1>{{ title }}<small>{{ subtitle }}</small></h1>
       <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)">›</button>
-      <button class="iconbtn" aria-label="Compte et accès MCP" @click="accountOpen = true">☰</button>
     </div>
 
     <p v-if="error" class="notice">{{ error }}</p>
@@ -127,6 +156,7 @@ function onSaved() {
 
       <div class="area-entries">
       <div class="col">
+      <button type="button" class="addline" @click="adding = 'meal'">+ Ajouter un repas</button>
       <div v-if="!summary.meals.length" class="empty">Aucun repas noté ce jour-là.</div>
       <section v-for="g in groups" :key="g.slot" class="slot">
         <div class="slot-head"><h2>{{ g.label }}</h2><span class="num">{{ r0(g.kcal) }} kcal</span></div>
@@ -144,6 +174,7 @@ function onSaved() {
       </div>
 
       <div class="col">
+      <button type="button" class="addline" @click="adding = 'activity'">+ Ajouter une activité</button>
       <div v-if="!summary.activities.length" class="empty desktop-only">Aucune activité ce jour-là.</div>
       <section v-if="summary.activities.length" class="slot">
         <div class="slot-head">
@@ -166,6 +197,11 @@ function onSaved() {
       </div>
     </div>
     <div v-else-if="!error" class="empty">Chargement…</div>
+    </template>
+
+    <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" @close="adding = null" @saved="onAdded" />
+    <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
+    <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
 
     <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" />
     <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
