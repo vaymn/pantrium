@@ -322,41 +322,65 @@ fn fmt_grams(g: f64) -> String {
     }
 }
 
+/// Default portions for a scaled recipe, rounded to the nearest half portion (min 0.5).
+pub fn default_portions(recipe_portions: f64, scale: f64) -> f64 {
+    ((recipe_portions * scale * 2.0).round() / 2.0).max(0.5)
+}
+
 /// Creates a batch dish from a recipe: totals × scale, divided into the portions made.
+/// One transaction: the recipe row is locked (it cannot be deleted meanwhile), quantities and
+/// ingredient macros are read together, and the dish is inserted already linked to the recipe.
 pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     let scale = check_amount("scale", c.scale)?;
     if scale <= 0.0 {
         return invalid("scale must be > 0");
     }
-    let r = get(pool, user, c.recipe_id).await?;
-    if r.items.is_empty() {
+    let mut tx = pool.begin().await?;
+    let row: Row = sqlx::query_as(
+        "SELECT id, name, description, portions, default_slot, created_at FROM recipes WHERE user_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(user)
+    .bind(c.recipe_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound)?;
+    let items: Vec<ItemRow> = sqlx::query_as(&format!(
+        "{ITEMS} AND ri.recipe_id = $2 ORDER BY ri.position"
+    ))
+    .bind(user)
+    .bind(row.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if items.is_empty() {
         return invalid("this recipe has no ingredients");
     }
-    let portions = check_portions(c.portions.unwrap_or(r.portions * scale))?;
+    let portions = check_portions(
+        c.portions
+            .unwrap_or_else(|| default_portions(row.portions, scale)),
+    )?;
     // Unrounded totals, so the dish adds back up exactly.
-    let ingredients = crate::ingredients::list(pool, user).await?;
-    let by_id: HashMap<Uuid, &crate::ingredients::Ingredient> =
-        ingredients.iter().map(|i| (i.id, i)).collect();
-    let total = r.items.iter().fold(Macros::default(), |t, it| {
-        match by_id.get(&it.ingredient_id) {
-            Some(i) => t + i.for_grams(it.grams * scale),
-            None => t,
+    let total = items.iter().fold(Macros::default(), |t, i| {
+        let k = i.grams * scale / 100.0;
+        t + Macros {
+            kcal: i.kcal * k,
+            protein: i.protein * k,
+            carbs: i.carbs * k,
+            fat: i.fat * k,
         }
     });
-    let description = r
-        .items
+    let description = items
         .iter()
         .map(|i| format!("{} {}", fmt_grams(i.grams * scale), i.ingredient))
         .collect::<Vec<_>>()
         .join(", ");
-    let dish = dishes::create(
-        pool,
+    let dish = dishes::insert(
+        &mut *tx,
         user,
         NewDish {
             kind: DishKind::Batch,
-            name: r.name.clone(),
+            name: row.name,
             description,
-            default_slot: r.default_slot,
+            default_slot: row.default_slot,
             portions: Some(portions),
             macros_for: MacrosFor::Total,
             kcal: total.kcal,
@@ -364,13 +388,9 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
             carbs: total.carbs,
             fat: total.fat,
         },
+        Some(row.id),
     )
     .await?;
-    sqlx::query("UPDATE dishes SET recipe_id = $3 WHERE user_id = $1 AND id = $2")
-        .bind(user)
-        .bind(dish.id)
-        .bind(r.id)
-        .execute(pool)
-        .await?;
-    dishes::get(pool, user, dish.id).await
+    tx.commit().await?;
+    Ok(dish)
 }

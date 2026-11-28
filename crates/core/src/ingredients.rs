@@ -174,21 +174,20 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
         .map_err(conflict)
 }
 
-/// Refused while a recipe uses the ingredient.
+/// Refused while a recipe uses the ingredient (checked in the DELETE itself: the foreign key
+/// cascades so that deleting a user works).
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM ingredients WHERE user_id = $1 AND id = $2")
-        .bind(user)
-        .bind(id)
-        .execute(pool)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(d) if d.is_foreign_key_violation() => {
-                Error::Validation("this ingredient is used by a recipe".into())
-            }
-            _ => Error::Db(e),
-        })?;
+    let r = sqlx::query(
+        "DELETE FROM ingredients i WHERE i.user_id = $1 AND i.id = $2
+         AND NOT EXISTS (SELECT 1 FROM recipe_items ri WHERE ri.ingredient_id = i.id)",
+    )
+    .bind(user)
+    .bind(id)
+    .execute(pool)
+    .await?;
     if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
+        get(pool, user, id).await?; // NotFound if it does not exist
+        return invalid("this ingredient is used by a recipe");
     }
     Ok(())
 }

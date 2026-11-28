@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { api, type Ingredient, type Recipe, type Slot } from '../api'
 import { SLOTS, r0, r1 } from '../format'
 import { num } from '../numbers'
 
-const props = defineProps<{ recipe: Recipe | null; ingredients: Ingredient[] }>()
+// `created`: an ingredient just created from this editor; it is added to the recipe.
+const props = defineProps<{ recipe: Recipe | null; ingredients: Ingredient[]; created: Ingredient | null }>()
 const emit = defineEmits<{ close: []; saved: []; newIngredient: [] }>()
 
 const rec = props.recipe
@@ -42,6 +43,17 @@ const pieces = (it: { ingredient_id: string; grams: number | '' }) => {
 }
 
 const addItem = () => items.value.push({ ingredient_id: props.ingredients[0]?.id ?? '', grams: '' })
+
+watch(
+  () => props.created,
+  (ing) => {
+    if (!ing) return
+    // Fill the last line if it has no quantity yet, otherwise add a line.
+    const last = items.value[items.value.length - 1]
+    if (last && String(last.grams).trim() === '') last.ingredient_id = ing.id
+    else items.value.push({ ingredient_id: ing.id, grams: '' })
+  },
+)
 
 async function run(action: () => Promise<unknown>) {
   busy.value = true
