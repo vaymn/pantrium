@@ -108,3 +108,20 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeInViewport()
 })
+
+test('theme picker overrides the system and is remembered', async ({ page }, info) => {
+  await login(page)
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const systemBg = await bg()
+  const opposite = info.project.name === 'mobile-dark' ? 'Clair' : 'Sombre'
+  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: opposite }).click()
+  await expect.poll(bg).not.toBe(systemBg)
+  await page.screenshot({ path: info.outputPath(`theme-${opposite}.png`), fullPage: true })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Jour', exact: true })).toBeVisible()
+  await expect.poll(bg).not.toBe(systemBg)
+  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: 'Auto' }).click()
+  await expect.poll(bg).toBe(systemBg)
+})

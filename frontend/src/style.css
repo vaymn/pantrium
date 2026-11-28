@@ -1,18 +1,29 @@
-/* Ported from the "Carnet de macros" artifact: one phone-width column. */
+/* Look: the nutrition-facts panel. White ground, black rules over totals, thin grey rules between
+   lines, square corners, grotesque type. Theme: follows the system unless the user picks one
+   (html[data-theme], set from the account menu). */
 :root {
-  --bg: #f3f5f2; --surface: #ffffff; --ink: #17201b; --muted: #5f6b64; --line: #dde3de;
-  --accent: #1f6b4f; --accent-ink: #ffffff; --prot: #c2513a; --carb: #d39a1c; --fat: #3f6fb5; --over: #b3261e;
-  --font-display: "Sora", "Avenir Next", system-ui, sans-serif;
-  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: #ffffff; --surface: #ffffff; --ink: #111111; --muted: #555555; --line: #111111;
+  --accent: #111111; --accent-ink: #ffffff; --prot: #c2513a; --carb: #d39a1c; --fat: #3f6fb5; --over: #b8261e;
+  /* Macro colours validated per theme with the dataviz palette validator; re-validate if changed. */
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif; --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  /* Thin rules between lines are softened; heavy rules mark totals; controls keep a crisp outline. */
+  --rule: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  --rule-thick: 3px solid var(--line);
+  --rule-mid: 2px solid var(--line);
+  --outline: 1px solid var(--line);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101512; --surface: #18201b; --ink: #e8eee9; --muted: #98a59d; --line: #2a352f;
-    /* Macro colors validated for the dark surface (dataviz validator: band, chroma, CVD, contrast). */
-    --accent: #5cc193; --accent-ink: #0d1a13; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff8a80;
+  :root:not([data-theme="light"]) {
+    --bg: #111111; --surface: #111111; --ink: #f2f2f2; --muted: #a6a6a6; --line: #f2f2f2;
+    --accent: #f2f2f2; --accent-ink: #111111; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6b62;
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+    --bg: #111111; --surface: #111111; --ink: #f2f2f2; --muted: #a6a6a6; --line: #f2f2f2;
+    --accent: #f2f2f2; --accent-ink: #111111; --prot: #e66767; --carb: #c98500; --fat: #3987e5; --over: #ff6b62;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -37,7 +48,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 .kcal { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .kcal .big { font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1; }
-.kcal .big span { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.kcal .big span { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 4px; letter-spacing: normal; }
 .kcal .side { text-align: right; color: var(--muted); font-size: 14px; }
 .kcal .side b { color: var(--ink); font-weight: 600; }
 .kcal .side b.over { color: var(--over); }
@@ -206,3 +217,38 @@ th { color: var(--muted); font-weight: 600; }
   .scrim { align-items: center; }
   .sheet { border-radius: 20px; max-width: 520px; }
 }
+
+/* ---- Nutrition-label look (overrides the base component styles above) ---- */
+* { border-radius: 0 !important; box-shadow: none !important; }
+h1 { font-weight: 800; letter-spacing: -0.01em; }
+h2, .chart figcaption { font-family: "Archivo Narrow", var(--font-body); font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink); }
+.card { border: 0; border-top: var(--rule-thick); padding: 10px 0 0; background: none; }
+.tile { border: 0; border-top: var(--rule); padding: 8px 0; background: none; }
+.tile b { font-weight: 800; }
+.kcal .big { font-weight: 800; font-size: 48px; letter-spacing: -0.02em; }
+.track { height: 4px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.macros { border-top: var(--rule); padding-top: 10px; }
+.kcal .big { font-weight: 700; }
+.bonus { background: none; padding: 0; color: var(--ink); font-weight: 700; }
+.tag { border: 0; padding: 0; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.slot { gap: 0; }
+.slot-head { padding: 0; border-bottom: var(--rule-mid); padding-bottom: 4px; }
+.meal { border: 0; border-bottom: var(--rule); background: none; padding: 10px 0; }
+.meal .kc { font-weight: 800; font-family: var(--font-body); }
+.meal.act .kc { color: var(--ink); }
+.addline { border: var(--outline); background: none; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
+.empty { border: 0; border-bottom: var(--rule); text-align: left; padding: 10px 0; }
+.segmented { border: 0; background: none; padding: 0; gap: 18px; }
+.segmented button { padding: 4px 0; color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; border-bottom: 2px solid transparent; }
+.segmented button[aria-pressed="true"] { background: none; color: var(--ink); border-bottom-color: var(--ink); }
+.iconbtn, .btn, .stepper button { border: var(--outline); background: none; }
+.btn.primary { background: var(--ink); color: var(--accent-ink); border-color: var(--ink); text-transform: uppercase; letter-spacing: .04em; }
+.linkbtn { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+input, select, textarea { border: 0; border-bottom: var(--rule); background: none; padding-left: 0; }
+.dishrow { border: 0; border-bottom: var(--rule); padding: 10px 0; }
+.chips { flex-direction: column; gap: 0; overflow: visible; }
+.chip { max-width: none; border: 0; border-bottom: var(--rule); background: none; flex-direction: row; justify-content: space-between; padding: 8px 0; }
+.sheet { border-top: var(--rule-thick); }
+.tooltip { border: var(--outline); }
+.chart .grid line { stroke: color-mix(in srgb, var(--ink) 15%, transparent); }
+.ingrow { border-bottom: var(--rule); }

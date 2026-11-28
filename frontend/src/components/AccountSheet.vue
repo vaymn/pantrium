@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, type ApiToken, type User } from '../api'
+import { applyTheme, storedTheme, type Theme } from '../theme'
 
 defineProps<{ user: User }>()
 const emit = defineEmits<{ close: []; logout: []; goals: [] }>()
@@ -11,6 +12,12 @@ const created = ref<string | null>(null)
 const error = ref('')
 const confirmId = ref<string | null>(null)
 const mcpUrl = `${location.origin}/mcp`
+const theme = ref<Theme>(storedTheme())
+const themes: [Theme, string][] = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']]
+function setTheme(t: Theme) {
+  theme.value = t
+  applyTheme(t)
+}
 
 const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais')
 
@@ -65,6 +72,12 @@ async function logout() {
       </div>
 
       <button type="button" class="btn" @click="emit('goals')">Objectifs journaliers</button>
+
+      <h2>Thème</h2>
+      <div class="segmented" role="group" aria-label="Thème">
+        <button v-for="[t, label] in themes" :key="t" type="button" :aria-pressed="theme === t" @click="setTheme(t)">{{ label }}</button>
+      </div>
+      <p class="hint">« Auto » suit le réglage clair ou sombre de l'appareil. Le choix est mémorisé sur cet appareil.</p>
 
       <h2>Accès MCP</h2>
       <p class="hint">URL du serveur MCP : <code>{{ mcpUrl }}</code>, avec l'en-tête <code>Authorization: Bearer &lt;token&gt;</code>.</p>
