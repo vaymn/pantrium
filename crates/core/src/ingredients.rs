@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::error::{invalid, Error, Result};
@@ -111,6 +111,56 @@ fn conflict(e: sqlx::Error) -> Error {
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingredient> {
+    insert(pool, user, i).await
+}
+
+/// Name key for matching: lowercase, without accents (French/Latin letters), ligatures spelled
+/// out, inner spaces collapsed. "Œufs  frais" and "oeufs frais" match.
+pub fn normalize_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.trim().to_lowercase().chars() {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => out.push('a'),
+            'ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => out.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
+            'ý' | 'ÿ' => out.push('y'),
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            c if c.is_whitespace() => {
+                if !out.ends_with(' ') {
+                    out.push(' ')
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// All the user's ingredients, by normalised name.
+pub(crate) async fn by_normalized_name(
+    db: impl PgExecutor<'_>,
+    user: Uuid,
+) -> Result<std::collections::HashMap<String, Ingredient>> {
+    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 ORDER BY created_at");
+    let all: Vec<Ingredient> = sqlx::query_as(&q).bind(user).fetch_all(db).await?;
+    let mut map = std::collections::HashMap::new();
+    for i in all {
+        map.entry(normalize_name(&i.name)).or_insert(i);
+    }
+    Ok(map)
+}
+
+/// Inserts an ingredient (composable in a transaction).
+pub(crate) async fn insert(
+    db: impl PgExecutor<'_>,
+    user: Uuid,
+    i: NewIngredient,
+) -> Result<Ingredient> {
     let q = format!(
         "INSERT INTO ingredients (user_id, name, kcal, protein, carbs, fat, piece_g)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLS}"
@@ -123,7 +173,7 @@ pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingre
         .bind(check_per_100g("carbs", i.carbs, 100.0)?)
         .bind(check_per_100g("fat", i.fat, 100.0)?)
         .bind(check_piece(i.piece_g)?)
-        .fetch_one(pool)
+        .fetch_one(db)
         .await
         .map_err(conflict)
 }
