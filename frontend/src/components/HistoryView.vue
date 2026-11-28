@@ -11,6 +11,8 @@ const g = (v: number) => r1(v).toLocaleString('fr-FR')
 const props = defineProps<{ today: string; revision: number }>()
 
 const span = ref<7 | 30>(7)
+const fontsKey = ref('fallback')
+document.fonts?.ready.then(() => (fontsKey.value = 'fonts'))
 const spans: TabsItem[] = [{ label: '7 jours', value: '7' }, { label: '30 jours', value: '30' }]
 const spanTab = computed({ get: () => String(span.value), set: (v) => (span.value = v === '30' ? 30 : 7) })
 const days = ref<DayTotal[]>([])
@@ -70,7 +72,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 <template>
   <section class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-3">
-      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
+      <UTabs :key="fontsKey" v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
       <UButton variant="ghost" :icon="showTable ? 'i-iconoir-stats-report' : 'i-iconoir-table'" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</UButton>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" />

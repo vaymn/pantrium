@@ -33,6 +33,10 @@ const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
 const view = ref<'day' | 'calendar' | 'history' | 'recipes'>('day')
+// The active-tab pill is sized when the tabs mount; re-mount once the web font has loaded so it
+// matches the final label widths (otherwise "Calendrier" overflows its pill).
+const fontsReady = ref(false)
+document.fonts?.ready.then(() => (fontsReady.value = true))
 const tabs: TabsItem[] = [
   { label: 'Jour', value: 'day' },
   { label: 'Calendrier', value: 'calendar' },
@@ -81,6 +85,8 @@ async function load() {
 }
 
 watch(day, load)
+// Coming back to the day view (from the calendar, history…): entries may have been added meanwhile.
+watch(view, (v) => v === 'day' && load())
 // Logged out (or session expired): drop everything shown for the previous user.
 function signedOut() {
   user.value = null
@@ -148,7 +154,7 @@ function onSaved() {
     <main v-if="user === null" class="page"><LoginView @logged="onLogged" /></main>
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
-        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" />
+        <UTabs :key="fontsReady ? 'fonts' : 'fallback'" v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{ trigger: 'grow-0 px-3' }" />
         <div class="flex items-center gap-2">
           <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="adding = 'goals'">Objectifs</UButton>
           <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
