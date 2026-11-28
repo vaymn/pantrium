@@ -196,3 +196,24 @@ async fn dish_tools(pool: PgPool) {
     assert!(err);
     c.cancel().await.unwrap();
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn recipe_tools(pool: PgPool) {
+    let c = connect(pool).await;
+    let (err, riz) = call(
+        &c,
+        "create_ingredient",
+        json!({ "name": "Riz cru", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 }),
+    )
+    .await;
+    assert!(!err, "{riz}");
+    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "grams": 200 }] })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["per_portion"]["kcal"], 350.0);
+    let (err, d) = call(&c, "cook_recipe", json!({ "recipe_id": r["id"] })).await;
+    assert!(!err, "{d}");
+    assert_eq!(d["portions_left"], 2.0);
+    let (err, msg) = call(&c, "delete_ingredient", json!({ "id": riz["id"] })).await;
+    assert!(err, "{msg}");
+    c.cancel().await.unwrap();
+}

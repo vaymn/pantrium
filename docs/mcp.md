@@ -79,6 +79,9 @@ Dans `claude_desktop_config.json` :
 | `create_dish`, `update_dish`, `delete_dish` | Plats. Batch : `portions` + `macros_for: total` pour donner les valeurs du plat entier. `update_dish` : `{ id, changes }`, `portions_left` pour corriger le stock |
 | `adjust_dish_stock` | Ajoute ou retire des portions du stock sans repas (`delta` relatif, borné entre 0 et le total), appliqué sous verrou |
 | `eat_dish` | Enregistre N portions (pas de 0,5) d'un plat comme repas et les décompte du stock, en une transaction. Supprimer ce repas restitue les portions |
+| `list_ingredients`, `create_ingredient`, `update_ingredient`, `delete_ingredient` | Ingrédients, macros pour 100 g (+ poids d'une pièce). Noms uniques ; suppression refusée si une recette l'utilise |
+| `list_recipes`, `create_recipe`, `update_recipe`, `delete_recipe` | Recettes : ingrédients en grammes, macros totales et par portion calculées. `items` remplace toute la liste |
+| `cook_recipe` | Cuisine une recette : crée un plat batch (totaux × `scale`, divisés en `portions`) |
 
 Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.
 Dans `changes`, `null` n'est accepté que pour les champs effaçables (`minutes`, `weight_kg`, `note`) et les efface ; ailleurs il est refusé. Une `note` vide efface aussi la note. Chaque champ chiffré décrit son unité dans le schéma (kcal, grammes, minutes, kg).

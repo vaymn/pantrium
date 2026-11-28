@@ -3,7 +3,7 @@
 
 use chrono::NaiveDate;
 use chrono_tz::Tz;
-use pantrium_core::{activities, dishes, goals, meals, summary, Error};
+use pantrium_core::{activities, dishes, goals, ingredients, meals, recipes, summary, Error};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
@@ -28,7 +28,10 @@ The daily goal grows with activity: half the burned kcal, capped at 400, mostly 
 Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
-create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total).";
+create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total). \
+Recipes: ingredients store macros per 100 g (check list_ingredients before creating one, names are unique); \
+a recipe lists ingredients with grams and its macros are computed. When the user cooks a recipe, use cook_recipe \
+(it creates the batch dish) rather than create_dish.";
 
 /// Authenticated user of an HTTP request. The HTTP layer validates the bearer token and puts
 /// this into the request extensions; tools read it through the request context.
@@ -82,6 +85,22 @@ pub struct AdjustStock {
     pub id: Uuid,
     /// Portions to add to the stock (negative to remove), in steps of 0.5.
     pub delta: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateIngredient {
+    pub id: Uuid,
+    /// Only the fields to change.
+    pub changes: ingredients::IngredientPatch,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRecipe {
+    pub id: Uuid,
+    /// Only the fields to change; `items` replaces the whole list.
+    pub changes: recipes::RecipePatch,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -327,6 +346,103 @@ impl Pantrium {
         Parameters(e): Parameters<dishes::EatDish>,
     ) -> Result<CallToolResult, McpError> {
         reply(dishes::eat(&self.pool, self.uid(&ctx)?, e).await)
+    }
+
+    #[tool(
+        description = "List the user's ingredients (macros per 100 g, optional weight of one piece)."
+    )]
+    async fn list_ingredients(
+        &self,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(ingredients::list(&self.pool, self.uid(&ctx)?).await)
+    }
+
+    #[tool(
+        description = "Create an ingredient with its macros per 100 g. Names are unique per user."
+    )]
+    async fn create_ingredient(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(i): Parameters<ingredients::NewIngredient>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(ingredients::create(&self.pool, self.uid(&ctx)?, i).await)
+    }
+
+    #[tool(description = "Change some fields of an ingredient. Recipes using it are recomputed.")]
+    async fn update_ingredient(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(u): Parameters<UpdateIngredient>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(ingredients::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
+    }
+
+    #[tool(description = "Delete an ingredient (refused while a recipe uses it).")]
+    async fn delete_ingredient(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(a): Parameters<IdArg>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            ingredients::delete(&self.pool, self.uid(&ctx)?, a.id)
+                .await
+                .map(|_| "deleted"),
+        )
+    }
+
+    #[tool(description = "List recipes with their ingredients, total and per-portion macros.")]
+    async fn list_recipes(
+        &self,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(recipes::list(&self.pool, self.uid(&ctx)?).await)
+    }
+
+    #[tool(
+        description = "Create a recipe from existing ingredients (grams each) and the number of portions it makes."
+    )]
+    async fn create_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(r): Parameters<recipes::NewRecipe>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(recipes::create(&self.pool, self.uid(&ctx)?, r).await)
+    }
+
+    #[tool(
+        description = "Change some fields of a recipe; `items` replaces the whole ingredient list."
+    )]
+    async fn update_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(u): Parameters<UpdateRecipe>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(recipes::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
+    }
+
+    #[tool(description = "Delete a recipe. Dishes already cooked from it are kept.")]
+    async fn delete_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(a): Parameters<IdArg>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            recipes::delete(&self.pool, self.uid(&ctx)?, a.id)
+                .await
+                .map(|_| "deleted"),
+        )
+    }
+
+    #[tool(
+        description = "Cook a recipe: creates a batch dish with the recipe's totals (× scale) divided into the portions made."
+    )]
+    async fn cook_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(c): Parameters<recipes::CookRecipe>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(recipes::cook(&self.pool, self.uid(&ctx)?, c).await)
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]
