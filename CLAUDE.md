@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-cp .env.example .env                      # needs a local PostgreSQL (13+)
+docker compose up -d                      # dev PostgreSQL 17 on :5432 (compose.yaml)
+cp .env.example .env                      # then `set -a; . ./.env; set +a` before cargo run
 cargo run -p pantrium-server              # API on :8080, runs migrations at startup
 cargo test                                # all crates
 cargo test -p pantrium-core bonus         # single test by name filter
