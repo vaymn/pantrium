@@ -313,3 +313,79 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   const original = page.locator('.recipe').filter({ has: page.getByRole('button', { name: `Modifier Soupe ${id}`, exact: true }) })
   await expect(original).toContainText('2 étapes')
 })
+
+test('cooking mode: ingredients, one step at a time, resume, then cook', async ({ page }, info) => {
+  await login(page)
+  const id = uid()
+  const ing = await (await page.request.post('/api/ingredients', { data: { name: `Riz ${id}`, kcal: 350, protein: 7, carbs: 78, fat: 1 } })).json()
+  const name = `Riz cantonais ${id}`
+  const res = await page.request.post('/api/recipes', {
+    data: {
+      name,
+      portions: 2,
+      items: [{ ingredient_id: ing.id, grams: 200 }],
+      steps: ['Rincer le riz', { text: 'Cuire le riz', items: [{ ingredient_id: ing.id }] }, 'Sauter le tout'],
+    },
+  })
+  expect(res.ok()).toBeTruthy()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+
+  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
+  const detail = page.getByRole('dialog', { name })
+  await detail.getByLabel('Portions', { exact: true }).fill('4')
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+
+  const mode = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Précédente' }) })
+  await expect(mode).toContainText('Ingrédients · 4 portions')
+  await expect(mode.locator('.cookcheck')).toHaveText([`Riz ${id}400 g`])
+  await mode.getByRole('checkbox').click()
+
+  // Keyboard, then buttons (or a swipe on the phone).
+  await page.keyboard.press('ArrowRight')
+  await expect(mode).toContainText('Étape 1 / 3')
+  await expect(mode.locator('.cookstep')).toHaveText('Rincer le riz')
+  if (info.project.name.startsWith('mobile')) {
+    const body = mode.locator('.cooking')
+    // A right-to-left swipe, built in the page (Playwright cannot serialise Touch objects).
+    await body.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const at = (x: number) => new Touch({ identifier: 0, target: el, clientX: x, clientY: r.top + r.height / 2 })
+      el.dispatchEvent(new TouchEvent('touchstart', { touches: [at(r.right - 20)], bubbles: true }))
+      el.dispatchEvent(new TouchEvent('touchend', { changedTouches: [at(r.left + 20)], bubbles: true }))
+    })
+  } else {
+    await mode.getByRole('button', { name: 'Suivante' }).click()
+  }
+  await expect(mode).toContainText('Étape 2 / 3')
+  await expect(mode.locator('.qtyrow')).toHaveText([`Riz ${id}400 g`])
+  await page.screenshot({ path: info.outputPath('cooking-step.png') })
+
+  // Leave with Escape and come back: same step, ingredient still checked.
+  await page.keyboard.press('Escape')
+  await expect(mode).toHaveCount(0)
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+  await expect(mode).toContainText('Étape 2 / 3')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(mode.getByRole('checkbox')).toBeChecked()
+
+  for (let n = 0; n < 3; n++) await page.keyboard.press('ArrowRight')
+  await mode.getByRole('button', { name: 'Terminé' }).click()
+  await expect(mode).toContainText("C'est prêt !")
+  await page.screenshot({ path: info.outputPath('cooking-done.png') })
+  // A failed cook says so inside the cooking mode, which stays open.
+  await page.route('**/api/recipes/*/cook', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"panne simulée"}' }))
+  await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
+  await expect(mode.getByText('panne simulée')).toBeVisible()
+  await page.unroute('**/api/recipes/*/cook')
+  await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
+  await expect(page.getByText(`${name} : 4 portions ajoutées`)).toBeVisible()
+  // Cooked: the next cooking mode starts over.
+  await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
+  await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
+  await expect(mode).toContainText('Ingrédients')
+  await expect(mode.getByRole('checkbox')).not.toBeChecked()
+  expect(errors.filter((m) => !m.includes('panne simulée'))).toEqual([])
+})
