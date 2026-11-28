@@ -159,6 +159,21 @@ th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--lin
 th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 600; }
 
+/* Recipes */
+.recipes { display: flex; flex-direction: column; gap: 14px; }
+.recipes-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+.recipe { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.recipe .info, .ingrow { text-align: left; background: none; border: none; padding: 0; display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.recipe .info b, .ingrow b { font-weight: 600; overflow-wrap: anywhere; }
+.recipe .info span, .ingrow span { font-size: 13px; color: var(--muted); }
+.recipe .ingr { font-style: italic; }
+.ingrow { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ingrow:last-child { border-bottom: none; }
+.cook { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.small-input { width: 80px; padding: 6px 8px; margin-left: 6px; }
+.itemrow { display: grid; grid-template-columns: 1fr 90px 44px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.itemrow .hint { grid-column: 1 / -1; margin-top: -4px; }
+
 /* Layout: one column on phones; on desktop, summary + chart pinned left, entries on the right. */
 .layout { display: flex; flex-direction: column; gap: 14px; }
 .area-entries, .col { display: flex; flex-direction: column; gap: 14px; }
@@ -178,6 +193,7 @@ th { color: var(--muted); font-weight: 600; }
   .col { gap: 20px; }
   .desktop-only { display: block; }
   .charts3 { grid-template-columns: repeat(3, 1fr); }
+  .recipes-grid { grid-template-columns: 3fr 2fr; }
   .topbar { max-width: 1180px; }
   .scrim { align-items: center; }
   .sheet { border-radius: 20px; max-width: 520px; }

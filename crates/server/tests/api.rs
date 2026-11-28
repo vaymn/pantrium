@@ -331,3 +331,37 @@ async fn login_is_throttled(pool: PgPool) {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn recipe_flow(pool: PgPool) {
+    let t = app(pool).await;
+    let (st, oeuf) = call(&t, "POST", "/ingredients", Some(json!({ "name": "Œuf", "kcal": 145, "protein": 12.5, "carbs": 0.7, "fat": 10, "piece_g": 60 }))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "grams": 180 }] });
+    let (st, recipe) = call(&t, "POST", "/recipes", Some(r)).await;
+    assert_eq!(st, StatusCode::CREATED, "{recipe}");
+    assert_eq!(recipe["total"]["kcal"], 261.0);
+    let id = recipe["id"].as_str().unwrap();
+    let (st, dish) = call(
+        &t,
+        "POST",
+        &format!("/recipes/{id}/cook"),
+        Some(json!({ "scale": 2 })),
+    )
+    .await;
+    assert_eq!(
+        (st, dish["portions"].as_f64()),
+        (StatusCode::CREATED, Some(2.0))
+    );
+    assert_eq!(
+        call(
+            &t,
+            "DELETE",
+            &format!("/ingredients/{}", oeuf["id"].as_str().unwrap()),
+            None
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
