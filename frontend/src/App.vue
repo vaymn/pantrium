@@ -68,7 +68,7 @@ function onSaved() {
       <SummaryCard class="area-summary" :s="summary" />
 
       <div class="area-entries">
-
+      <div class="col">
       <div v-if="!summary.meals.length" class="empty">Aucun repas noté ce jour-là.</div>
       <section v-for="g in groups" :key="g.slot" class="slot">
         <div class="slot-head"><h2>{{ g.label }}</h2><span class="num">{{ r0(g.kcal) }} kcal</span></div>
@@ -83,7 +83,10 @@ function onSaved() {
           <span v-if="m.note" class="note">{{ m.note }}</span>
         </button>
       </section>
+      </div>
 
+      <div class="col">
+      <div v-if="!summary.activities.length" class="empty desktop-only">Aucune activité ce jour-là.</div>
       <section v-if="summary.activities.length" class="slot">
         <div class="slot-head">
           <h2>Activité</h2>
@@ -96,6 +99,7 @@ function onSaved() {
           <span v-if="a.note" class="note">{{ a.note }}</span>
         </button>
       </section>
+      </div>
       </div>
 
       <WeekChart class="area-week" :days="week" :selected="day" />

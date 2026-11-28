@@ -94,7 +94,8 @@ textarea { resize: vertical; min-height: 64px; }
 
 /* Layout: one column on phones; on desktop, summary + chart pinned left, entries on the right. */
 .layout { display: flex; flex-direction: column; gap: 14px; }
-.area-entries { display: flex; flex-direction: column; gap: 14px; }
+.area-entries, .col { display: flex; flex-direction: column; gap: 14px; }
+.desktop-only { display: none; }
 @media (min-width: 960px) {
   main { max-width: 1180px; padding-top: 24px; gap: 20px; }
   .daybar { max-width: 520px; width: 100%; margin: 0 auto; }
@@ -106,8 +107,9 @@ textarea { resize: vertical; min-height: 64px; }
   }
   .area-summary { grid-area: summary; }
   .area-week { grid-area: week; }
-  .area-entries { grid-area: entries; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; align-content: start; }
-  .area-entries > .empty { grid-column: 1 / -1; }
+  .area-entries { grid-area: entries; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .col { gap: 20px; }
+  .desktop-only { display: block; }
   .scrim { align-items: center; }
   .sheet { border-radius: 20px; max-width: 520px; }
 }
