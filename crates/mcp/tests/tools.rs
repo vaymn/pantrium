@@ -13,7 +13,10 @@ async fn connect(pool: PgPool) -> RunningService<RoleClient, ()> {
         .unwrap();
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
     tokio::spawn(async move {
-        let s = Pantrium::new(pool, user).serve(server_io).await.unwrap();
+        let s = Pantrium::new(pool, user, chrono_tz::Europe::Paris)
+            .serve(server_io)
+            .await
+            .unwrap();
         s.waiting().await.unwrap();
     });
     ().serve(client_io).await.unwrap()
@@ -62,7 +65,12 @@ async fn agent_flow(pool: PgPool) {
     assert!(!err);
     let id = m["id"].as_str().unwrap().to_string();
 
-    let (err, m) = call(&c, "update_meal", json!({ "id": id, "kcal": 280 })).await;
+    let (err, m) = call(
+        &c,
+        "update_meal",
+        json!({ "id": id, "changes": { "kcal": 280 } }),
+    )
+    .await;
     assert!(!err);
     assert_eq!(m["kcal"], 280.0);
 
@@ -84,5 +92,54 @@ async fn agent_flow(pool: PgPool) {
     assert!(!err);
     let (err, msg) = call(&c, "delete_meal", json!({ "id": id })).await;
     assert!(err && msg == "not found");
+    c.cancel().await.unwrap();
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn update_schema_and_unknown_fields(pool: PgPool) {
+    let c = connect(pool).await;
+    let tools = c.list_all_tools().await.unwrap();
+    let upd = tools.iter().find(|t| t.name == "update_meal").unwrap();
+    let schema = serde_json::to_value(&upd.input_schema).unwrap();
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        required.contains(&"id") && required.contains(&"changes"),
+        "{schema}"
+    );
+
+    let (_, m) = call(&c, "log_meal", json!({ "day": "2026-11-28", "slot": "lunch", "name": "Soupe", "kcal": 250, "protein": 8, "carbs": 30, "fat": 9 })).await;
+    let id = m["id"].as_str().unwrap();
+    // A typo must not silently succeed.
+    let params = CallToolRequestParams::new("update_meal").with_arguments(
+        json!({ "id": id, "changes": { "kcals": 999 } })
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    let failed = match c.call_tool(params).await {
+        Err(_) => true,
+        Ok(r) => r.is_error.unwrap_or(false),
+    };
+    assert!(failed, "unknown field was accepted");
+
+    let (_, a) = call(
+        &c,
+        "log_activity",
+        json!({ "day": "2026-11-28", "name": "Vélo", "minutes": 45, "kcal": 300 }),
+    )
+    .await;
+    let (err, a) = call(
+        &c,
+        "update_activity",
+        json!({ "id": a["id"], "changes": { "minutes": null } }),
+    )
+    .await;
+    assert!(!err);
+    assert!(a["minutes"].is_null());
     c.cancel().await.unwrap();
 }

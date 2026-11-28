@@ -1,7 +1,8 @@
 //! MCP tools over `pantrium-core`. The agent does the nutrition/activity estimation itself
 //! and records its assumption in `note`.
 
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
+use chrono_tz::Tz;
 use pantrium_core::{activities, goals, meals, summary, Error};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -16,7 +17,8 @@ use uuid::Uuid;
 const INSTRUCTIONS: &str = "Pantrium: calorie and macro tracking. You estimate kcal/protein/carbs/fat \
 for meals and the extra kcal burned by activities (lower end of the range, on top of a normal day), \
 then log them. Always put your estimation assumption in `note` (e.g. 'portion ~350 g'). \
-Days are YYYY-MM-DD in the user's local time; when omitted, today is used. \
+Days are YYYY-MM-DD in the user's time zone; when omitted, today is used. \
+Updates take the entry id plus a `changes` object with only the fields to change; unknown fields are rejected. \
 The daily goal grows with activity: half the burned kcal, capped at 400, mostly as carbs. \
 Use day_summary to tell the user what is left for the day.";
 
@@ -24,22 +26,26 @@ Use day_summary to tell the user what is left for the day.";
 pub struct Pantrium {
     pool: PgPool,
     user: Uuid,
+    tz: Tz,
     #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DayArg {
     /// YYYY-MM-DD; defaults to today.
     pub day: Option<NaiveDate>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IdArg {
     pub id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RangeArg {
     /// First day, YYYY-MM-DD.
     pub from: NaiveDate,
@@ -48,21 +54,19 @@ pub struct RangeArg {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateMeal {
     pub id: Uuid,
-    #[serde(flatten)]
-    pub patch: meals::MealPatch,
+    /// Only the fields to change.
+    pub changes: meals::MealPatch,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateActivity {
     pub id: Uuid,
-    #[serde(flatten)]
-    pub patch: activities::ActivityPatch,
-}
-
-fn today() -> NaiveDate {
-    Local::now().date_naive()
+    /// Only the fields to change.
+    pub changes: activities::ActivityPatch,
 }
 
 /// Domain errors become tool errors the agent can read and fix; DB errors are internal.
@@ -84,10 +88,11 @@ fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, Mc
 
 #[tool_router]
 impl Pantrium {
-    pub fn new(pool: PgPool, user: Uuid) -> Self {
+    pub fn new(pool: PgPool, user: Uuid, tz: Tz) -> Self {
         Self {
             pool,
             user,
+            tz,
             tool_router: Self::tool_router(),
         }
     }
@@ -109,7 +114,7 @@ impl Pantrium {
         &self,
         Parameters(u): Parameters<UpdateMeal>,
     ) -> Result<CallToolResult, McpError> {
-        reply(meals::update(&self.pool, self.user, u.id, u.patch).await)
+        reply(meals::update(&self.pool, self.user, u.id, u.changes).await)
     }
 
     #[tool(description = "Delete a logged meal.")]
@@ -139,7 +144,7 @@ impl Pantrium {
         &self,
         Parameters(u): Parameters<UpdateActivity>,
     ) -> Result<CallToolResult, McpError> {
-        reply(activities::update(&self.pool, self.user, u.id, u.patch).await)
+        reply(activities::update(&self.pool, self.user, u.id, u.changes).await)
     }
 
     #[tool(description = "Delete a logged activity.")]
@@ -161,7 +166,15 @@ impl Pantrium {
         &self,
         Parameters(a): Parameters<DayArg>,
     ) -> Result<CallToolResult, McpError> {
-        reply(summary::day(&self.pool, self.user, a.day.unwrap_or_else(today)).await)
+        reply(
+            summary::day(
+                &self.pool,
+                self.user,
+                a.day
+                    .unwrap_or_else(|| pantrium_core::clock::today(self.tz)),
+            )
+            .await,
+        )
     }
 
     #[tool(
@@ -171,7 +184,15 @@ impl Pantrium {
         &self,
         Parameters(a): Parameters<RangeArg>,
     ) -> Result<CallToolResult, McpError> {
-        reply(summary::range(&self.pool, self.user, a.from, a.to.unwrap_or_else(today)).await)
+        reply(
+            summary::range(
+                &self.pool,
+                self.user,
+                a.from,
+                a.to.unwrap_or_else(|| pantrium_core::clock::today(self.tz)),
+            )
+            .await,
+        )
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]

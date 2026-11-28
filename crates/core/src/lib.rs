@@ -2,6 +2,7 @@
 //! Every function takes the acting `user_id`: all data is scoped per user.
 
 pub mod activities;
+pub mod clock;
 pub mod error;
 pub mod goals;
 pub mod meals;

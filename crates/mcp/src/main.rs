@@ -12,10 +12,11 @@ async fn main() -> anyhow::Result<()> {
 
     let database_url = std::env::var("DATABASE_URL")?;
     let user_name = std::env::var("PANTRIUM_DEFAULT_USER").unwrap_or_else(|_| "default".into());
+    let tz = pantrium_core::clock::tz_from_env()?;
     let pool = pantrium_core::connect(&database_url).await?;
     let user = pantrium_core::users::ensure_user(&pool, &user_name).await?;
 
-    let service = Pantrium::new(pool, user).serve(stdio()).await?;
+    let service = Pantrium::new(pool, user, tz).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }

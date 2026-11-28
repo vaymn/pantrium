@@ -42,7 +42,7 @@ export interface DaySummary {
 export interface DayTotal extends Macros { day: string; burned: number; goal_kcal: number }
 
 export type MealPatch = Partial<Pick<Meal, 'day' | 'slot' | 'name' | 'description' | 'kcal' | 'protein' | 'carbs' | 'fat'>> & { note?: string }
-export type ActivityPatch = Partial<Pick<Activity, 'day' | 'name' | 'kcal'>> & { minutes?: number; note?: string }
+export type ActivityPatch = Partial<Pick<Activity, 'day' | 'name' | 'kcal'>> & { minutes?: number | null; note?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }

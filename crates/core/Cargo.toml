@@ -11,6 +11,8 @@ chrono.workspace = true
 uuid.workspace = true
 thiserror = "2"
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
+chrono-tz = "0.10"
 
 [dev-dependencies]
+serde_json.workspace = true
 tokio.workspace = true

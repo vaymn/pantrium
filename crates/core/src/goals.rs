@@ -63,12 +63,16 @@ impl Goals {
 
 /// Partial update of goals.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GoalsPatch {
     pub kcal: Option<f64>,
     pub protein: Option<f64>,
     pub carbs: Option<f64>,
     pub fat: Option<f64>,
-    pub weight_kg: Option<f64>,
+    /// `null` clears it.
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    #[schemars(with = "Option<f64>")]
+    pub weight_kg: Option<Option<f64>>,
 }
 
 pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
@@ -92,7 +96,8 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
         carbs: pick("carbs", p.carbs, cur.carbs)?,
         fat: pick("fat", p.fat, cur.fat)?,
         weight_kg: match p.weight_kg {
-            Some(w) => Some(check_amount("weight_kg", w)?),
+            Some(Some(w)) => Some(check_amount("weight_kg", w)?),
+            Some(None) => None,
             None => cur.weight_kg,
         },
     };
