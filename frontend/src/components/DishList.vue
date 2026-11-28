@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { api, type Dish } from '../api'
-import { fmtPortions, r0, r1, slotNow } from '../format'
+import { fmtPortions, r0, r1 } from '../format'
 
-const props = defineProps<{ dishes: Dish[]; day: string }>()
-const emit = defineEmits<{ changed: []; open: [dish: Dish | null] }>()
+defineProps<{ dishes: Dish[] }>()
+// `eat` opens the add-meal form with the dish preselected (the user checks the slot, then saves).
+const emit = defineEmits<{ changed: []; open: [dish: Dish | null]; eat: [dish: Dish] }>()
 
 const busy = ref<string | null>(null)
 const error = ref('')
@@ -23,7 +24,6 @@ async function act(d: Dish, action: () => Promise<unknown>) {
   }
 }
 
-const eat = (d: Dish) => act(d, () => api.eatDish(d.id, { day: props.day, slot: d.default_slot ?? slotNow() }))
 // Relative change applied server-side under lock: a stale list cannot undo portions eaten meanwhile.
 const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, delta))
 </script>
@@ -49,7 +49,7 @@ const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, de
           <UButton color="neutral" variant="soft" icon="i-iconoir-plus" :disabled="busy === d.id" :aria-label="`Une portion de plus pour ${d.name}`" @click="adjust(d, 1)" />
         </UFieldGroup>
         <UBadge v-else color="neutral" variant="soft">récurrent</UBadge>
-        <UButton size="sm" :disabled="!d.available || busy === d.id" @click="eat(d)">Manger</UButton>
+        <UButton size="sm" :disabled="!d.available || busy === d.id" @click="emit('eat', d)">Manger</UButton>
       </div>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
