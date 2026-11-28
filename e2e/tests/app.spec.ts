@@ -77,8 +77,18 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
   await expect(dish).toContainText('6/6')
+  // Manger opens the add-meal form prefilled; closing it consumes nothing.
   await dish.getByRole('button', { name: 'Manger' }).click()
+  const form = page.getByRole('dialog', { name: 'Ajouter un repas' })
+  await expect(form).toContainText(recipe)
+  await form.getByRole('button', { name: 'Fermer' }).click()
+  await expect(dish).toContainText('6/6')
+  await dish.getByRole('button', { name: 'Manger' }).click()
+  await choose(page, 'Moment', 'Petit-déjeuner')
+  await form.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(form).toBeHidden()
   await expect(dish).toContainText('5/6')
+  await expect(page.locator('.slot', { hasText: 'Petit-déjeuner' })).toContainText(recipe)
   await expect(page.locator('.meal', { hasText: recipe })).toContainText('277 kcal')
 })
 

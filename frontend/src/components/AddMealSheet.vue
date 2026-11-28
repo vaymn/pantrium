@@ -5,7 +5,8 @@ import { api, type Dish, type Slot } from '../api'
 import { SLOTS, fmtPortions, r0, r1, slotNow } from '../format'
 import { num, valid } from '../numbers'
 
-const props = defineProps<{ day: string; dishes: Dish[] }>()
+// `dish`: preselected when opened from a dish's Manger button.
+const props = defineProps<{ day: string; dishes: Dish[]; dish?: Dish | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const slot = ref<Slot>(slotNow())
@@ -32,6 +33,8 @@ function pick(d: Dish) {
   if (d.default_slot && !slotTouched.value) slot.value = d.default_slot
 }
 
+if (props.dish) pick(props.dish)
+
 async function save() {
   error.value = ''
   const d = dish.value
@@ -56,7 +59,7 @@ async function save() {
 </script>
 
 <template>
-  <Sheet title="Ajouter un repas" @close="emit('close')" @submit="save">
+  <Sheet title="Ajouter un repas" :description="props.dish ? 'Vérifie le moment de la journée, puis enregistre.' : undefined" @close="emit('close')" @submit="save">
     <UFormField label="Moment"><USelect v-model="slot" :items="slotItems" class="w-full" @update:model-value="slotTouched = true" /></UFormField>
 
     <template v-if="!dish">
