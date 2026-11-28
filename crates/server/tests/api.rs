@@ -362,6 +362,19 @@ async fn recipe_flow(pool: PgPool) {
     )
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, copy) = call(
+        &t,
+        "POST",
+        &format!("/recipes/{id}/duplicate"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        (st, copy["name"].as_str()),
+        (StatusCode::CREATED, Some("Omelette (copie)"))
+    );
+    assert_eq!(copy["steps"], json!(["Cuire", "Battre"]));
+    assert_ne!(copy["id"], recipe["id"]);
     let (st, dish) = call(
         &t,
         "POST",

@@ -366,3 +366,85 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
         .steps
         .is_empty());
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn duplicate_makes_an_independent_copy(pool: PgPool) {
+    use pantrium_core::recipes::{DuplicateRecipe, RecipePatch};
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    let r = chili(&pool, u).await;
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            description: Some("Meilleur le lendemain".into()),
+            default_slot: Some(Some(pantrium_core::model::Slot::Dinner)),
+            steps: Some(vec!["Dorer".into(), "Mijoter".into()]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let dup = |name: Option<&str>| DuplicateRecipe {
+        recipe_id: r.id,
+        name: name.map(String::from),
+    };
+
+    let c = recipes::duplicate(&pool, u, dup(None)).await.unwrap();
+    assert_ne!(c.id, r.id);
+    assert_eq!(c.name, "Chili (copie)");
+    assert_eq!(
+        (&c.description, c.portions, c.default_slot, &c.steps),
+        (&r.description, r.portions, r.default_slot, &r.steps)
+    );
+    assert_eq!(
+        c.items
+            .iter()
+            .map(|i| (i.ingredient_id, i.grams))
+            .collect::<Vec<_>>(),
+        r.items
+            .iter()
+            .map(|i| (i.ingredient_id, i.grams))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(c.total.kcal, r.total.kcal);
+    assert_eq!(
+        recipes::duplicate(&pool, u, dup(None)).await.unwrap().name,
+        "Chili (copie 2)"
+    );
+    assert_eq!(
+        recipes::duplicate(&pool, u, dup(Some(" Chili végé ")))
+            .await
+            .unwrap()
+            .name,
+        "Chili végé"
+    );
+
+    // Changing the copy leaves the original alone.
+    recipes::update(
+        &pool,
+        u,
+        c.id,
+        RecipePatch {
+            items: Some(vec![]),
+            steps: Some(vec!["Autre".into()]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let orig = recipes::get(&pool, u, r.id).await.unwrap();
+    assert_eq!((orig.items.len(), orig.steps.len()), (2, 2));
+
+    // Other users cannot copy it.
+    assert!(matches!(
+        recipes::duplicate(&pool, other, dup(None)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        recipes::duplicate(&pool, u, dup(Some(""))).await,
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(recipes::list(&pool, u).await.unwrap().len(), 4);
+}
