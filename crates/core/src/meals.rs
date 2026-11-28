@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
@@ -104,10 +104,21 @@ pub struct MealPatch {
 const COLS: &str = "id, day, slot, name, description, kcal, protein, carbs, fat, note, dish_id, portions, created_at";
 
 pub async fn create(pool: &PgPool, user: Uuid, m: NewMeal) -> Result<Meal> {
+    insert(pool, user, m, None).await
+}
+
+/// Inserts a meal, optionally linked to the dish it was taken from (`(dish_id, portions)`).
+/// Takes any executor so dish consumption can run it inside its transaction.
+pub(crate) async fn insert(
+    exec: impl PgExecutor<'_>,
+    user: Uuid,
+    m: NewMeal,
+    dish: Option<(Uuid, f64)>,
+) -> Result<Meal> {
     let name = check_name(&m.name)?;
     let q = format!(
-        "INSERT INTO meals (user_id, day, slot, name, description, kcal, protein, carbs, fat, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {COLS}"
+        "INSERT INTO meals (user_id, day, slot, name, description, kcal, protein, carbs, fat, note, dish_id, portions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {COLS}"
     );
     Ok(sqlx::query_as(&q)
         .bind(user)
@@ -120,7 +131,9 @@ pub async fn create(pool: &PgPool, user: Uuid, m: NewMeal) -> Result<Meal> {
         .bind(r1(check_amount("carbs", m.carbs)?))
         .bind(r1(check_amount("fat", m.fat)?))
         .bind(clean_note(m.note))
-        .fetch_one(pool)
+        .bind(dish.map(|d| d.0))
+        .bind(dish.map(|d| d.1))
+        .fetch_one(exec)
         .await?)
 }
 
@@ -171,15 +184,30 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
         .await?)
 }
 
+/// Deletes a meal. If it was taken from a batch dish, its portions go back to the stock
+/// (capped at the dish's total), in the same transaction.
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM meals WHERE user_id = $1 AND id = $2")
+    let mut tx = pool.begin().await?;
+    let row: Option<(Option<Uuid>, Option<f64>)> = sqlx::query_as(
+        "DELETE FROM meals WHERE user_id = $1 AND id = $2 RETURNING dish_id, portions",
+    )
+    .bind(user)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (dish_id, portions) = row.ok_or(Error::NotFound)?;
+    if let (Some(dish_id), Some(portions)) = (dish_id, portions) {
+        sqlx::query(
+            "UPDATE dishes SET portions_left = LEAST(portions, portions_left + $3)
+             WHERE user_id = $1 AND id = $2 AND kind = 'batch'",
+        )
         .bind(user)
-        .bind(id)
-        .execute(pool)
+        .bind(dish_id)
+        .bind(portions)
+        .execute(&mut *tx)
         .await?;
-    if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
     }
+    tx.commit().await?;
     Ok(())
 }
 
