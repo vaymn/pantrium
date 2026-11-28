@@ -8,7 +8,12 @@ use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
     schemars::{self, JsonSchema},
-    tool, tool_handler, tool_router, ErrorData as McpError, ServerHandler,
+    service::RequestContext,
+    tool, tool_handler, tool_router,
+    transport::streamable_http_server::{
+        session::never::NeverSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+    },
+    ErrorData as McpError, RoleServer, ServerHandler,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -25,10 +30,17 @@ Prepared dishes: when the user eats something they cooked in advance or make oft
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
 create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total).";
 
+/// Authenticated user of an HTTP request. The HTTP layer validates the bearer token and puts
+/// this into the request extensions; tools read it through the request context.
+#[derive(Clone, Copy, Debug)]
+pub struct McpUser(pub Uuid);
+
 #[derive(Clone)]
 pub struct Pantrium {
     pool: PgPool,
-    user: Uuid,
+    /// Fixed user for the local stdio transport; `None` over HTTP, where each request
+    /// carries its own [`McpUser`].
+    user: Option<Uuid>,
     tz: Tz,
     #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
@@ -105,9 +117,37 @@ fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, Mc
     }
 }
 
+impl Pantrium {
+    fn uid(&self, ctx: &RequestContext<RoleServer>) -> Result<Uuid, McpError> {
+        ctx.extensions
+            .get::<http::request::Parts>()
+            .and_then(|p| p.extensions.get::<McpUser>())
+            .map(|u| u.0)
+            .or(self.user)
+            .ok_or_else(|| McpError::invalid_request("not authenticated", None))
+    }
+}
+
+/// Stateless Streamable HTTP service. Mount it behind a layer that authenticates the bearer
+/// token and inserts [`McpUser`] into the request extensions.
+pub fn http_service(
+    pool: PgPool,
+    tz: Tz,
+    allowed_hosts: Vec<String>,
+) -> StreamableHttpService<Pantrium, NeverSessionManager> {
+    let mut config = StreamableHttpServerConfig::default().with_allowed_hosts(allowed_hosts);
+    config.legacy_session_mode = false;
+    config.json_response = true;
+    StreamableHttpService::new(
+        move || Ok(Pantrium::new(pool.clone(), None, tz)),
+        Default::default(),
+        config,
+    )
+}
+
 #[tool_router]
 impl Pantrium {
-    pub fn new(pool: PgPool, user: Uuid, tz: Tz) -> Self {
+    pub fn new(pool: PgPool, user: Option<Uuid>, tz: Tz) -> Self {
         Self {
             pool,
             user,
@@ -121,9 +161,10 @@ impl Pantrium {
     )]
     async fn log_meal(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(m): Parameters<meals::NewMeal>,
     ) -> Result<CallToolResult, McpError> {
-        reply(meals::create(&self.pool, self.user, m).await)
+        reply(meals::create(&self.pool, self.uid(&ctx)?, m).await)
     }
 
     #[tool(
@@ -131,18 +172,20 @@ impl Pantrium {
     )]
     async fn update_meal(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(u): Parameters<UpdateMeal>,
     ) -> Result<CallToolResult, McpError> {
-        reply(meals::update(&self.pool, self.user, u.id, u.changes).await)
+        reply(meals::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
     #[tool(description = "Delete a logged meal.")]
     async fn delete_meal(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<IdArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            meals::delete(&self.pool, self.user, a.id)
+            meals::delete(&self.pool, self.uid(&ctx)?, a.id)
                 .await
                 .map(|_| "deleted"),
         )
@@ -153,26 +196,29 @@ impl Pantrium {
     )]
     async fn log_activity(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<activities::NewActivity>,
     ) -> Result<CallToolResult, McpError> {
-        reply(activities::create(&self.pool, self.user, a).await)
+        reply(activities::create(&self.pool, self.uid(&ctx)?, a).await)
     }
 
     #[tool(description = "Change some fields of a logged activity (only given fields change).")]
     async fn update_activity(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(u): Parameters<UpdateActivity>,
     ) -> Result<CallToolResult, McpError> {
-        reply(activities::update(&self.pool, self.user, u.id, u.changes).await)
+        reply(activities::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
     #[tool(description = "Delete a logged activity.")]
     async fn delete_activity(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<IdArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            activities::delete(&self.pool, self.user, a.id)
+            activities::delete(&self.pool, self.uid(&ctx)?, a.id)
                 .await
                 .map(|_| "deleted"),
         )
@@ -183,12 +229,13 @@ impl Pantrium {
     )]
     async fn day_summary(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<DayArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
             summary::day(
                 &self.pool,
-                self.user,
+                self.uid(&ctx)?,
                 a.day
                     .unwrap_or_else(|| pantrium_core::clock::today(self.tz)),
             )
@@ -201,12 +248,13 @@ impl Pantrium {
     )]
     async fn history(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<RangeArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
             summary::range(
                 &self.pool,
-                self.user,
+                self.uid(&ctx)?,
                 a.from,
                 a.to.unwrap_or_else(|| pantrium_core::clock::today(self.tz)),
             )
@@ -217,8 +265,11 @@ impl Pantrium {
     #[tool(
         description = "List prepared dishes: batches with portions left and recurring dishes, available first. Macros are per portion."
     )]
-    async fn list_dishes(&self) -> Result<CallToolResult, McpError> {
-        reply(dishes::list(&self.pool, self.user).await)
+    async fn list_dishes(
+        &self,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(dishes::list(&self.pool, self.uid(&ctx)?).await)
     }
 
     #[tool(
@@ -226,9 +277,10 @@ impl Pantrium {
     )]
     async fn create_dish(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(d): Parameters<dishes::NewDish>,
     ) -> Result<CallToolResult, McpError> {
-        reply(dishes::create(&self.pool, self.user, d).await)
+        reply(dishes::create(&self.pool, self.uid(&ctx)?, d).await)
     }
 
     #[tool(
@@ -236,9 +288,10 @@ impl Pantrium {
     )]
     async fn adjust_dish_stock(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<AdjustStock>,
     ) -> Result<CallToolResult, McpError> {
-        reply(dishes::adjust_stock(&self.pool, self.user, a.id, a.delta).await)
+        reply(dishes::adjust_stock(&self.pool, self.uid(&ctx)?, a.id, a.delta).await)
     }
 
     #[tool(
@@ -246,18 +299,20 @@ impl Pantrium {
     )]
     async fn update_dish(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(u): Parameters<UpdateDish>,
     ) -> Result<CallToolResult, McpError> {
-        reply(dishes::update(&self.pool, self.user, u.id, u.changes).await)
+        reply(dishes::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
     #[tool(description = "Delete a dish. Meals already logged from it are kept.")]
     async fn delete_dish(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<IdArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            dishes::delete(&self.pool, self.user, a.id)
+            dishes::delete(&self.pool, self.uid(&ctx)?, a.id)
                 .await
                 .map(|_| "deleted"),
         )
@@ -268,14 +323,15 @@ impl Pantrium {
     )]
     async fn eat_dish(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(e): Parameters<dishes::EatDish>,
     ) -> Result<CallToolResult, McpError> {
-        reply(dishes::eat(&self.pool, self.user, e).await)
+        reply(dishes::eat(&self.pool, self.uid(&ctx)?, e).await)
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]
-    async fn get_goals(&self) -> Result<CallToolResult, McpError> {
-        reply(goals::get(&self.pool, self.user).await)
+    async fn get_goals(&self, ctx: RequestContext<RoleServer>) -> Result<CallToolResult, McpError> {
+        reply(goals::get(&self.pool, self.uid(&ctx)?).await)
     }
 
     #[tool(
@@ -283,9 +339,10 @@ impl Pantrium {
     )]
     async fn set_goals(
         &self,
+        ctx: RequestContext<RoleServer>,
         Parameters(p): Parameters<goals::GoalsPatch>,
     ) -> Result<CallToolResult, McpError> {
-        reply(goals::update(&self.pool, self.user, p).await)
+        reply(goals::update(&self.pool, self.uid(&ctx)?, p).await)
     }
 }
 

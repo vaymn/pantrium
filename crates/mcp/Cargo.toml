@@ -15,8 +15,9 @@ uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
-rmcp = { version = "3.12", features = ["server", "transport-io", "macros"] }
+rmcp = { version = "3.12", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 chrono-tz = "0.10"
+http = "1"
 
 [dev-dependencies]
 rmcp = { version = "3.12", features = ["server", "client", "transport-io", "macros"] }

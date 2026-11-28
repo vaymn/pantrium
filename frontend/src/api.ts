@@ -72,6 +72,9 @@ export type DishPatch = Partial<Macros & { name: string; description: string; po
   default_slot?: Slot | null
 }
 
+export interface User { id: string; name: string }
+export interface ApiToken { id: string; name: string; created_at: string; last_used_at: string | null }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
@@ -82,6 +85,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (res.status === 401 && path !== '/auth/login') onUnauthorized()
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new ApiError(res.status, err.error ?? res.statusText)
@@ -89,7 +93,17 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.status === 204 ? (undefined as T) : res.json()
 }
 
+/** Called on any 401 so the app can show the login screen. */
+let onUnauthorized: () => void = () => {}
+export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f }
+
 export const api = {
+  me: () => req<User>('GET', '/auth/me'),
+  login: (name: string, password: string) => req<User>('POST', '/auth/login', { name, password }),
+  logout: () => req<void>('POST', '/auth/logout'),
+  tokens: () => req<ApiToken[]>('GET', '/tokens'),
+  createToken: (name: string) => req<ApiToken & { secret: string }>('POST', '/tokens', { name }),
+  revokeToken: (id: string) => req<void>('DELETE', `/tokens/${id}`),
   day: (day: string) => req<DaySummary>('GET', `/days/${day}`),
   range: (from: string, to: string) => req<DayTotal[]>('GET', `/days?from=${from}&to=${to}`),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
