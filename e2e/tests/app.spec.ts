@@ -88,12 +88,12 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await detail.getByLabel('Portions', { exact: true }).fill('6')
   await page.screenshot({ path: info.outputPath('recipe-detail.png') })
   await expect(detail.getByRole('button', { name: 'Je cuisine 6 portions' })).toBeEnabled()
-  // Enter submits; a second Enter while the cook is pending creates no second dish (the loading
-  // button blocks implicit submission, and cook() also guards on busy).
-  const field = detail.getByLabel('Portions', { exact: true })
-  await field.focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Enter')
+  // Two submissions in the same tick (a double Enter before the button re-renders as loading):
+  // cook() guards on busy, so only one dish is created.
+  await detail.getByLabel('Portions', { exact: true }).evaluate((el: HTMLInputElement) => {
+    el.form!.requestSubmit()
+    el.form!.requestSubmit()
+  })
   await expect(page.getByText(`${recipe} : 6 portions ajoutées`)).toBeVisible()
   await page.screenshot({ path: info.outputPath('recipes-tab.png'), fullPage: true })
 
@@ -270,4 +270,18 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await expect(edit.getByLabel('Étape 1', { exact: true })).toBeFocused()
   await edit.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(card.getByText('2 étapes')).toBeVisible()
+
+  // Duplicate: the editor opens on the copy; changing it leaves the original alone.
+  await card.getByRole('button', { name: new RegExp(`^Soupe ${id}`) }).click()
+  await page.getByRole('dialog', { name: `Soupe ${id}` }).getByRole('button', { name: 'Dupliquer' }).click()
+  const copy = page.getByRole('dialog', { name: 'Modifier la recette' })
+  await expect(copy.getByLabel('Nom', { exact: true })).toHaveValue(`Soupe ${id} (copie)`)
+  await expect(copy.getByLabel('Étape 2', { exact: true })).toHaveValue('Mixer')
+  await expect(copy.getByLabel('Remarques')).toHaveValue('Se congèle bien')
+  await copy.getByLabel('Nom', { exact: true }).fill(`Soupe froide ${id}`)
+  await copy.getByRole('button', { name: "Supprimer l'étape 2" }).click()
+  await copy.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.locator('.recipe', { hasText: `Soupe froide ${id}` })).toContainText('1 étape')
+  const original = page.locator('.recipe').filter({ has: page.getByRole('button', { name: `Modifier Soupe ${id}`, exact: true }) })
+  await expect(original).toContainText('2 étapes')
 })
