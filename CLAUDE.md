@@ -38,6 +38,14 @@ Planned stack:
 
 Target is an **LXC container on Proxmox** (not Docker). Plan for: a single statically-linkable Rust binary run as a systemd service, the Vue build served as static files (by the Rust server or a reverse proxy), PostgreSQL installed in the same container or a sibling one, configuration via environment variables (e.g. `DATABASE_URL`).
 
+## Product decisions
+
+- **The MCP is the primary interface**: an agent logs entries and does the nutrition/activity estimation itself. The app never calls an LLM. The Vue frontend is mainly for viewing and correcting.
+- Single user today, but **multi-user ready**: every row belongs to a `user_id`; all queries must filter on it.
+- Entries carry a free-text `note` (the agent's estimation assumption) instead of the artifact's `source` badge.
+- No data import from the artifact.
+- Roadmap = GitHub milestones M1 to M5 on `vaymn/pantrium`, with features as issues and tasks as sub-issues.
+
 ## Domain model (inherited from the artifact)
 
 Behaviour to preserve when porting:
