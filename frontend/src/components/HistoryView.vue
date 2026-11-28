@@ -2,26 +2,32 @@
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
 import { addDays, parse, r0, r1 } from '../format'
-
-const g = (v: number) => r1(v).toLocaleString('fr-FR')
 import BarChart from './BarChart.vue'
 
-const props = defineProps<{ today: string }>()
+const g = (v: number) => r1(v).toLocaleString('fr-FR')
+
+// `revision` changes whenever data was saved elsewhere (goals, meals...): reload then.
+const props = defineProps<{ today: string; revision: number }>()
 
 const span = ref<7 | 30>(7)
 const days = ref<DayTotal[]>([])
 const error = ref('')
 const showTable = ref(false)
 
+let latest = 0
 async function load() {
+  // Ignore responses overtaken by a newer request (e.g. 30 → 7 days while loading).
+  const req = ++latest
   try {
-    days.value = await api.range(addDays(props.today, -(span.value - 1)), props.today)
+    const d = await api.range(addDays(props.today, -(span.value - 1)), props.today)
+    if (req !== latest) return
+    days.value = d
     error.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec du chargement.'
+    if (req === latest) error.value = e instanceof Error ? e.message : 'Échec du chargement.'
   }
 }
-watch([span, () => props.today], load, { immediate: true })
+watch([span, () => props.today, () => props.revision], load, { immediate: true })
 
 // Averages over days with at least one meal logged (empty days are missing data, not fasting).
 const logged = computed(() => days.value.filter((d) => d.kcal > 0))

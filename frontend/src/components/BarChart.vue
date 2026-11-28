@@ -27,10 +27,12 @@ const plotH = computed(() => H.value - top - bottom)
 const hover = ref<number | null>(null)
 
 const max = computed(() => {
-  const m = Math.max(1, ...props.bars.map((b) => Math.max(b.value, b.goal)))
-  // Round the axis up to a readable step.
-  const step = 10 ** Math.floor(Math.log10(m)) / 2
-  return Math.ceil((m * 1.08) / step) * step
+  const m = Math.max(...props.bars.map((b) => Math.max(b.value, b.goal)), 0) * 1.08
+  // A "nice" mid tick (1–10 × 10^n, raw >= 5 so it stays an integer): max and max/2 are both round.
+  const raw = Math.max(m, 10) / 2
+  const pow = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((k) => k * pow).find((s) => s >= raw) ?? 10 * pow
+  return step * 2
 })
 const y = (v: number) => top + plotH.value - (v / max.value) * plotH.value
 const slot = computed(() => plotW.value / Math.max(1, props.bars.length))
@@ -96,12 +98,13 @@ const tip = computed(() => {
             tabindex="0"
             :aria-label="`${long(b.day)} : ${fmt(b.value)} ${unit}, objectif ${fmt(b.goal)}`"
             @mouseenter="hover = i"
+            @click="hover = hover === i ? null : i"
             @focus="hover = i"
             @blur="hover = null"
           />
         </g>
       </svg>
-      <div v-if="tip" class="tooltip" :class="{ right: tip.alignRight }" :style="{ left: tip.leftPct + '%' }" role="status">
+      <div v-if="tip" class="tooltip" :class="{ right: tip.alignRight }" :style="{ left: tip.leftPct + '%' }" aria-hidden="true">
         <b>{{ long(tip.b.day) }}</b>
         <span class="num"><i class="swatch" :style="{ background: color }" />{{ fmt(tip.b.value) }} {{ unit }}</span>
         <span class="num muted">objectif {{ fmt(tip.b.goal) }} {{ unit }}</span>

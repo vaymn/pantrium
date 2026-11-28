@@ -28,10 +28,13 @@ const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
 const view = ref<'day' | 'history'>('day')
+// Bumped after every save so the history view reloads too.
+const revision = ref(0)
 // Which creation sheet is open.
 const adding = ref<'meal' | 'activity' | 'goals' | null>(null)
 function onAdded() {
   adding.value = null
+  revision.value++
   load()
 }
 
@@ -74,6 +77,7 @@ function signedOut() {
   dishOpen.value = undefined
   editing.value = null
   adding.value = null
+  view.value = 'day'
   summary.value = null
   week.value = []
   dishes.value = []
@@ -136,7 +140,7 @@ function onSaved() {
       </div>
     </nav>
 
-    <HistoryView v-if="view === 'history'" :key="summary?.day" :today="now" />
+    <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
 
     <template v-else>
     <div class="daybar">
