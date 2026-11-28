@@ -173,3 +173,41 @@ async fn cooking_creates_a_batch_dish(pool: PgPool) {
     recipes::delete(&pool, u, r.id).await.unwrap();
     assert_eq!(dishes::get(&pool, u, d.id).await.unwrap().recipe_id, None);
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn default_portions_round_to_half(pool: PgPool) {
+    assert_eq!(recipes::default_portions(3.0, 1.25), 4.0);
+    assert_eq!(recipes::default_portions(3.0, 0.1), 0.5);
+    assert_eq!(recipes::default_portions(2.5, 1.5), 4.0);
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let r = chili(&pool, u).await;
+    // 4 × 1.3 = 5.2 → 5 portions, no error when the caller gives no portions.
+    let d = recipes::cook(
+        &pool,
+        u,
+        CookRecipe {
+            recipe_id: r.id,
+            scale: 1.3,
+            portions: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.portions, Some(5.0));
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn deleting_a_user_cascades_through_recipes(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    chili(&pool, u).await;
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(u)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ingredients")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

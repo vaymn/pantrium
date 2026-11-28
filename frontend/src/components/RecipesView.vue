@@ -16,6 +16,11 @@ const recipeOpen = ref<Recipe | null | undefined>(undefined)
 const ingredientOpen = ref<Ingredient | null | undefined>(undefined)
 // Recipe being cooked, with the batch size.
 const cooking = ref<{ recipe: Recipe; scale: number; portions: number } | null>(null)
+const busy = ref(false)
+// Last ingredient created from the recipe editor, handed to it so it lands in the recipe.
+const created = ref<Ingredient | null>(null)
+// Same rule as the server: nearest half portion, at least 0.5.
+const defaultPortions = (portions: number, scale: number) => Math.max(0.5, Math.round(portions * scale * 2) / 2)
 
 async function load() {
   try {
@@ -30,16 +35,19 @@ onMounted(load)
 function startCooking(r: Recipe) {
   cooking.value = { recipe: r, scale: 1, portions: r.portions }
   notice.value = ''
+  error.value = ''
 }
 function setScale(s: number) {
   if (!cooking.value || s <= 0) return
   cooking.value.scale = s
-  cooking.value.portions = cooking.value.recipe.portions * s
+  cooking.value.portions = defaultPortions(cooking.value.recipe.portions, s)
 }
 async function cook() {
   const c = cooking.value
-  if (!c) return
+  if (!c || busy.value) return
+  error.value = ''
   if (!(c.portions > 0) || (c.portions * 2) % 1 !== 0) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
+  busy.value = true
   try {
     const d = await api.cookRecipe(c.recipe.id, { scale: c.scale, portions: c.portions })
     notice.value = `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats (${r0(d.kcal)} kcal la portion).`
@@ -47,12 +55,16 @@ async function cook() {
     emit('cooked')
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
+  } finally {
+    busy.value = false
   }
 }
 
-async function onIngredientSaved() {
+async function onIngredientSaved(ing: Ingredient | null) {
+  const fromEditor = ingredientOpen.value === null && recipeOpen.value !== undefined
   ingredientOpen.value = undefined
   await load()
+  if (fromEditor && ing) created.value = ing
 }
 </script>
 
@@ -78,7 +90,7 @@ async function onIngredientSaved() {
               <button type="button" aria-label="Augmenter la quantité" @click="setScale(cooking.scale + 0.5)">+</button>
             </div>
             <label class="hint">Portions <input v-model.number="cooking.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="small-input" /></label>
-            <button type="button" class="btn primary small" @click="cook">Cuisiner</button>
+            <button type="button" class="btn primary small" :disabled="busy" @click="cook">Cuisiner</button>
             <button type="button" class="linkbtn" @click="cooking = null">Annuler</button>
           </div>
           <button v-else type="button" class="btn small" :disabled="!r.items.length" @click="startCooking(r)">Je cuisine</button>
@@ -102,9 +114,10 @@ async function onIngredientSaved() {
       :key="recipeOpen?.id ?? 'new'"
       :recipe="recipeOpen"
       :ingredients="ingredients"
+      :created="created"
       @close="recipeOpen = undefined"
       @saved="recipeOpen = undefined; load()"
-      @new-ingredient="ingredientOpen = null"
+      @new-ingredient="created = null; ingredientOpen = null"
     />
     <IngredientSheet v-if="ingredientOpen !== undefined" :key="ingredientOpen?.id ?? 'new'" :ingredient="ingredientOpen" @close="ingredientOpen = undefined" @saved="onIngredientSaved" />
   </section>
