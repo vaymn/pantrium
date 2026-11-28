@@ -65,6 +65,17 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; pg_restore --clean 
 systemctl start pantrium
 ```
 
+## Tester l'installation
+
+`deploy/test/install-test.sh` rejoue l'installation dans un conteneur Docker Debian 13 avec systemd
+(équivalent du LXC) : installation neuve, HTTPS via Caddy, connexion, token MCP, sauvegarde, puis
+mise à jour. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
+
+```sh
+./deploy/test/install-test.sh                 # construit la release puis teste
+./deploy/test/install-test.sh target/pantrium-<v>.tar.gz
+```
+
 ## Configuration (`/etc/pantrium.env`)
 
 | Variable | Rôle |
