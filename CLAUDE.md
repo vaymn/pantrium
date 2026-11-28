@@ -8,20 +8,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 docker compose up -d                      # dev PostgreSQL 17 on :5432 (compose.yaml)
 cp .env.example .env                      # then `set -a; . ./.env; set +a` before cargo run
 cargo run -p pantrium-server              # API on :8080, runs migrations at startup
-cargo test                                # all crates
+cargo test                                # all crates; DB tests need DATABASE_URL (each #[sqlx::test] gets a fresh DB)
 cargo test -p pantrium-core bonus         # single test by name filter
-cargo clippy --all-targets
+cargo clippy --all-targets                # keep at zero warnings
+cargo run -p pantrium-mcp                 # MCP over stdio (see docs/mcp.md for client config)
 cd frontend && npm install && npm run dev # Vite dev server, proxies /api to :8080
 cd frontend && npm run build              # type-check + build to frontend/dist
 ```
 
 ## Layout
 
-- `crates/core`: domain types, business rules, and DB access (`connect()` also runs `sqlx::migrate!`). All logic lives here.
-- `crates/server`: axum HTTP API under `/api`, plus serves the built SPA (`PANTRIUM_STATIC_DIR`) with an `index.html` fallback.
-- `crates/mcp`: MCP server (stub, SDK not chosen yet). Must call into `pantrium-core`, never duplicate logic.
-- `migrations/`: sqlx SQL migrations (PostgreSQL enums for slot/source/dish kind).
-- `frontend/`: Vue 3 + Vite + TypeScript.
+- `crates/core`: domain types, business rules, and DB access. All logic lives here. One module per entity (`meals`, `activities`, `goals`) plus `summary` (day view, ranges). Every function takes the acting `user_id`. Errors are `Error::{NotFound, Validation, Db}`. Updates are partial patches (`*Patch`, `deny_unknown_fields`): absent = unchanged; `null` is rejected (`model::present`) except on clearable fields where it clears (`model::nullable` + `Option<Option<T>>`). Doc comments on input fields become the MCP schema descriptions: always state the unit, an empty `note` clears it. "Today" comes from `clock::today(PANTRIUM_TZ)`, never the host zone. Input structs derive `JsonSchema` because the MCP tools reuse them as tool parameters. Queries use runtime `sqlx::query_as` (no compile-time macros, so no DB is needed to build).
+- `crates/server`: axum HTTP API under `/api` (`lib.rs::router`, testable without a socket), plus serves the built SPA (`PANTRIUM_STATIC_DIR`) with an `index.html` fallback. Errors map to 404/422/500 with `{"error": ...}`. The acting user is `PANTRIUM_DEFAULT_USER`, created at startup, until auth (M3).
+- `crates/mcp`: MCP server built on `rmcp` (official SDK): `#[tool_router]` methods on `Pantrium`, stdio transport. Domain errors become tool errors (`is_error`) so the agent can fix its call. Server `instructions` explain the estimation conventions to the agent. Must call into `pantrium-core`, never duplicate logic.
+- `migrations/`: sqlx SQL migrations (`pantrium_core::MIGRATOR`). Macros are `DOUBLE PRECISION`; kcal rounded to the unit and grams to 0.1 on write. Nothing is deployed yet, so `0001_init.sql` may still be edited (then `docker compose down -v`); add new migrations once deployed.
+- `frontend/`: Vue 3 + Vite + TypeScript, no router. `src/api.ts` is the typed client (mirror any API change there). Styles are ported from the artifact (`src/style.css`).
 - `deploy/`: systemd unit for the LXC container.
 
 The repo is on GitHub: `vaymn/pantrium`, private.
@@ -30,7 +31,7 @@ The repo is on GitHub: `vaymn/pantrium`, private.
 
 A calorie tracking app (intake + expenditure) with recipe and meal-prep management, replacing the single-page claude.ai artifact "Carnet de macros" (https://claude.ai/artifact/YN8xB7pfFDfMuSre3ZzrXM). The UI language is French; the user communicates in French.
 
-Planned stack:
+Stack:
 - **Backend**: Rust, exposing a simple HTTP API **and** an MCP server (so Claude can log meals/activities directly). Both should share the same domain/service layer rather than duplicating logic.
 - **Frontend**: Vue.js, mobile-first (the original artifact is a single phone-width column).
 - **Database**: PostgreSQL (the user explicitly does not want SQLite). Use `sqlx` with versioned migrations.
@@ -51,12 +52,12 @@ Target is an **LXC container on Proxmox** (not Docker). Plan for: a single stati
 
 Behaviour to preserve when porting:
 
-- **Meal** (`meals`): `date` (YYYY-MM-DD, local), `slot` (`breakfast` | `lunch` | `snack` | `dinner`), `name`, `description`, `kcal` (int), `protein`/`carbs`/`fat` (g, 1 decimal), `createdAt`, `source` (`app` | `claude`), optional `dishId` + `portions` when logged from a dish.
+- **Meal** (`meals`): `day`, `slot` (`breakfast` | `lunch` | `snack` | `dinner`), `name`, `description`, `kcal`, `protein`/`carbs`/`fat` (g), `note`, optional `dish_id` + `portions` when logged from a dish (M2).
 - **Dish** (`dishes`) — two kinds:
   - *batch* (meal prep, e.g. a big pot of soup): `portions` total and `portionsLeft` counter; macros stored **per portion** (user may enter totals for the whole dish, divided by portion count). Logging a meal from it decrements `portionsLeft` by the quantity (half-portion steps); deleting that meal restores portions (capped at `portions`).
   - *recurring*: no counter, always available, optional default `slot`.
   - Tracks `lastUsedAt`; dish suggestions sort by matching current slot, then recency.
-- **Activity** (`activities`): `date`, `name`, `minutes`, `kcal` burned, `source`.
+- **Activity** (`activities`): `day`, `name`, `minutes`, `kcal` burned, `note`.
 - **Goals**: daily `kcal`, `protein`, `carbs`, `fat` (defaults 2200 / 140 / 240 / 75) and body `weightKg` (used for activity estimates).
 
 Business rules:
@@ -64,6 +65,5 @@ Business rules:
 - Default slot by time of day: <10:30 breakfast, <15:00 lunch, <18:30 snack, else dinner.
 - Macro split display uses 4/4/9 kcal per gram.
 - Day view: kcal remaining/over, per-macro progress (over when >105 %), meals grouped by slot, 7-day bar chart with goal line and average of logged days.
-- The artifact used Claude to estimate macros from a text description or photo (returns JSON `{name, kcal, protein, carbs, fat, note}`) and activity burn ("lower end of the range"). In the new app this role is expected to move to the MCP side.
 
 New scope beyond the artifact: proper **recipes** (ingredients → computed macros) feeding into batch dishes.

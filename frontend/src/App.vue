@@ -1,19 +1,132 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { api, type DaySummary, type DayTotal } from './api'
+import EditSheet, { type Editing } from './components/EditSheet.vue'
+import SummaryCard from './components/SummaryCard.vue'
+import WeekChart from './components/WeekChart.vue'
+import { SLOTS, addDays, parse, r0, r1, today } from './format'
 
-const apiOk = ref<boolean | null>(null)
-onMounted(async () => {
-  try {
-    apiOk.value = (await fetch('/api/health')).ok
-  } catch {
-    apiOk.value = false
-  }
+// `now` is today's date, kept current so the view follows midnight.
+const now = ref(today())
+const day = ref(now.value)
+const summary = ref<DaySummary | null>(null)
+const week = ref<DayTotal[]>([])
+const error = ref('')
+const editing = ref<Editing | null>(null)
+
+const title = computed(() => {
+  const t = now.value
+  const label = day.value === t ? "Aujourd'hui" : day.value === addDays(t, -1) ? 'Hier' : parse(day.value).toLocaleDateString('fr-FR', { weekday: 'long' })
+  return label.charAt(0).toUpperCase() + label.slice(1)
 })
+const subtitle = computed(() => parse(day.value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))
+
+const groups = computed(() =>
+  SLOTS.map(([slot, label]) => ({
+    slot,
+    label,
+    meals: summary.value?.meals.filter((m) => m.slot === slot) ?? [],
+    kcal: summary.value?.slots.find((s) => s.slot === slot)?.kcal ?? 0,
+  })).filter((g) => g.meals.length),
+)
+
+async function load() {
+  const d = day.value
+  try {
+    const [s, w] = await Promise.all([api.day(d), api.range(addDays(d, -6), d)])
+    if (d !== day.value) return
+    summary.value = s
+    week.value = w
+    error.value = ''
+  } catch {
+    if (d === day.value) error.value = "Impossible de joindre l'API."
+  }
+}
+
+watch(day, load)
+onMounted(load)
+// The agent logs entries through MCP: refresh when the tab comes back.
+// If the date changed while the tab was open, follow it when the user was on "today".
+function tick() {
+  const t = today()
+  if (t === now.value) return false
+  const wasToday = day.value === now.value
+  now.value = t
+  if (wasToday) day.value = t // the watcher reloads
+  return wasToday
+}
+function onVisible() {
+  if (document.visibilityState !== 'visible') return
+  if (!tick()) load()
+}
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisible)
+  timer = setInterval(tick, 60_000)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible)
+  clearInterval(timer)
+})
+
+function onSaved() {
+  editing.value = null
+  load()
+}
 </script>
 
 <template>
   <main>
-    <h1>Pantrium</h1>
-    <p>API : {{ apiOk === null ? '…' : apiOk ? 'OK' : 'injoignable' }}</p>
+    <div class="daybar">
+      <button class="iconbtn" aria-label="Jour précédent" @click="day = addDays(day, -1)">‹</button>
+      <h1>{{ title }}<small>{{ subtitle }}</small></h1>
+      <button class="iconbtn" aria-label="Jour suivant" :disabled="day >= now" @click="day = addDays(day, 1)">›</button>
+    </div>
+
+    <p v-if="error" class="notice">{{ error }}</p>
+
+    <div v-if="summary" class="layout">
+      <SummaryCard class="area-summary" :s="summary" />
+
+      <div class="area-entries">
+      <div class="col">
+      <div v-if="!summary.meals.length" class="empty">Aucun repas noté ce jour-là.</div>
+      <section v-for="g in groups" :key="g.slot" class="slot">
+        <div class="slot-head"><h2>{{ g.label }}</h2><span class="num">{{ r0(g.kcal) }} kcal</span></div>
+        <button v-for="m in g.meals" :key="m.id" type="button" class="meal" @click="editing = { kind: 'meal', item: m }">
+          <span class="name">{{ m.name }}</span>
+          <span class="kc num">{{ r0(m.kcal) }} kcal</span>
+          <span class="mac num">
+            <span class="p">P <b>{{ r1(m.protein) }}</b> g</span>
+            <span class="g">G <b>{{ r1(m.carbs) }}</b> g</span>
+            <span class="l">L <b>{{ r1(m.fat) }}</b> g</span>
+          </span>
+          <span v-if="m.note" class="note">{{ m.note }}</span>
+        </button>
+      </section>
+      </div>
+
+      <div class="col">
+      <div v-if="!summary.activities.length" class="empty desktop-only">Aucune activité ce jour-là.</div>
+      <section v-if="summary.activities.length" class="slot">
+        <div class="slot-head">
+          <h2>Activité</h2>
+          <span v-if="summary.bonus.kcal > 0" class="num">bonus +{{ r0(summary.bonus.kcal) }} kcal{{ summary.bonus.kcal >= 400 ? ' (plafond)' : '' }}</span>
+        </div>
+        <button v-for="a in summary.activities" :key="a.id" type="button" class="meal act" @click="editing = { kind: 'activity', item: a }">
+          <span class="name">{{ a.name }}</span>
+          <span class="kc num">−{{ r0(a.kcal) }} kcal</span>
+          <span v-if="a.minutes" class="mac num">{{ r0(a.minutes) }} min</span>
+          <span v-if="a.note" class="note">{{ a.note }}</span>
+        </button>
+      </section>
+      </div>
+      </div>
+
+      <WeekChart class="area-week" :days="week" :selected="day" />
+    </div>
+    <div v-else-if="!error" class="empty">Chargement…</div>
+
+    <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
   </main>
 </template>
