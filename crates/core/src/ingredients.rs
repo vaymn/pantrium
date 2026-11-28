@@ -114,8 +114,8 @@ pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingre
     insert(pool, user, i).await
 }
 
-/// Name key for matching: lowercase, without accents (French/Latin letters), ligatures spelled
-/// out, inner spaces collapsed. "Œufs  frais" and "oeufs frais" match.
+/// Name key for matching: lowercase, without accents (French/Latin letters, composed or not),
+/// ligatures spelled out, typographic apostrophes and dashes made plain, inner spaces collapsed. "Œufs  frais" and "oeufs frais" match.
 pub fn normalize_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.trim().to_lowercase().chars() {
@@ -130,6 +130,13 @@ pub fn normalize_name(name: &str) -> String {
             'ý' | 'ÿ' => out.push('y'),
             'œ' => out.push_str("oe"),
             'æ' => out.push_str("ae"),
+            'ø' => out.push('o'),
+            'ß' => out.push_str("ss"),
+            // Typographic apostrophes and dashes from web pages.
+            '’' | '‘' | 'ʼ' | '`' | '´' => out.push('\''),
+            '‐' | '‑' | '‒' | '–' | '—' => out.push('-'),
+            // Combining accents (decomposed text): dropped.
+            '\u{0300}'..='\u{036f}' => {}
             c if c.is_whitespace() => {
                 if !out.ends_with(' ') {
                     out.push(' ')
