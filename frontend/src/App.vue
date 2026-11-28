@@ -18,6 +18,7 @@ import WeekChart from './components/WeekChart.vue'
 import { fr } from '@nuxt/ui/locale'
 import type { TabsItem } from '@nuxt/ui'
 import { SLOTS, addDays, parse, r0, r1, today } from './format'
+import { fontsReady } from './fonts'
 
 // `now` is today's date, kept current so the view follows midnight.
 const now = ref(today())
@@ -33,10 +34,6 @@ const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
 const view = ref<'day' | 'calendar' | 'history' | 'recipes'>('day')
-// The active-tab pill is sized when the tabs mount; re-mount once the web font has loaded so it
-// matches the final label widths (otherwise "Calendrier" overflows its pill).
-const fontsReady = ref(false)
-document.fonts?.ready.then(() => (fontsReady.value = true))
 const tabs: TabsItem[] = [
   { label: 'Jour', value: 'day' },
   { label: 'Calendrier', value: 'calendar' },
@@ -84,9 +81,9 @@ async function load() {
   }
 }
 
-watch(day, load)
-// Coming back to the day view (from the calendar, history…): entries may have been added meanwhile.
-watch(view, (v) => v === 'day' && load())
+// Reload on a new day or when coming back to the day view (entries may have been added meanwhile,
+// e.g. by the agent). One watcher, so openDay changing both triggers a single load.
+watch([day, view], () => view.value === 'day' && load())
 // Logged out (or session expired): drop everything shown for the previous user.
 function signedOut() {
   user.value = null
