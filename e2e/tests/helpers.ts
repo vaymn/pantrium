@@ -8,8 +8,8 @@ export const uid = () => Math.random().toString(36).slice(2, 7)
 
 export async function login(page: Page) {
   await page.goto('/')
-  await page.getByLabel('Nom').fill(user)
-  await page.getByLabel('Mot de passe').fill(password)
+  await page.getByLabel('Nom', { exact: true }).fill(user)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('button', { name: 'Jour', exact: true })).toBeVisible()
 }

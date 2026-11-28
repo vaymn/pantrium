@@ -19,10 +19,15 @@ psql_admin "DROP DATABASE IF EXISTS $db" && psql_admin "CREATE DATABASE $db"
 cargo build -q -p pantrium-server
 server="${CARGO_TARGET_DIR:-target}/debug/pantrium-server"
 echo 'mot de passe e2e' | "$server" set-password e2e 2>/dev/null
-"$server" & pid=$!
+# A server left over on :8090 would answer instead of this build: refuse to test it.
+if curl -sf localhost:8090/api/health >/dev/null; then echo "port 8090 already in use" >&2; exit 1; fi
+"$server" 2>e2e/server.log & pid=$!
 trap 'kill $pid 2>/dev/null' EXIT
 for _ in $(seq 30); do curl -sf localhost:8090/api/health >/dev/null && break; sleep 0.5; done
+kill -0 "$pid" 2>/dev/null && curl -sf localhost:8090/api/health >/dev/null \
+  || { echo "server did not start:" >&2; cat e2e/server.log >&2; exit 1; }
 
 (cd e2e && npm ci --silent)
-docker run --rm --network host -e PANTRIUM_URL=http://localhost:8090 -e CI \
+# Run as the current user so results/ and report/ are not owned by root.
+docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -e PANTRIUM_URL=http://localhost:8090 -e CI \
   -v "$PWD/e2e:/e2e" -w /e2e mcr.microsoft.com/playwright:v1.49.1-noble npx playwright test "$@"
