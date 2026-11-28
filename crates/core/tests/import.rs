@@ -60,6 +60,17 @@ fn names_are_normalized() {
     assert_eq!(normalize_name("  Œufs   Frais "), "oeufs frais");
     assert_eq!(normalize_name("Crème fraîche"), "creme fraiche");
     assert_eq!(normalize_name("Piment d'Espelette"), "piment d'espelette");
+    // Web text: typographic apostrophe, decomposed accents, dashes, ø/ß.
+    assert_eq!(normalize_name("Piment d’Espelette"), "piment d'espelette");
+    assert_eq!(
+        normalize_name("Cre\u{0300}me frai\u{0302}che"),
+        "creme fraiche"
+    );
+    assert_eq!(normalize_name("Mi–cuit"), "mi-cuit");
+    assert_eq!(
+        normalize_name("Smørrebrød Weißwurst"),
+        "smorrebrod weisswurst"
+    );
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -140,11 +151,31 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
         [("Oignon", None), ("Lentilles corail", Some(100.0))]
     );
 
+    // "oeuf" finds an existing "Œuf".
+    let oeuf = ingredients::create(
+        &pool,
+        u,
+        NewIngredient {
+            name: "Œuf".into(),
+            kcal: 145.0,
+            protein: 12.5,
+            carbs: 0.7,
+            fat: 10.0,
+            piece_g: Some(60.0),
+        },
+    )
+    .await
+    .unwrap();
+    let mut omelette = dahl(vec![known("oeuf", 120.0)], true);
+    omelette.steps.clear();
+    let o = import_recipe(&pool, u, omelette).await.unwrap();
+    assert_eq!((o.created.len(), o.reused[0].ingredient.id), (0, oeuf.id));
+
     // A second import reuses both, including the one created just before.
     let again = import_recipe(&pool, u, dahl(ings(), false)).await.unwrap();
     assert!(again.created.is_empty());
     assert_eq!(again.reused.len(), 2);
-    assert_eq!(ingredients::list(&pool, u).await.unwrap().len(), 2);
+    assert_eq!(ingredients::list(&pool, u).await.unwrap().len(), 3);
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -174,6 +205,14 @@ async fn a_failing_import_creates_nothing(pool: PgPool) {
                 new("Lentilles corail", 300.0, [340.0, 24.0, 50.0, 1.5]),
             ],
             "grams",
+        ),
+        // The same ingredient twice (case and accents aside).
+        (
+            vec![
+                new("Oignon", 100.0, [40.0, 1.1, 9.0, 0.1]),
+                new("oignon", 50.0, [40.0, 1.1, 9.0, 0.1]),
+            ],
+            "is already listed",
         ),
         // A step names an ingredient that is not in the import.
         (

@@ -37,6 +37,7 @@ per step, in order; a step may be `{ text, items }` listing the recipe ingredien
 an ingredient is split over several steps) and `description` holds remarks only (tips, storage, variants). To add a recipe found elsewhere (a text, a web page), use import_recipe: convert every quantity to grams (pieces \
 through a piece weight, spoons and cups through a density), give cautious per-100 g macros for ingredients the user \
 does not have yet and say they are estimates, keep the user's ingredient names (matching ignores case and accents); \
+its steps name ingredients as `{ text, ingredients: [{ name, grams? }] }`; \
 use dry_run first when the user wants to check, then tell them which ingredients were created and which were reused. \
 When the user cooks a recipe, use cook_recipe \
 (it creates the batch dish) rather than create_dish.";

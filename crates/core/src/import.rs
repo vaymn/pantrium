@@ -128,16 +128,22 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
         if key.is_empty() {
             return invalid(format!("ingredient {}: name must not be empty", n + 1));
         }
-        let id = match (ids.get(&key), known.get(&key)) {
-            (Some(id), _) => *id,
-            (None, Some(existing)) => {
+        if ids.contains_key(&key) {
+            return invalid(format!(
+                "ingredient {}: \"{}\" is already listed; give each ingredient once with its total grams",
+                n + 1,
+                i.name.trim()
+            ));
+        }
+        let id = match known.get(&key) {
+            Some(existing) => {
                 reused.push(Reused {
                     given: i.name.trim().to_string(),
                     ingredient: existing.clone(),
                 });
                 existing.id
             }
-            (None, None) => {
+            None => {
                 let (Some(kcal), Some(protein), Some(carbs), Some(fat)) =
                     (i.kcal, i.protein, i.carbs, i.fat)
                 else {
@@ -187,7 +193,7 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                         None => invalid(format!(
                             "step {}: \"{}\" is not in the ingredients",
                             n + 1,
-                            si.name
+                            si.name.trim()
                         )),
                     })
                     .collect::<Result<_>>()?,
