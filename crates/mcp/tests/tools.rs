@@ -227,6 +227,17 @@ async fn recipe_tools(pool: PgPool) {
     )
     .await;
     assert!(err, "null steps must be rejected");
+    let (err, copy) = call(
+        &c,
+        "duplicate_recipe",
+        json!({ "recipe_id": r["id"], "name": "Riz variante" }),
+    )
+    .await;
+    assert!(!err, "{copy}");
+    assert_eq!(
+        (copy["name"].as_str(), &copy["steps"]),
+        (Some("Riz variante"), &json!(["Cuire", "Rincer"]))
+    );
     let (err, d) = call(&c, "cook_recipe", json!({ "recipe_id": r["id"] })).await;
     assert!(!err, "{d}");
     assert_eq!(d["portions_left"], 2.0);
