@@ -1,0 +1,13 @@
+[Unit]
+Description=Pantrium server
+After=network.target postgresql.service
+
+[Service]
+User=pantrium
+WorkingDirectory=/opt/pantrium
+EnvironmentFile=/etc/pantrium.env
+ExecStart=/opt/pantrium/pantrium-server
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

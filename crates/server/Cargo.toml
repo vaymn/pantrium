@@ -1,0 +1,16 @@
+[package]
+name = "pantrium-server"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+pantrium-core = { path = "../core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum = "0.8"
+tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
