@@ -3,7 +3,9 @@
 
 use chrono::NaiveDate;
 use chrono_tz::Tz;
-use pantrium_core::{activities, dishes, goals, ingredients, meals, recipes, summary, Error};
+use pantrium_core::{
+    activities, dishes, goals, import, ingredients, meals, recipes, summary, Error,
+};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
@@ -32,7 +34,11 @@ create it with create_dish (kind batch, the number of portions, macros for the w
 Recipes: ingredients store macros per 100 g (check list_ingredients before creating one, names are unique); \
 a recipe lists ingredients with grams and its macros are computed; its method goes in `steps` (one instruction \
 per step, in order; a step may be `{ text, items }` listing the recipe ingredients it uses, with grams only when \
-an ingredient is split over several steps) and `description` holds remarks only (tips, storage, variants). When the user cooks a recipe, use cook_recipe \
+an ingredient is split over several steps) and `description` holds remarks only (tips, storage, variants). To add a recipe found elsewhere (a text, a web page), use import_recipe: convert every quantity to grams (pieces \
+through a piece weight, spoons and cups through a density), give cautious per-100 g macros for ingredients the user \
+does not have yet and say they are estimates, keep the user's ingredient names (matching ignores case and accents); \
+use dry_run first when the user wants to check, then tell them which ingredients were created and which were reused. \
+When the user cooks a recipe, use cook_recipe \
 (it creates the batch dish) rather than create_dish.";
 
 /// Authenticated user of an HTTP request. The HTTP layer validates the bearer token and puts
@@ -434,6 +440,17 @@ impl Pantrium {
         Parameters(d): Parameters<recipes::DuplicateRecipe>,
     ) -> Result<CallToolResult, McpError> {
         reply(recipes::duplicate(&self.pool, self.uid(&ctx)?, d).await)
+    }
+
+    #[tool(
+        description = "Import a complete recipe in one go: reuses the user's ingredients by name (ignoring case and accents), creates the missing ones with the given per-100 g macros, then creates the recipe with its steps. All or nothing. dry_run returns the result without saving. The reply lists the created and reused ingredients."
+    )]
+    async fn import_recipe(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(r): Parameters<import::ImportRecipe>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(import::import_recipe(&self.pool, self.uid(&ctx)?, r).await)
     }
 
     #[tool(description = "Delete a recipe. Dishes already cooked from it are kept.")]
