@@ -15,6 +15,8 @@ cargo run -p pantrium-mcp                 # MCP over stdio (see docs/mcp.md for 
 cargo run -p pantrium-server -- set-password <user>       # create a user / set its password (stdin)
 cargo run -p pantrium-server -- create-token <user> <name> # API token for the remote MCP
 ./deploy/build-release.sh                 # release tarball for the LXC (see docs/deploy.md)
+./e2e/run.sh                              # browser tests (Playwright in Docker) against a throwaway DB, server on :8090
+./e2e/run.sh -g recipe --project desktop  # a single e2e test / project
 cd frontend && npm install && npm run dev # Vite dev server, proxies /api to :8080
 cd frontend && npm run build              # type-check + build to frontend/dist
 ```
