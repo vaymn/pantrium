@@ -83,6 +83,16 @@ async fn call(app: &T, method: &str, uri: &str, body: Option<Value>) -> (StatusC
     )
 }
 
+/// Texts of a recipe's steps.
+fn step_texts(r: &Value) -> Vec<&str> {
+    r["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["text"].as_str().unwrap())
+        .collect()
+}
+
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn meals_and_day_summary(pool: PgPool) {
     let app = app(pool).await;
@@ -341,7 +351,7 @@ async fn recipe_flow(pool: PgPool) {
     let (st, recipe) = call(&t, "POST", "/recipes", Some(r)).await;
     assert_eq!(st, StatusCode::CREATED, "{recipe}");
     assert_eq!(recipe["total"]["kcal"], 261.0);
-    assert_eq!(recipe["steps"], json!(["Battre", "Cuire"]));
+    assert_eq!(step_texts(&recipe), ["Battre", "Cuire"]);
     let id = recipe["id"].as_str().unwrap();
     let (st, upd) = call(
         &t,
@@ -351,8 +361,8 @@ async fn recipe_flow(pool: PgPool) {
     )
     .await;
     assert_eq!(
-        (st, &upd["steps"]),
-        (StatusCode::OK, &json!(["Cuire", "Battre"]))
+        (st, step_texts(&upd)),
+        (StatusCode::OK, vec!["Cuire", "Battre"])
     );
     let (st, _) = call(
         &t,
@@ -373,7 +383,7 @@ async fn recipe_flow(pool: PgPool) {
         (st, copy["name"].as_str()),
         (StatusCode::CREATED, Some("Omelette (copie)"))
     );
-    assert_eq!(copy["steps"], json!(["Cuire", "Battre"]));
+    assert_eq!(step_texts(&copy), ["Cuire", "Battre"]);
     assert_ne!(copy["id"], recipe["id"]);
     // No body at all is accepted too.
     let (st, copy2) = call(&t, "POST", &format!("/recipes/{id}/duplicate"), None).await;
