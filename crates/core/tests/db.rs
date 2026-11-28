@@ -43,7 +43,7 @@ async fn meal_crud_and_validation(pool: PgPool) {
 
     let patch = meals::MealPatch {
         kcal: Some(500.0),
-        note: Some(String::new()),
+        note: Some(Some(String::new())),
         ..Default::default()
     };
     let updated = meals::update(&pool, u, created.id, patch).await.unwrap();
@@ -220,4 +220,31 @@ async fn null_clears_optional_fields(pool: PgPool) {
     assert_eq!(g.weight_kg, None);
 
     assert!(serde_json::from_str::<meals::MealPatch>(r#"{"kcals": 1}"#).is_err());
+    // null is only accepted where it means "clear".
+    assert!(serde_json::from_str::<meals::MealPatch>(r#"{"kcal": null}"#).is_err());
+    assert!(serde_json::from_str::<meals::MealPatch>(r#"{"name": null}"#).is_err());
+    let m = meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Lunch, 100.0, 1.0, 1.0, 1.0),
+    )
+    .await
+    .unwrap();
+    meals::update(
+        &pool,
+        u,
+        m.id,
+        serde_json::from_str(r#"{"note": "bol"}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    let m = meals::update(
+        &pool,
+        u,
+        m.id,
+        serde_json::from_str(r#"{"note": null}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(m.note, None);
 }

@@ -49,4 +49,4 @@ Dans `claude_desktop_config.json` :
 | `get_goals`, `set_goals` | Objectifs journaliers et poids |
 
 Les jours sont au format `YYYY-MM-DD` ; sans jour, c'est aujourd'hui dans le fuseau `PANTRIUM_TZ`.
-Dans `changes`, `null` efface un champ optionnel (`minutes`, `weight_kg`) et une `note` vide efface la note.
+Dans `changes`, `null` n'est accepté que pour les champs effaçables (`minutes`, `weight_kg`, `note`) et les efface ; ailleurs il est refusé. Une `note` vide efface aussi la note. Chaque champ chiffré décrit son unité dans le schéma (kcal, grammes, minutes, kg).

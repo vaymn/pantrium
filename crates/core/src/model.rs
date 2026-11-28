@@ -5,6 +5,16 @@ use crate::error::{invalid, Result};
 
 /// Deserializes a field where absent = keep (`None`) and `null` = clear (`Some(None)`).
 /// Use with `#[serde(default, deserialize_with = "...")]`.
+/// Deserializes an optional field that must not be `null` (absent = keep, value = set).
+/// Use with `#[serde(default, deserialize_with = "...")]`.
+pub(crate) fn present<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
 pub(crate) fn nullable<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
