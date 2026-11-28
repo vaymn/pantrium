@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { reactive, ref } from 'vue'
 import { api } from '../api'
 import { isBlank, num, valid } from '../numbers'
@@ -29,21 +30,16 @@ async function save() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>Ajouter une activité</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
-      </div>
-      <div class="grid2">
-        <div class="field"><label for="aName">Activité</label><input id="aName" v-model="f.name" maxlength="80" placeholder="ex. Vélo" /></div>
-        <div class="field"><label for="aMin">Durée (min)</label><input id="aMin" v-model="f.minutes" type="number" inputmode="numeric" min="0" /></div>
-      </div>
-      <div class="field"><label for="aKcal">Dépense en plus d'une journée normale (kcal)</label><input id="aKcal" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-      <p class="hint">Plutôt dans le bas de la fourchette : la moitié s'ajoute à l'objectif du jour (400 kcal au plus).</p>
-      <div class="field"><label for="aNote">Note</label><input id="aNote" v-model="f.note" /></div>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions"><button type="submit" class="btn primary" :disabled="busy">Enregistrer</button></div>
-    </form>
-  </div>
+  <Sheet title="Ajouter une activité" description="Plutôt dans le bas de la fourchette : la moitié s'ajoute à l'objectif du jour (400 kcal au plus)." @close="emit('close')" @submit="save">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UFormField label="Activité"><UInput v-model="f.name" maxlength="80" placeholder="ex. Vélo" class="w-full" /></UFormField>
+      <UFormField label="Durée (min)"><UInput v-model="f.minutes" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+    </div>
+    <UFormField label="Dépense en plus d'une journée normale (kcal)"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+    <UFormField label="Note"><UInput v-model="f.note" class="w-full" /></UFormField>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions="{ form }">
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>

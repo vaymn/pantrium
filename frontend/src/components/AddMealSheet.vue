@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, reactive, ref } from 'vue'
 import { api, type Dish, type Slot } from '../api'
 import { SLOTS, fmtPortions, r0, r1, slotNow } from '../format'
@@ -8,6 +9,7 @@ const props = defineProps<{ day: string; dishes: Dish[] }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const slot = ref<Slot>(slotNow())
+const slotItems = SLOTS.map(([value, label]) => ({ value, label }))
 // Once the user picks a slot, choosing a dish no longer overrides it.
 const slotTouched = ref(false)
 const dish = ref<Dish | null>(null)
@@ -54,52 +56,49 @@ async function save() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>Ajouter un repas</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
-      </div>
-      <div class="field">
-        <label for="mSlot">Moment</label>
-        <select id="mSlot" v-model="slot" @change="slotTouched = true"><option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option></select>
-      </div>
+  <Sheet title="Ajouter un repas" @close="emit('close')" @submit="save">
+    <UFormField label="Moment"><USelect v-model="slot" :items="slotItems" class="w-full" @update:model-value="slotTouched = true" /></UFormField>
 
-      <template v-if="!dish">
-        <div v-if="available.length" class="field">
-          <label>Une portion d'un de tes plats ?</label>
-          <div class="chips">
-            <button v-for="d in available" :key="d.id" type="button" class="chip" :class="{ low: d.kind === 'batch' && (d.portions_left ?? 0) <= 1 }" @click="pick(d)">
-              <b>{{ d.name }}</b>
-              <span class="num">{{ r0(d.kcal) }} kcal · {{ d.kind === 'batch' ? `${fmtPortions(d.portions_left ?? 0)} portion(s)` : 'récurrent' }}</span>
-            </button>
-          </div>
+    <template v-if="!dish">
+      <UFormField v-if="available.length" label="Une portion d'un de tes plats ?">
+        <div class="flex flex-col divide-y divide-default rounded-lg bg-muted px-3">
+          <button v-for="d in available" :key="d.id" type="button" class="flex items-baseline justify-between gap-3 py-2.5 text-left" @click="pick(d)">
+            <b class="text-highlighted">{{ d.name }}</b>
+            <span class="text-sm num" :class="d.kind === 'batch' && (d.portions_left ?? 0) <= 1 ? 'text-error' : 'text-muted'">
+              {{ r0(d.kcal) }} kcal · {{ d.kind === 'batch' ? `${fmtPortions(d.portions_left ?? 0)} portion(s)` : 'récurrent' }}
+            </span>
+          </button>
         </div>
-        <div class="grid2">
-          <div class="field"><label for="mName">Nom</label><input id="mName" v-model="f.name" maxlength="80" /></div>
-          <div class="field"><label for="mDesc">Description</label><input id="mDesc" v-model="f.description" /></div>
-        </div>
-        <div class="grid4">
-          <div class="field"><label for="mKcal">kcal</label><input id="mKcal" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-          <div class="field"><label for="mP">Protéines g</label><input id="mP" v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-          <div class="field"><label for="mG">Glucides g</label><input id="mG" v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-          <div class="field"><label for="mL">Lipides g</label><input id="mL" v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        </div>
-        <div class="field"><label for="mNote">Note</label><input id="mNote" v-model="f.note" placeholder="ex. portion estimée à 350 g" /></div>
-      </template>
-
-      <div v-else class="dishsel">
-        <div class="who">{{ dish.name }}<small class="num">{{ r0(dish.kcal * qty) }} kcal · P {{ r1(dish.protein * qty) }} · G {{ r1(dish.carbs * qty) }} · L {{ r1(dish.fat * qty) }}</small></div>
-        <div class="stepper">
-          <button type="button" aria-label="Une demi-portion de moins" :disabled="qty <= 0.5" @click="qty -= 0.5">−</button>
-          <output class="num">{{ fmtPortions(qty) }}</output>
-          <button type="button" aria-label="Une demi-portion de plus" :disabled="qty + 0.5 > maxQty" @click="qty += 0.5">+</button>
-        </div>
-        <button type="button" class="linkbtn" @click="dish = null">Autre chose</button>
+      </UFormField>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <UFormField label="Nom"><UInput v-model="f.name" maxlength="80" class="w-full" /></UFormField>
+        <UFormField label="Description"><UInput v-model="f.description" class="w-full" /></UFormField>
       </div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+        <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Glucides g"><UInput v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+        <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+      </div>
+      <UFormField label="Note"><UInput v-model="f.note" placeholder="ex. portion estimée à 350 g" class="w-full" /></UFormField>
+    </template>
 
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions"><button type="submit" class="btn primary" :disabled="busy">Enregistrer</button></div>
-    </form>
-  </div>
+    <div v-else class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted p-3">
+      <div>
+        <div class="font-bold text-highlighted">{{ dish.name }}</div>
+        <div class="text-sm text-muted num">{{ r0(dish.kcal * qty) }} kcal · P {{ r1(dish.protein * qty) }} · G {{ r1(dish.carbs * qty) }} · L {{ r1(dish.fat * qty) }}</div>
+      </div>
+      <UFieldGroup>
+        <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Une demi-portion de moins" :disabled="qty <= 0.5" @click="qty -= 0.5" />
+        <UButton color="neutral" variant="soft" class="num min-w-12 justify-center" tabindex="-1">{{ fmtPortions(qty) }}</UButton>
+        <UButton color="neutral" variant="soft" icon="i-iconoir-plus" aria-label="Une demi-portion de plus" :disabled="qty + 0.5 > maxQty" @click="qty += 0.5" />
+      </UFieldGroup>
+      <UButton variant="link" @click="dish = null">Autre chose</UButton>
+    </div>
+
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions="{ form }">
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>

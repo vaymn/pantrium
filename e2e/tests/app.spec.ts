@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login, uid } from './helpers'
+import { choose, login, uid } from './helpers'
 
 test('wrong password is refused', async ({ page }) => {
   await page.goto('/')
@@ -12,7 +12,7 @@ test('wrong password is refused', async ({ page }) => {
 test('add a meal manually', async ({ page }) => {
   await login(page)
   const name = `Salade ${uid()}`
-  await page.getByRole('button', { name: '+ Ajouter un repas' }).click()
+  await page.getByRole('button', { name: 'Ajouter un repas' }).click()
   await page.getByLabel('Nom', { exact: true }).fill(name)
   await page.getByLabel('kcal', { exact: true }).fill('420')
   await page.getByLabel('Protéines g', { exact: true }).fill('20')
@@ -20,11 +20,12 @@ test('add a meal manually', async ({ page }) => {
   await page.getByLabel('Lipides g', { exact: true }).fill('22')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.locator('.meal', { hasText: name })).toContainText('420 kcal')
+  await page.screenshot({ path: test.info().outputPath('day.png'), fullPage: true })
 })
 
 test('blank macro fields are rejected', async ({ page }) => {
   await login(page)
-  await page.getByRole('button', { name: '+ Ajouter un repas' }).click()
+  await page.getByRole('button', { name: 'Ajouter un repas' }).click()
   await page.getByLabel('Nom', { exact: true }).fill('Incomplet')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByText('Renseigne kcal, protéines, glucides et lipides')).toBeVisible()
@@ -33,13 +34,13 @@ test('blank macro fields are rejected', async ({ page }) => {
 test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await login(page)
   const id = uid()
-  await page.getByRole('button', { name: 'Recettes' }).click()
+  await page.getByRole('tab', { name: 'Recettes' }).click()
 
   for (const [name, kcal, p, c, f] of [
     [`Lentilles ${id}`, '340', '24', '50', '1.5'],
     [`Oignon ${id}`, '40', '1.1', '9', '0.1'],
   ]) {
-    await page.locator('.week-head', { hasText: 'Ingrédients' }).getByRole('button', { name: '+ Nouveau' }).click()
+    await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
     await page.getByLabel('Nom', { exact: true }).fill(name)
     await page.getByLabel('kcal', { exact: true }).fill(kcal)
     await page.getByLabel('Protéines g', { exact: true }).fill(p)
@@ -50,14 +51,14 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   }
 
   const recipe = `Dahl ${id}`
-  await page.locator('.week-head', { hasText: 'Recettes' }).getByRole('button', { name: '+ Nouvelle' }).click()
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   await page.getByLabel('Nom', { exact: true }).fill(recipe)
   await page.getByLabel('Portions', { exact: true }).fill('4')
-  await page.getByRole('button', { name: '+ Ingrédient' }).click()
-  await page.getByLabel('Ingrédient 1', { exact: true }).selectOption({ label: `Lentilles ${id}` })
+  await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
+  await choose(page, 'Ingrédient 1', `Lentilles ${id}`)
   await page.getByLabel("Quantité en grammes de l'ingrédient 1").fill('300')
-  await page.getByRole('button', { name: '+ Ingrédient' }).click()
-  await page.getByLabel('Ingrédient 2', { exact: true }).selectOption({ label: `Oignon ${id}` })
+  await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
+  await choose(page, 'Ingrédient 2', `Oignon ${id}`)
   await page.getByLabel("Quantité en grammes de l'ingrédient 2").fill('220')
   // 300 g lentils + 220 g onion = 1108 kcal, 277 per portion.
   await expect(page.getByText('Par portion : 277 kcal')).toBeVisible()
@@ -73,7 +74,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await expect(page.getByText(`${recipe} : 6 portions ajoutées`)).toBeVisible()
   await page.screenshot({ path: info.outputPath('recipes-tab.png'), fullPage: true })
 
-  await page.getByRole('button', { name: 'Jour', exact: true }).click()
+  await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
   await expect(dish).toContainText('6/6')
   await dish.getByRole('button', { name: 'Manger' }).click()
@@ -83,9 +84,9 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
 
 test('history: periods, tooltip and table', async ({ page }, info) => {
   await login(page)
-  await page.getByRole('button', { name: 'Historique' }).click()
+  await page.getByRole('tab', { name: 'Historique' }).click()
   await expect(page.getByText('Calories', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '30 jours' }).click()
+  await page.getByRole('tab', { name: '30 jours' }).click()
   await page.locator('.chart .hit').last().focus()
   await expect(page.locator('.tooltip').first()).toContainText('objectif')
   await page.screenshot({ path: info.outputPath('history.png'), fullPage: true })
@@ -99,7 +100,7 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   // Wait for each tab's own content before measuring.
   const ready = { Jour: '.layout', Historique: '.chart svg', Recettes: '.recipes-grid' }
   for (const [tab, selector] of Object.entries(ready)) {
-    await page.getByRole('button', { name: tab, exact: true }).click()
+    await page.getByRole('tab', { name: tab, exact: true }).click()
     await expect(page.locator(selector).first()).toBeVisible()
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `${tab} overflows` })
@@ -107,4 +108,44 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   }
   await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeInViewport()
+})
+
+test('theme picker overrides the system and is remembered', async ({ page }, info) => {
+  await login(page)
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const systemBg = await bg()
+  const opposite = info.project.name === 'mobile-dark' ? 'Clair' : 'Sombre'
+  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: opposite }).click()
+  await expect.poll(bg).not.toBe(systemBg)
+  await page.screenshot({ path: info.outputPath(`theme-${opposite}.png`), fullPage: true })
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+  await expect.poll(bg).not.toBe(systemBg)
+  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: 'Auto' }).click()
+  await expect.poll(bg).toBe(systemBg)
+})
+
+test('an ingredient created from the recipe editor is saved and added to the recipe', async ({ page }) => {
+  await login(page)
+  const id = uid()
+  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
+  const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
+  await recipe.getByLabel('Nom', { exact: true }).fill(`Omelette ${id}`)
+  await recipe.getByRole('button', { name: 'Nouvel ingrédient…' }).click()
+
+  // Two windows are open: the ingredient's own Save button must save the ingredient.
+  const ingredient = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
+  await ingredient.getByLabel('Nom', { exact: true }).fill(`Œuf ${id}`)
+  await ingredient.getByLabel('kcal', { exact: true }).fill('145')
+  await ingredient.getByLabel('Protéines g', { exact: true }).fill('12.5')
+  await ingredient.getByLabel('Glucides g', { exact: true }).fill('0.7')
+  await ingredient.getByLabel('Lipides g', { exact: true }).fill('10')
+  await ingredient.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(ingredient).toBeHidden()
+
+  await expect(recipe).toBeVisible()
+  await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf ${id}`)
 })

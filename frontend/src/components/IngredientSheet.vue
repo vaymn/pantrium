@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { reactive, ref } from 'vue'
 import { api, type Ingredient } from '../api'
 import { isBlank, num, valid } from '../numbers'
@@ -56,26 +57,19 @@ function remove() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>{{ ing ? "Modifier l'ingrédient" : 'Nouvel ingrédient' }}</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
-      </div>
-      <div class="field"><label for="iName">Nom</label><input id="iName" v-model="f.name" maxlength="80" placeholder="ex. Riz basmati cru" /></div>
-      <p class="hint">Valeurs pour 100 g (voir l'étiquette).</p>
-      <div class="grid4">
-        <div class="field"><label for="iKcal">kcal</label><input id="iKcal" v-model="f.kcal" type="number" inputmode="decimal" min="0" /></div>
-        <div class="field"><label for="iP">Protéines g</label><input id="iP" v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="iG">Glucides g</label><input id="iG" v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="iL">Lipides g</label><input id="iL" v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-      </div>
-      <div class="field"><label for="iPiece">Poids d'une pièce (g), facultatif</label><input id="iPiece" v-model="f.piece_g" type="number" inputmode="decimal" min="0" placeholder="ex. 60 pour un œuf" /></div>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions">
-        <button v-if="ing" type="button" class="btn danger" :disabled="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</button>
-        <button type="submit" class="btn primary" :disabled="busy">Enregistrer</button>
-      </div>
-    </form>
-  </div>
+  <Sheet :title="ing ? 'Modifier l\'ingrédient' : 'Nouvel ingrédient'" description="Valeurs pour 100 g (voir l'étiquette)." @close="emit('close')" @submit="save">
+    <UFormField label="Nom"><UInput v-model="f.name" maxlength="80" placeholder="ex. Riz basmati cru" class="w-full" /></UFormField>
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="decimal" min="0" class="w-full" /></UFormField>
+      <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+      <UFormField label="Glucides g"><UInput v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+      <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+    </div>
+    <UFormField label="Poids d'une pièce (g), facultatif"><UInput v-model="f.piece_g" type="number" inputmode="decimal" min="0" placeholder="ex. 60 pour un œuf" class="w-full" /></UFormField>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions="{ form }">
+      <UButton v-if="ing" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
+    </template>
+  </Sheet>
 </template>

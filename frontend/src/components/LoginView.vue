@@ -22,11 +22,16 @@ async function submit() {
 </script>
 
 <template>
-  <form class="card login" @submit.prevent="submit">
-    <h1>Pantrium</h1>
-    <div class="field"><label for="lName">Nom</label><input id="lName" v-model="name" autocomplete="username" autofocus /></div>
-    <div class="field"><label for="lPass">Mot de passe</label><input id="lPass" v-model="password" type="password" autocomplete="current-password" /></div>
-    <p v-if="error" class="hint err">{{ error }}</p>
-    <button type="submit" class="btn primary" :disabled="busy || !name || !password">Se connecter</button>
-  </form>
+  <UCard class="mx-auto mt-[12vh] w-full max-w-sm">
+    <form class="flex flex-col gap-4" @submit.prevent="submit">
+      <div class="flex items-center justify-center gap-2">
+        <UIcon name="i-iconoir-leaf" class="size-7 text-primary" />
+        <h1 class="text-2xl font-extrabold text-highlighted">Pantrium</h1>
+      </div>
+      <UFormField label="Nom"><UInput v-model="name" autocomplete="username" autofocus class="w-full" /></UFormField>
+      <UFormField label="Mot de passe"><UInput v-model="password" type="password" autocomplete="current-password" class="w-full" /></UFormField>
+      <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+      <UButton type="submit" block :loading="busy" :disabled="!name || !password">Se connecter</UButton>
+    </form>
+  </UCard>
 </template>

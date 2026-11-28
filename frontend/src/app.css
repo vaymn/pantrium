@@ -1,0 +1,65 @@
+/* Layout and hand-drawn pieces that Nuxt UI does not provide. Colours come from main.css tokens. */
+body { -webkit-tap-highlight-color: transparent; }
+.num { font-variant-numeric: tabular-nums; }
+
+.page { max-width: 1180px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 16px; }
+
+/* Day view: one column on phones; on desktop summary + chart + dishes on the left, meals and activities in two columns. */
+.layout { display: flex; flex-direction: column; gap: 16px; }
+.area-entries, .col { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 960px) {
+  .layout { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(360px, 440px) 1fr; grid-template-areas: "summary entries" "week entries"; grid-template-rows: auto 1fr; }
+  .area-summary { grid-area: summary; }
+  .area-week { grid-area: week; }
+  .area-entries { grid-area: entries; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+}
+
+/* Meal and activity rows inside a slot card. */
+.meal { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--ui-border); }
+.meal:first-child { border-top: 0; padding-top: 0; }
+.meal:last-child { padding-bottom: 0; }
+.meal .name { font-weight: 700; color: var(--ui-text-highlighted); overflow-wrap: anywhere; }
+.meal .kc { font-weight: 800; color: var(--ui-text-highlighted); }
+.meal.act .kc { color: var(--ui-primary); }
+.meal .mac { grid-column: 1 / -1; font-size: 13px; color: var(--ui-text-muted); display: flex; gap: 12px; flex-wrap: wrap; }
+.meal .mac b { font-weight: 700; }
+.meal .mac .p b { color: var(--prot); } .meal .mac .g b { color: var(--carb); } .meal .mac .l b { color: var(--fat); }
+.meal .note { grid-column: 1 / -1; font-size: 13px; color: var(--ui-text-muted); font-style: italic; overflow-wrap: anywhere; }
+
+/* Macro progress bars (colour per macro). */
+.macro-dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 6px; }
+.bar { height: 6px; border-radius: 99px; background: var(--ui-bg-accented); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 99px; transition: width .3s; }
+@media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
+
+/* Dish rows. */
+.dishrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--ui-border); }
+.dishrow:first-child { border-top: 0; }
+.dishrow.out { opacity: .6; }
+.dishrow .info { text-align: left; min-width: 0; display: flex; flex-direction: column; }
+@media (max-width: 420px) { .dishrow { grid-template-columns: 1fr; } }
+
+/* Charts (SVG drawn at their real pixel width). */
+.chart { margin: 0; }
+.chart-plot { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid line { stroke: var(--ui-border); stroke-width: 1; }
+.chart text { fill: var(--ui-text-muted); font-size: 12px; font-family: var(--font-sans); }
+.chart .goal { stroke: var(--ui-text-highlighted); stroke-width: 2; stroke-dasharray: 3 2; opacity: .55; }
+.chart .hit { fill: transparent; cursor: pointer; outline: none; }
+.chart .hit:focus-visible { stroke: var(--ui-primary); stroke-width: 2; }
+.tooltip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: calc(var(--ui-radius) * 1.5); padding: 8px 10px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; white-space: nowrap; z-index: 2; color: var(--ui-text-highlighted); }
+.tooltip.right { transform: translateX(-100%); }
+.tooltip .muted { color: var(--ui-text-muted); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+/* History and recipes grids. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.charts3 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.recipes-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+@media (min-width: 960px) { .charts3 { grid-template-columns: repeat(3, 1fr); } .recipes-grid { grid-template-columns: 3fr 2fr; } }
+.ingrow { width: 100%; text-align: left; padding: 10px 0; border-top: 1px solid var(--ui-border); display: flex; flex-direction: column; }
+.ingrow:first-child { border-top: 0; }
+.itemrow { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; align-items: center; }
+.week svg { display: block; width: 100%; height: auto; margin-top: 10px; }
+.week text { font-family: var(--font-sans); }

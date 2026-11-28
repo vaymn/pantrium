@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, reactive, ref } from 'vue'
 import { api, type Dish, type DishKind, type Slot } from '../api'
 import { SLOTS, r0, r1 } from '../format'
@@ -20,6 +21,17 @@ const f = reactive({
   carbs: editing ? r1(editing.carbs) : ('' as number | ''),
   fat: editing ? r1(editing.fat) : ('' as number | ''),
 })
+// Select items cannot carry an empty value: 'none' stands for "no usual slot".
+const slotItems = [{ value: 'none', label: 'Aucun' }, ...SLOTS.map(([value, label]) => ({ value, label }))]
+const slotModel = computed({
+  get: () => f.default_slot || 'none',
+  set: (v: string) => (f.default_slot = v === 'none' ? '' : (v as Slot)),
+})
+const kindItems = [
+  { value: 'batch', label: 'Meal prep', description: 'Des portions à décompter' },
+  { value: 'recurring', label: 'Récurrent', description: 'Je le refais souvent, pas de compteur' },
+]
+const forItems = [{ value: 'total', label: 'Tout le plat' }, { value: 'portion', label: 'Une portion' }]
 const error = ref('')
 const busy = ref(false)
 const confirmDelete = ref(false)
@@ -109,54 +121,32 @@ function remove() {
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
-    <form class="sheet" novalidate @submit.prevent="save">
-      <div class="sheet-head">
-        <h2>{{ editing ? 'Modifier le plat' : 'Nouveau plat' }}</h2>
-        <button type="button" class="iconbtn" aria-label="Fermer" @click="emit('close')">×</button>
-      </div>
-      <div v-if="!editing" class="field">
-        <label for="dKind">Type de plat</label>
-        <select id="dKind" v-model="f.kind">
-          <option value="batch">Meal prep : des portions à décompter</option>
-          <option value="recurring">Récurrent : je le refais souvent, pas de compteur</option>
-        </select>
-      </div>
-      <div class="grid2">
-        <div class="field"><label for="dName">Nom du plat</label><input id="dName" v-model="f.name" maxlength="80" :placeholder="batch ? 'ex. Chili con carne' : 'ex. Porridge du matin'" /></div>
-        <div class="field">
-          <label for="dSlot">Moment habituel</label>
-          <select id="dSlot" v-model="f.default_slot">
-            <option value="">Aucun</option>
-            <option v-for="[k, l] in SLOTS" :key="k" :value="k">{{ l }}</option>
-          </select>
-        </div>
-      </div>
-      <div v-if="batch" class="grid2">
-        <div class="field"><label for="dPortions">Nombre de portions</label><input id="dPortions" v-model="f.portions" type="number" inputmode="decimal" min="0.5" step="0.5" /></div>
-        <div v-if="editing" class="field"><label for="dLeft">Portions restantes</label><input id="dLeft" v-model="f.portions_left" type="number" inputmode="decimal" min="0" step="0.5" /></div>
-        <div v-else class="field">
-          <label for="dFor">Les valeurs sont pour</label>
-          <select id="dFor" v-model="f.macros_for"><option value="total">Tout le plat</option><option value="portion">Une portion</option></select>
-        </div>
-      </div>
-      <div class="field">
-        <label for="dDesc">{{ batch ? 'Ingrédients (pour tout le plat)' : 'Ce que contient une portion' }}</label>
-        <textarea id="dDesc" v-model="f.description" />
-      </div>
-      <p class="hint">{{ perTotal ? 'Valeurs pour tout le plat :' : 'Valeurs pour une portion :' }}</p>
-      <div class="grid4">
-        <div class="field"><label for="dKcal">kcal</label><input id="dKcal" v-model="f.kcal" type="number" inputmode="numeric" min="0" /></div>
-        <div class="field"><label for="dP">Protéines g</label><input id="dP" v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="dG">Glucides g</label><input id="dG" v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-        <div class="field"><label for="dL">Lipides g</label><input id="dL" v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" /></div>
-      </div>
-      <p v-if="perPortion" class="hint num">{{ perPortion }}</p>
-      <p v-if="error" class="hint err">{{ error }}</p>
-      <div class="actions">
-        <button v-if="editing" type="button" class="btn danger" :disabled="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</button>
-        <button type="submit" class="btn primary" :disabled="busy">Enregistrer le plat</button>
-      </div>
-    </form>
-  </div>
+  <Sheet :title="editing ? 'Modifier le plat' : 'Nouveau plat'" @close="emit('close')" @submit="save">
+    <UFormField v-if="!editing" label="Type de plat">
+      <URadioGroup v-model="f.kind" :items="kindItems" variant="card" orientation="vertical" />
+    </UFormField>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UFormField label="Nom du plat"><UInput v-model="f.name" maxlength="80" :placeholder="batch ? 'ex. Chili con carne' : 'ex. Porridge du matin'" class="w-full" /></UFormField>
+      <UFormField label="Moment habituel"><USelect v-model="slotModel" :items="slotItems" class="w-full" /></UFormField>
+    </div>
+    <div v-if="batch" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UFormField label="Nombre de portions"><UInput v-model="f.portions" type="number" inputmode="decimal" min="0.5" step="0.5" class="w-full" /></UFormField>
+      <UFormField v-if="editing" label="Portions restantes"><UInput v-model="f.portions_left" type="number" inputmode="decimal" min="0" step="0.5" class="w-full" /></UFormField>
+      <UFormField v-else label="Les valeurs sont pour"><USelect v-model="f.macros_for" :items="forItems" class="w-full" /></UFormField>
+    </div>
+    <UFormField :label="batch ? 'Ingrédients (pour tout le plat)' : 'Ce que contient une portion'"><UTextarea v-model="f.description" autoresize class="w-full" /></UFormField>
+    <p class="text-sm text-muted">{{ perTotal ? 'Valeurs pour tout le plat :' : 'Valeurs pour une portion :' }}</p>
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
+      <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+      <UFormField label="Glucides g"><UInput v-model="f.carbs" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+      <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
+    </div>
+    <p v-if="perPortion" class="text-sm text-muted num">{{ perPortion }}</p>
+    <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+    <template #actions="{ form }">
+      <UButton v-if="editing" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer le plat</UButton>
+    </template>
+  </Sheet>
 </template>
