@@ -337,11 +337,31 @@ async fn recipe_flow(pool: PgPool) {
     let t = app(pool).await;
     let (st, oeuf) = call(&t, "POST", "/ingredients", Some(json!({ "name": "Œuf", "kcal": 145, "protein": 12.5, "carbs": 0.7, "fat": 10, "piece_g": 60 }))).await;
     assert_eq!(st, StatusCode::CREATED);
-    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "grams": 180 }] });
+    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "grams": 180 }], "steps": ["Battre", "Cuire"] });
     let (st, recipe) = call(&t, "POST", "/recipes", Some(r)).await;
     assert_eq!(st, StatusCode::CREATED, "{recipe}");
     assert_eq!(recipe["total"]["kcal"], 261.0);
+    assert_eq!(recipe["steps"], json!(["Battre", "Cuire"]));
     let id = recipe["id"].as_str().unwrap();
+    let (st, upd) = call(
+        &t,
+        "PATCH",
+        &format!("/recipes/{id}"),
+        Some(json!({ "steps": ["Cuire", "", "Battre"] })),
+    )
+    .await;
+    assert_eq!(
+        (st, &upd["steps"]),
+        (StatusCode::OK, &json!(["Cuire", "Battre"]))
+    );
+    let (st, _) = call(
+        &t,
+        "PATCH",
+        &format!("/recipes/{id}"),
+        Some(json!({ "steps": ["x".repeat(1001)] })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     let (st, dish) = call(
         &t,
         "POST",
