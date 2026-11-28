@@ -24,3 +24,12 @@ export function slotNow(): Slot {
 }
 
 export const fmtPortions = (n: number) => (Math.round(n * 2) / 2).toLocaleString('fr-FR')
+
+/** A scaled ingredient quantity for display: grams to the unit, and pieces (to the half) when the
+ *  ingredient is counted in pieces. */
+export function fmtQty(grams: number, pieceG?: number | null): string {
+  const g = `${r0(grams).toLocaleString('fr-FR')} g`
+  if (!pieceG) return g
+  const p = Math.round((grams / pieceG) * 2) / 2
+  return p > 0 ? `${fmtPortions(p)} pièce${p > 1 ? 's' : ''} (${g})` : g
+}
