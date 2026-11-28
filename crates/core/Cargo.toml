@@ -9,3 +9,8 @@ serde.workspace = true
 sqlx.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+thiserror = "2"
+schemars = { version = "1", features = ["chrono04", "uuid1"] }
+
+[dev-dependencies]
+tokio.workspace = true

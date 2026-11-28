@@ -1,36 +1,89 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::{Error, Result};
+use crate::model::{check_amount, Macros};
 
 pub const BONUS_SHARE: f64 = 0.5;
-pub const BONUS_CAP_KCAL: i32 = 400;
+pub const BONUS_CAP_KCAL: f64 = 400.0;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-pub struct Macros {
-    pub kcal: i32,
-    pub protein: f64,
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq)]
+pub struct Bonus {
+    /// Total kcal burned by the day's activities.
+    pub burned: f64,
+    pub kcal: f64,
     pub carbs: f64,
     pub fat: f64,
 }
 
 /// Activity bonus: half of the burned kcal, capped, split 80 % carbs / 20 % fat.
-pub fn activity_bonus(burned_kcal: i32) -> Macros {
-    let kcal = ((burned_kcal.max(0) as f64 * BONUS_SHARE).round() as i32).min(BONUS_CAP_KCAL);
-    Macros {
-        kcal,
-        protein: 0.0,
-        carbs: (kcal as f64 * 0.8 / 4.0).round(),
-        fat: (kcal as f64 * 0.2 / 9.0).round(),
+pub fn activity_bonus(burned: f64) -> Bonus {
+    let burned = burned.max(0.0);
+    let kcal = (burned * BONUS_SHARE).round().min(BONUS_CAP_KCAL);
+    Bonus { burned, kcal, carbs: (kcal * 0.8 / 4.0).round(), fat: (kcal * 0.2 / 9.0).round() }
+}
+
+/// Daily goals adjusted by the day's activity bonus (protein unchanged).
+pub fn adjusted(base: Macros, bonus: Bonus) -> Macros {
+    Macros { kcal: base.kcal + bonus.kcal, protein: base.protein, carbs: base.carbs + bonus.carbs, fat: base.fat + bonus.fat }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, sqlx::FromRow, PartialEq)]
+pub struct Goals {
+    pub kcal: f64,
+    pub protein: f64,
+    pub carbs: f64,
+    pub fat: f64,
+    /// Body weight, used by the agent to estimate activities.
+    pub weight_kg: Option<f64>,
+}
+
+impl Goals {
+    pub fn macros(&self) -> Macros {
+        Macros { kcal: self.kcal, protein: self.protein, carbs: self.carbs, fat: self.fat }
     }
 }
 
-/// Daily goals adjusted by the day's activity bonus.
-pub fn goals_for_day(base: Macros, burned_kcal: i32) -> Macros {
-    let b = activity_bonus(burned_kcal);
-    Macros {
-        kcal: base.kcal + b.kcal,
-        protein: base.protein,
-        carbs: base.carbs + b.carbs,
-        fat: base.fat + b.fat,
-    }
+/// Partial update of goals.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct GoalsPatch {
+    pub kcal: Option<f64>,
+    pub protein: Option<f64>,
+    pub carbs: Option<f64>,
+    pub fat: Option<f64>,
+    pub weight_kg: Option<f64>,
+}
+
+pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
+    sqlx::query_as("SELECT kcal, protein, carbs, fat, weight_kg FROM goals WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
+    let cur = get(pool, user).await?;
+    let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> { v.map(|v| check_amount(f, v)).transpose().map(|v| v.unwrap_or(d)) };
+    let g = Goals {
+        kcal: pick("kcal", p.kcal, cur.kcal)?.round(),
+        protein: pick("protein", p.protein, cur.protein)?,
+        carbs: pick("carbs", p.carbs, cur.carbs)?,
+        fat: pick("fat", p.fat, cur.fat)?,
+        weight_kg: match p.weight_kg { Some(w) => Some(check_amount("weight_kg", w)?), None => cur.weight_kg },
+    };
+    sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6 WHERE user_id = $1")
+        .bind(user)
+        .bind(g.kcal)
+        .bind(g.protein)
+        .bind(g.carbs)
+        .bind(g.fat)
+        .bind(g.weight_kg)
+        .execute(pool)
+        .await?;
+    Ok(g)
 }
 
 #[cfg(test)]
@@ -39,8 +92,16 @@ mod tests {
 
     #[test]
     fn bonus_is_half_and_capped() {
-        assert_eq!(activity_bonus(300).kcal, 150);
-        assert_eq!(activity_bonus(2000).kcal, 400);
-        assert_eq!(activity_bonus(400).carbs, 40.0);
+        assert_eq!(activity_bonus(300.0).kcal, 150.0);
+        assert_eq!(activity_bonus(2000.0).kcal, 400.0);
+        let b = activity_bonus(400.0);
+        assert_eq!((b.carbs, b.fat), (40.0, 4.0));
+    }
+
+    #[test]
+    fn adjusted_keeps_protein() {
+        let base = Macros { kcal: 2200.0, protein: 140.0, carbs: 240.0, fat: 75.0 };
+        let g = adjusted(base, activity_bonus(400.0));
+        assert_eq!(g, Macros { kcal: 2400.0, protein: 140.0, carbs: 280.0, fat: 79.0 });
     }
 }
