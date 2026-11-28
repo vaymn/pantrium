@@ -91,9 +91,9 @@ function remove() {
     <UFormField v-else label="Dépense estimée (kcal)"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
     <UFormField label="Note (hypothèse d'estimation)"><UTextarea v-model="f.note" autoresize class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
+    <template #actions="{ form }">
       <UButton color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>

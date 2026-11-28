@@ -58,8 +58,8 @@ async function save() {
     </p>
     <UFormField label="Poids (kg), pour estimer les activités"><UInput v-model="f.weight_kg" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+    <template #actions="{ form }">
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>

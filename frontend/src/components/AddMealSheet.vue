@@ -97,8 +97,8 @@ async function save() {
     </div>
 
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+    <template #actions="{ form }">
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>

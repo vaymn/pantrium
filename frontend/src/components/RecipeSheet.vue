@@ -128,9 +128,9 @@ function remove() {
     </p>
     <UFormField label="Étapes, remarques"><UTextarea v-model="f.description" autoresize class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
+    <template #actions="{ form }">
       <UButton v-if="rec" color="error" variant="soft" icon="i-iconoir-trash" :loading="busy" @click="remove">{{ confirmDelete ? 'Confirmer' : 'Supprimer' }}</UButton>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>

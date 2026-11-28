@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, setUnauthorizedHandler, type DaySummary, type DayTotal, type Dish, type User } from './api'
 import AccountSheet from './components/AccountSheet.vue'
 import AddActivitySheet from './components/AddActivitySheet.vue'
 import AddMealSheet from './components/AddMealSheet.vue'
 import GoalsSheet from './components/GoalsSheet.vue'
-import HistoryView from './components/HistoryView.vue'
-import RecipesView from './components/RecipesView.vue'
+// Secondary views load on demand (they pull in UTable and the recipe editors).
+const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'))
+const RecipesView = defineAsyncComponent(() => import('./components/RecipesView.vue'))
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'

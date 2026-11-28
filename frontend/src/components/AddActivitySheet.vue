@@ -38,8 +38,8 @@ async function save() {
     <UFormField label="Dépense en plus d'une journée normale (kcal)"><UInput v-model="f.kcal" type="number" inputmode="numeric" min="0" class="w-full" /></UFormField>
     <UFormField label="Note"><UInput v-model="f.note" class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <template #actions>
-      <UButton type="submit" form="sheet-form" :loading="busy">Enregistrer</UButton>
+    <template #actions="{ form }">
+      <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>
