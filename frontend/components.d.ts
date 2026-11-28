@@ -23,6 +23,7 @@ declare module 'vue' {
     HistoryView: typeof import('./src/components/HistoryView.vue')['default']
     IngredientSheet: typeof import('./src/components/IngredientSheet.vue')['default']
     LoginView: typeof import('./src/components/LoginView.vue')['default']
+    RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
     RecipeSheet: typeof import('./src/components/RecipeSheet.vue')['default']
     RecipesView: typeof import('./src/components/RecipesView.vue')['default']
     Sheet: typeof import('./src/components/Sheet.vue')['default']
