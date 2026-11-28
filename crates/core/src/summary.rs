@@ -90,6 +90,8 @@ pub struct DayTotal {
     pub carbs: f64,
     pub fat: f64,
     pub burned: f64,
+    /// Number of activities logged that day.
+    pub activity_count: i64,
     /// Goals adjusted by that day's activity bonus.
     pub goal_kcal: f64,
     pub goal_protein: f64,
@@ -113,14 +115,14 @@ pub async fn range(
         return invalid(format!("range must be under {MAX_RANGE_DAYS} days"));
     }
     let base = goals::get(pool, user).await?;
-    let rows: Vec<(NaiveDate, f64, f64, f64, f64, f64)> = sqlx::query_as(
+    let rows: Vec<(NaiveDate, f64, f64, f64, f64, f64, i64)> = sqlx::query_as(
         "SELECT d::date,
                 COALESCE(m.kcal, 0), COALESCE(m.protein, 0), COALESCE(m.carbs, 0), COALESCE(m.fat, 0),
-                COALESCE(a.kcal, 0)
+                COALESCE(a.kcal, 0), COALESCE(a.n, 0)
          FROM generate_series($2::date, $3::date, '1 day') d
          LEFT JOIN (SELECT day, SUM(kcal) kcal, SUM(protein) protein, SUM(carbs) carbs, SUM(fat) fat
                     FROM meals WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day) m ON m.day = d::date
-         LEFT JOIN (SELECT day, SUM(kcal) kcal FROM activities
+         LEFT JOIN (SELECT day, SUM(kcal) kcal, COUNT(*) n FROM activities
                     WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day) a ON a.day = d::date
          ORDER BY d",
     )
@@ -131,7 +133,7 @@ pub async fn range(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(day, kcal, protein, carbs, fat, burned)| {
+        .map(|(day, kcal, protein, carbs, fat, burned, activity_count)| {
             let t = Macros {
                 kcal,
                 protein,
@@ -147,6 +149,7 @@ pub async fn range(
                 carbs: t.carbs,
                 fat: t.fat,
                 burned,
+                activity_count,
                 goal_kcal: g.kcal,
                 goal_protein: g.protein,
                 goal_carbs: g.carbs,

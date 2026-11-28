@@ -63,3 +63,28 @@ body { -webkit-tap-highlight-color: transparent; }
 .itemrow { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; align-items: center; }
 .week svg { display: block; width: 100%; height: auto; margin-top: 10px; }
 .week text { font-family: var(--font-sans); }
+
+/* Calendar month grid. */
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-head { text-align: center; font-size: 12px; color: var(--ui-text-muted); padding: 2px 0 6px; }
+.cal-cell { min-height: 92px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 8px; text-align: left; border-radius: calc(var(--ui-radius) * 1.5); background: var(--ui-bg-muted); border: 2px solid transparent; min-width: 0; }
+.cal-cell:hover:not(:disabled) { background: var(--ui-bg-accented); }
+.cal-cell:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 1px; }
+.cal-cell.is-empty { background: transparent; border: 1px dashed var(--ui-border); }
+.cal-cell.is-future { background: transparent; opacity: .45; cursor: default; }
+.cal-cell.is-today { border-color: var(--ui-primary); }
+.cal-cell.is-selected { background: var(--ui-bg-accented); }
+.cal-date { font-size: 12px; font-weight: 700; color: var(--ui-text-muted); }
+.is-today .cal-date { color: var(--ui-primary); }
+.cal-kcal { font-weight: 800; color: var(--ui-text-highlighted); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cal-goal { font-size: 11px; color: var(--ui-text-muted); }
+.cal-macros { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.cal-macros .bar { height: 3px; }
+.cal-act { font-size: 11px; color: var(--ui-primary); display: flex; align-items: center; gap: 2px; margin-top: auto; }
+.cal-dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; flex: none; margin-right: 4px; vertical-align: 0; }
+/* Phones: kcal and state dot only; the detail card shows the rest. */
+@media (max-width: 639px) {
+  .cal-cell { min-height: 56px; padding: 4px; align-items: center; text-align: center; }
+  .cal-kcal { font-size: 11px; flex-direction: column; gap: 2px; }
+  .cal-goal, .cal-macros, .cal-act { display: none; }
+}

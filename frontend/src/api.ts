@@ -42,6 +42,7 @@ export interface DaySummary {
 export interface DayTotal extends Macros {
   day: string
   burned: number
+  activity_count: number
   goal_kcal: number
   goal_protein: number
   goal_carbs: number

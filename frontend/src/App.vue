@@ -8,6 +8,7 @@ import GoalsSheet from './components/GoalsSheet.vue'
 // Secondary views load on demand (they pull in UTable and the recipe editors).
 const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'))
 const RecipesView = defineAsyncComponent(() => import('./components/RecipesView.vue'))
+const CalendarView = defineAsyncComponent(() => import('./components/CalendarView.vue'))
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
@@ -17,6 +18,7 @@ import WeekChart from './components/WeekChart.vue'
 import { fr } from '@nuxt/ui/locale'
 import type { TabsItem } from '@nuxt/ui'
 import { SLOTS, addDays, parse, r0, r1, today } from './format'
+import { fontsReady } from './fonts'
 
 // `now` is today's date, kept current so the view follows midnight.
 const now = ref(today())
@@ -31,9 +33,10 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
-const view = ref<'day' | 'history' | 'recipes'>('day')
+const view = ref<'day' | 'calendar' | 'history' | 'recipes'>('day')
 const tabs: TabsItem[] = [
   { label: 'Jour', value: 'day' },
+  { label: 'Calendrier', value: 'calendar' },
   { label: 'Historique', value: 'history' },
   { label: 'Recettes', value: 'recipes' },
 ]
@@ -84,7 +87,9 @@ async function load() {
   }
 }
 
-watch(day, load)
+// Reload on a new day or when coming back to the day view (entries may have been added meanwhile,
+// e.g. by the agent). One watcher, so openDay changing both triggers a single load.
+watch([day, view], () => view.value === 'day' && load())
 // Logged out (or session expired): drop everything shown for the previous user.
 function signedOut() {
   user.value = null
@@ -136,6 +141,12 @@ onBeforeUnmount(() => {
   clearInterval(timer)
 })
 
+// From the calendar: show that day.
+function openDay(d: string) {
+  day.value = d
+  view.value = 'day'
+}
+
 function onSaved() {
   editing.value = null
   load()
@@ -147,7 +158,7 @@ function onSaved() {
     <main v-if="user === null" class="page"><LoginView @logged="onLogged" /></main>
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
-        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" />
+        <UTabs :key="fontsReady ? 'fonts' : 'fallback'" v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{ trigger: 'grow-0 px-3' }" />
         <div class="flex items-center gap-2">
           <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="adding = 'goals'">Objectifs</UButton>
           <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
@@ -156,6 +167,7 @@ function onSaved() {
 
       <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
       <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
+      <CalendarView v-else-if="view === 'calendar'" :today="now" :revision="revision" @open="openDay" />
 
       <template v-else>
         <div class="flex items-center justify-between gap-2 mx-auto w-full max-w-lg">
