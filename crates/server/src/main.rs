@@ -11,6 +11,8 @@ const USAGE: &str = "usage:
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        // stdout is reserved for command output (e.g. the token printed by create-token).
+        .with_writer(std::io::stderr)
         .init();
 
     let database_url = std::env::var("DATABASE_URL")?;

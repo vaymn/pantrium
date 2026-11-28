@@ -39,7 +39,14 @@ export interface DaySummary {
   activities: Activity[]
 }
 
-export interface DayTotal extends Macros { day: string; burned: number; goal_kcal: number }
+export interface DayTotal extends Macros {
+  day: string
+  burned: number
+  goal_kcal: number
+  goal_protein: number
+  goal_carbs: number
+  goal_fat: number
+}
 
 export type MealPatch = Partial<Pick<Meal, 'day' | 'slot' | 'name' | 'description' | 'kcal' | 'protein' | 'carbs' | 'fat'>> & { note?: string }
 export type ActivityPatch = Partial<Pick<Activity, 'day' | 'name' | 'kcal'>> & { minutes?: number | null; note?: string }
@@ -75,6 +82,22 @@ export type DishPatch = Partial<Macros & { name: string; description: string; po
 export interface User { id: string; name: string }
 export interface ApiToken { id: string; name: string; created_at: string; last_used_at: string | null }
 
+export interface NewMeal extends Macros {
+  day: string
+  slot: Slot
+  name: string
+  description?: string
+  note?: string | null
+}
+
+export interface NewActivity {
+  day: string
+  name: string
+  minutes?: number | null
+  kcal: number
+  note?: string | null
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
@@ -106,6 +129,10 @@ export const api = {
   revokeToken: (id: string) => req<void>('DELETE', `/tokens/${id}`),
   day: (day: string) => req<DaySummary>('GET', `/days/${day}`),
   range: (from: string, to: string) => req<DayTotal[]>('GET', `/days?from=${from}&to=${to}`),
+  createMeal: (m: NewMeal) => req<Meal>('POST', '/meals', m),
+  createActivity: (a: NewActivity) => req<Activity>('POST', '/activities', a),
+  goals: () => req<Goals>('GET', '/goals'),
+  updateGoals: (p: Partial<Macros> & { weight_kg?: number | null }) => req<Goals>('PATCH', '/goals', p),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),
   updateActivity: (id: string, p: ActivityPatch) => req<Activity>('PATCH', `/activities/${id}`, p),
