@@ -14,7 +14,7 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveDate;
-use pantrium_core::{activities, dishes, goals, meals, summary, Error};
+use pantrium_core::{activities, dishes, goals, ingredients, meals, recipes, summary, Error};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tower_http::services::{ServeDir, ServeFile};
@@ -134,6 +134,22 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/dishes/{id}/eat", post(eat_dish))
         .route("/dishes/{id}/stock", post(adjust_stock))
+        .route(
+            "/ingredients",
+            get(list_ingredients).post(create_ingredient),
+        )
+        .route(
+            "/ingredients/{id}",
+            get(get_ingredient)
+                .patch(update_ingredient)
+                .delete(delete_ingredient),
+        )
+        .route("/recipes", get(list_recipes).post(create_recipe))
+        .route(
+            "/recipes/{id}",
+            get(get_recipe).patch(update_recipe).delete(delete_recipe),
+        )
+        .route("/recipes/{id}/cook", post(cook_recipe))
         .route("/days", get(days_range))
         .route("/days/{day}", get(day_summary))
         .with_state(state)
@@ -347,5 +363,111 @@ async fn eat_dish(
     Ok((
         StatusCode::CREATED,
         Json(dishes::eat(&s.pool, user.id, e).await?),
+    ))
+}
+
+async fn list_ingredients(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<Vec<ingredients::Ingredient>> {
+    Ok(Json(ingredients::list(&s.pool, user.id).await?))
+}
+async fn create_ingredient(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(i): Json<ingredients::NewIngredient>,
+) -> Result<(StatusCode, Json<ingredients::Ingredient>), ApiError> {
+    Ok((
+        StatusCode::CREATED,
+        Json(ingredients::create(&s.pool, user.id, i).await?),
+    ))
+}
+async fn get_ingredient(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<ingredients::Ingredient> {
+    Ok(Json(ingredients::get(&s.pool, user.id, id).await?))
+}
+async fn update_ingredient(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(p): Json<ingredients::IngredientPatch>,
+) -> ApiResult<ingredients::Ingredient> {
+    Ok(Json(ingredients::update(&s.pool, user.id, id, p).await?))
+}
+async fn delete_ingredient(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    ingredients::delete(&s.pool, user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_recipes(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<Vec<recipes::Recipe>> {
+    Ok(Json(recipes::list(&s.pool, user.id).await?))
+}
+async fn create_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(r): Json<recipes::NewRecipe>,
+) -> Result<(StatusCode, Json<recipes::Recipe>), ApiError> {
+    Ok((
+        StatusCode::CREATED,
+        Json(recipes::create(&s.pool, user.id, r).await?),
+    ))
+}
+async fn get_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<recipes::Recipe> {
+    Ok(Json(recipes::get(&s.pool, user.id, id).await?))
+}
+async fn update_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(p): Json<recipes::RecipePatch>,
+) -> ApiResult<recipes::Recipe> {
+    Ok(Json(recipes::update(&s.pool, user.id, id, p).await?))
+}
+async fn delete_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    recipes::delete(&s.pool, user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Body of `POST /recipes/{id}/cook` (the recipe id comes from the path).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CookBody {
+    #[serde(default = "one")]
+    scale: f64,
+    portions: Option<f64>,
+}
+
+async fn cook_recipe(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CookBody>,
+) -> Result<(StatusCode, Json<dishes::Dish>), ApiError> {
+    let c = recipes::CookRecipe {
+        recipe_id: id,
+        scale: b.scale,
+        portions: b.portions,
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(recipes::cook(&s.pool, user.id, c).await?),
     ))
 }

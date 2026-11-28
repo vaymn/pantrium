@@ -43,6 +43,8 @@ pub struct Dish {
     pub last_used_at: Option<DateTime<Utc>>,
     /// Recurring, or batch with portions left.
     pub available: bool,
+    /// Recipe it was cooked from, if any.
+    pub recipe_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -149,7 +151,7 @@ pub struct Eaten {
 }
 
 const COLS: &str = "id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, \
-                    created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available";
+                    created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available, recipe_id";
 
 fn check_portions(field: &str, v: f64) -> Result<f64> {
     let v = check_amount(field, v)?;
@@ -160,6 +162,17 @@ fn check_portions(field: &str, v: f64) -> Result<f64> {
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, d: NewDish) -> Result<Dish> {
+    insert(pool, user, d, None).await
+}
+
+/// Inserts a dish, optionally linked to the recipe it was cooked from. Takes any executor so
+/// cooking can run it inside its transaction.
+pub(crate) async fn insert(
+    exec: impl sqlx::PgExecutor<'_>,
+    user: Uuid,
+    d: NewDish,
+    recipe_id: Option<Uuid>,
+) -> Result<Dish> {
     let name = check_name(&d.name)?;
     let portions = match (d.kind, d.portions) {
         (DishKind::Batch, Some(p)) if p > 0.0 => Some(check_portions("portions", p)?),
@@ -174,8 +187,8 @@ pub async fn create(pool: &PgPool, user: Uuid, d: NewDish) -> Result<Dish> {
     };
     let per = |f: &str, v: f64| check_amount(f, v).map(|v| v / div);
     let q = format!(
-        "INSERT INTO dishes (user_id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10) RETURNING {COLS}"
+        "INSERT INTO dishes (user_id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, recipe_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11) RETURNING {COLS}"
     );
     Ok(sqlx::query_as(&q)
         .bind(user)
@@ -188,7 +201,8 @@ pub async fn create(pool: &PgPool, user: Uuid, d: NewDish) -> Result<Dish> {
         .bind(per("protein", d.protein)?)
         .bind(per("carbs", d.carbs)?)
         .bind(per("fat", d.fat)?)
-        .fetch_one(pool)
+        .bind(recipe_id)
+        .fetch_one(exec)
         .await?)
 }
 
