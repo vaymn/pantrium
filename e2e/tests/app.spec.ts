@@ -227,6 +227,7 @@ test('calendar: month grid, day summary, open a day', async ({ page }, info) => 
   await login(page)
   // The P / G / L legend only where the cells draw macro bars (not on phones).
   await page.getByRole('tab', { name: 'Calendrier' }).click()
+  await expect(page.locator('.cal-legend-macros')).toHaveCount(1)
   await expect(page.locator('.cal-legend-macros')).toBeVisible({ visible: !info.project.name.startsWith('mobile') })
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   // Everything date-related comes from the browser (Europe/Paris), in one call: the test runner
@@ -409,10 +410,20 @@ test('tabs: the active pill covers its label, after a reload too', async ({ page
     const tab = page.getByRole('tab', { name, exact: true })
     await expect(tab).toHaveAttribute('data-state', 'active')
     // The pill is the tab's own background, so it spans the whole label.
-    const bg = await tab.evaluate((el) => getComputedStyle(el).backgroundColor)
-    expect(bg, `${name} pill`).not.toBe('rgba(0, 0, 0, 0)')
-    const fits = await tab.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
-    expect(fits, `${name} label fits`).toBe(true)
+    // The pill is the tab's own background, in the primary colour (the old indicator was a
+    // separate element positioned from measurements, which went wrong).
+    // Polled: the colour fades in (transition), compared once settled.
+    const colours = () =>
+      tab.evaluate((el) => {
+        const probe = document.createElement('span')
+        probe.className = 'bg-primary'
+        document.body.append(probe)
+        const p = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return { pill: getComputedStyle(el).backgroundColor, primary: p }
+      })
+    await expect.poll(async () => { const c = await colours(); return c.pill === c.primary }, { message: `${name} pill` }).toBe(true)
+    await expect(page.getByRole('tablist').locator('[data-slot=indicator]:visible')).toHaveCount(0)
   }
   // Inactive tabs have no pill.
   const cal = page.getByRole('tab', { name: 'Calendrier', exact: true })

@@ -4,7 +4,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
-import { fmt1, iso, parse, r0 } from '../format'
+import { fmt, fmt1, iso, parse } from '../format'
 
 const props = defineProps<{ today: string; revision: number }>()
 const emit = defineEmits<{ open: [day: string] }>()
@@ -84,13 +84,12 @@ const STATE_COLOR: Record<State, string> = {
   empty: 'var(--ui-border-accented)', future: 'transparent', under: 'var(--ui-info)', target: 'var(--ui-success)', over: 'var(--ui-error)',
 }
 const long = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-const fmt = (v: number) => r0(v).toLocaleString('fr-FR')
 function label(c: Cell) {
   const t = c.total
   if (!t) return `${long(c.day)} : ${STATE_LABEL[c.state]}`
   if (t.kcal <= 0) return `${long(c.day)} : aucun repas noté, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées`
   const act = t.activity_count ? `, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées` : ''
-  return `${long(c.day)} : ${fmt(t.kcal)} kcal sur ${fmt(t.goal_kcal)}, ${STATE_LABEL[c.state]}; protéines ${r0(t.protein)} g, glucides ${r0(t.carbs)} g, lipides ${r0(t.fat)} g${act}`
+  return `${long(c.day)} : ${fmt(t.kcal)} kcal sur ${fmt(t.goal_kcal)}, ${STATE_LABEL[c.state]}; protéines ${fmt(t.protein)} g, glucides ${fmt(t.carbs)} g, lipides ${fmt(t.fat)} g${act}`
 }
 const pct = (v: number, goal: number) => `${Math.min(100, goal > 0 ? (v / goal) * 100 : 0)}%`
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DayTotal } from '../api'
-import { parse, r0 } from '../format'
+import { fmt, parse, r0 } from '../format'
 
 const props = defineProps<{ days: DayTotal[]; selected: string }>()
 const W = 340, H = 130, top = 8, base = 104, bw = 30
@@ -31,7 +31,7 @@ const avg = computed(() => {
   <UCard class="week">
     <div class="flex items-baseline justify-between">
       <h2 class="font-bold text-highlighted">7 derniers jours</h2>
-      <span v-if="avg !== null" class="text-sm text-muted num">moyenne {{ avg }} kcal</span>
+      <span v-if="avg !== null" class="text-sm text-muted num">moyenne {{ fmt(avg) }} kcal</span>
     </div>
     <svg :viewBox="`0 0 ${W} ${H}`" role="img" aria-label="Calories des 7 derniers jours">
       <line x1="0" :x2="W" :y1="base" :y2="base" stroke="var(--line)" />
