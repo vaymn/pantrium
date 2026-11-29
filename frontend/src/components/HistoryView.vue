@@ -91,7 +91,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 <template>
   <section class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-3">
-      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
+      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" role="group" aria-label="Période" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
       <UButton variant="ghost" :icon="showTable ? 'i-iconoir-stats-report' : 'i-iconoir-table'" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</UButton>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" />
@@ -115,7 +115,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
       </div>
     </template>
     <template v-else-if="!showTable">
-      <UTabs v-model="metric" :items="metrics" :content="false" variant="pill" size="sm" aria-label="Mesure" :ui="{ list: 'flex-wrap', indicator: 'hidden', trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
+      <UTabs v-model="metric" :items="metrics" :content="false" variant="pill" size="sm" role="group" aria-label="Mesure" :ui="{ list: 'flex-wrap', indicator: 'hidden', trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
       <UCard><BarChart :key="current.key" :title="current.title" :unit="current.unit" :color="current.color" :bars="current.bars" /></UCard>
     </template>
     <template v-if="!showTable">
