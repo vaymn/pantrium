@@ -77,13 +77,21 @@ RUST_LOG=info
 ENV
   chown root:pantrium "$tmp" && chmod 0640 "$tmp" && mv "$tmp" "$env_file"
 fi
-# Installs from before plain HTTP ran Caddy on port 80: stop it, it is no longer used.
+# Installs from before plain HTTP (0.9.0) ran Caddy in front: convert them. pantrium-update
+# saved the env file and the Caddy state first, so a rollback restores both.
 rm -f /etc/systemd/system/caddy.service.d/pantrium.conf
-if systemctl list-unit-files caddy.service >/dev/null 2>&1 && systemctl is-enabled --quiet caddy 2>/dev/null; then
-  systemctl disable --now caddy.service >/dev/null 2>&1 || true
-fi
-if grep -q '^PANTRIUM_BIND=127.0.0.1:8080$' "$env_file"; then
-  sed -i -e 's|^PANTRIUM_BIND=127.0.0.1:8080$|PANTRIUM_BIND=0.0.0.0:80|' -e 's|^PANTRIUM_SECURE_COOKIE=true$|PANTRIUM_SECURE_COOKIE=false|' "$env_file"
+if systemctl is-enabled --quiet caddy 2>/dev/null; then
+  # pantrium-update 0.9.0 (the one running this upgrade) does not save them: do it here.
+  if [ -d /opt/pantrium.prev ] && [ ! -f /opt/pantrium.prev/pantrium.env ]; then
+    cp -p "$env_file" /opt/pantrium.prev/pantrium.env
+    touch /opt/pantrium.prev/CADDY
+  fi
+  systemctl disable --now caddy.service >/dev/null
+  hosts="$(hostname -I 2>/dev/null | xargs | tr ' ' ','),localhost,127.0.0.1"
+  sed -i -e 's|^PANTRIUM_BIND=.*|PANTRIUM_BIND=0.0.0.0:80|' \
+    -e 's|^PANTRIUM_SECURE_COOKIE=.*|PANTRIUM_SECURE_COOKIE=false|' \
+    -e "s|^PANTRIUM_ALLOWED_HOSTS=\(.*\)|PANTRIUM_ALLOWED_HOSTS=\1,$hosts|" "$env_file"
+  echo "Caddy désactivé : Pantrium est maintenant servi en HTTP sur le port 80."
 fi
 
 install -m 0644 "$src/deploy/pantrium.service" "$src/deploy/pantrium-backup.service" "$src/deploy/pantrium-backup.timer" /etc/systemd/system/

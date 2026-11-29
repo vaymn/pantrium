@@ -85,8 +85,9 @@ d'ouvrir le port 80 (`CAP_NET_BIND_SERVICE`).
 - Le MCP n'accepte que les noms listés dans `PANTRIUM_ALLOWED_HOSTS` (protection DNS rebinding) :
   le domaine et les IP du conteneur à l'installation. Si l'IP change (DHCP) ou pour un autre nom,
   l'ajouter dans `/etc/pantrium.env` puis `systemctl restart pantrium`. Une IP fixe est plus simple.
-- Une installation antérieure avec Caddy est convertie à la mise à jour : Caddy est arrêté et
-  désactivé, Pantrium passe sur le port 80.
+- Une installation 0.9.0 (avec Caddy) est convertie à la mise à jour : Caddy est désactivé (le
+  paquet reste installé), Pantrium passe sur le port 80 et les IP du conteneur sont ajoutées aux
+  hôtes acceptés. `pantrium-update --rollback` remet la configuration et Caddy.
 
 ## 4. Mises à jour
 
