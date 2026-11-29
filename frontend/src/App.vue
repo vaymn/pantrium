@@ -6,6 +6,7 @@ import AccountSheet from './components/AccountSheet.vue'
 import AddActivitySheet from './components/AddActivitySheet.vue'
 import AddMealSheet from './components/AddMealSheet.vue'
 import GoalsSheet from './components/GoalsSheet.vue'
+import WeightSheet from './components/WeightSheet.vue'
 // Secondary views load on demand (they pull in UTable and the recipe editors).
 const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'))
 const RecipesView = defineAsyncComponent(() => import('./components/RecipesView.vue'))
@@ -60,7 +61,7 @@ const tabs: TabsItem[] = [
 // Bumped after every save so the history view reloads too.
 const revision = ref(0)
 // Which creation sheet is open.
-const adding = ref<'meal' | 'activity' | 'goals' | null>(null)
+const adding = ref<'meal' | 'activity' | 'goals' | 'weight' | null>(null)
 // Dish preselected in the add-meal form (Manger in the dish list).
 const eating = ref<Dish | null>(null)
 function eatDish(d: Dish) {
@@ -315,6 +316,7 @@ function onSaved() {
 
             <div class="col">
               <UButton block size="lg" variant="soft" icon="i-iconoir-gym" @click="adding = 'activity'">Ajouter une activité</UButton>
+              <UButton block variant="ghost" icon="i-iconoir-scale-frame-enlarge" @click="adding = 'weight'">Noter mon poids</UButton>
               <UEmpty v-if="!summary.activities.length" variant="soft" icon="i-iconoir-running" description="Aucune activité ce jour-là." class="hidden lg:flex" />
               <UCard v-else class="slot">
                 <template #header>
@@ -343,6 +345,7 @@ function onSaved() {
 
       <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" :dish="eating" @close="adding = null; eating = null" @saved="eating = null; onAdded()" />
       <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
+      <WeightSheet v-if="adding === 'weight'" :day="day" :kg="summary?.base_goals.weight_kg" @close="adding = null" @saved="onAdded" />
       <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" @questionnaire="adding = null; router.push('/objectifs/questionnaire')" />
       <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @goals="accountOpen = false; adding = 'goals'" @questionnaire="accountOpen = false; router.push('/objectifs/questionnaire')" />
       <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />

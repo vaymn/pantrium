@@ -15,6 +15,7 @@ pub mod profile;
 pub mod recipes;
 pub mod summary;
 pub mod users;
+pub mod weights;
 
 pub use error::{Error, Result};
 
