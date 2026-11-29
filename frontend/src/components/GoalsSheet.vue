@@ -5,7 +5,7 @@ import { api } from '../api'
 import { fmt, r0 } from '../format'
 import { isBlank, num, valid } from '../numbers'
 
-const emit = defineEmits<{ close: []; saved: [] }>()
+const emit = defineEmits<{ close: []; saved: []; questionnaire: [] }>()
 const f = reactive({ kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '', weight_kg: '' as number | '' })
 const error = ref('')
 const busy = ref(false)
@@ -59,6 +59,7 @@ async function save() {
     <UFormField label="Poids (kg), pour estimer les activités"><UInput v-model="f.weight_kg" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
     <template #actions="{ form }">
+      <UButton variant="ghost" icon="i-iconoir-list" @click="emit('questionnaire')">Refaire le questionnaire</UButton>
       <UButton type="submit" :form="form" :loading="busy">Enregistrer</UButton>
     </template>
   </Sheet>

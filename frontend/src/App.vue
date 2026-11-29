@@ -10,6 +10,7 @@ import GoalsSheet from './components/GoalsSheet.vue'
 const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'))
 const RecipesView = defineAsyncComponent(() => import('./components/RecipesView.vue'))
 const CalendarView = defineAsyncComponent(() => import('./components/CalendarView.vue'))
+const Onboarding = defineAsyncComponent(() => import('./components/Onboarding.vue'))
 import LoginView from './components/LoginView.vue'
 import DishList from './components/DishList.vue'
 import DishSheet from './components/DishSheet.vue'
@@ -40,15 +41,15 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
-type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes'
-const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', ingredients: 'recipes', recipe: 'recipes', dishes: 'dishes' }
+type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes' | 'onboarding'
+const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', ingredients: 'recipes', recipe: 'recipes', dishes: 'dishes', onboarding: 'onboarding' }
 const view = computed<View>(() => VIEW_OF[String(route.name)] ?? 'day')
 // Each tab reopens where it was left (day viewed, month, period, sub-tab), as before the URLs.
-const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats' }
+const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats', onboarding: '/objectifs/questionnaire' }
 const lastPath = ref<Partial<Record<View, string>>>({})
 watch(() => route.fullPath, (p) => (lastPath.value[view.value] = view.value === 'recipes' && route.name === 'recipe' ? '/recettes' : p), { immediate: true })
 const tab = computed({ get: () => view.value, set: (v: View) => void router.push(lastPath.value[v] ?? BASE[v]) })
-const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats' }
+const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire' }
 const tabs: TabsItem[] = [
   { label: 'Jour', value: 'day', icon: 'i-iconoir-sun-light' },
   { label: 'Calendrier', value: 'calendar', icon: 'i-iconoir-calendar' },
@@ -68,6 +69,29 @@ function eatDish(d: Dish) {
   if (view.value === 'dishes') lastPath.value.day = '/jour'
   eating.value = d
   adding.value = 'meal'
+}
+// Onboarding banner: shown while the questionnaire was never answered nor put off.
+const offerOnboarding = ref(false)
+async function loadProfile() {
+  try {
+    const p = await api.profile()
+    offerOnboarding.value = !p.answers && !p.dismissed
+  } catch {
+    offerOnboarding.value = false
+  }
+}
+async function dismissOnboarding() {
+  offerOnboarding.value = false
+  try {
+    await api.dismissProfile()
+  } catch {
+    // Shown again on the next visit: harmless.
+  }
+}
+function onboarded() {
+  offerOnboarding.value = false
+  revision.value++
+  load()
 }
 function onAdded() {
   adding.value = null
@@ -135,6 +159,7 @@ function signedOut(explicit = false) {
   editing.value = null
   adding.value = null
   eating.value = null
+  offerOnboarding.value = false
   summary.value = null
   week.value = []
   dishes.value = []
@@ -161,6 +186,7 @@ onMounted(async () => {
   try {
     user.value = await api.me()
     load()
+    loadProfile()
   } catch {
     user.value = null
   }
@@ -169,6 +195,7 @@ function onLogged(u: User) {
   user.value = u
   error.value = ''
   load()
+  loadProfile()
 }
 // The agent logs entries through MCP: refresh when the tab comes back.
 // If the date changed while the tab was open, follow it when the user was on "today".
@@ -225,7 +252,8 @@ function onSaved() {
         </div>
       </header>
 
-      <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
+      <Onboarding v-if="view === 'onboarding'" @saved="onboarded" />
+      <HistoryView v-else-if="view === 'history'" :today="now" :revision="revision" />
       <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
       <CalendarView v-else-if="view === 'calendar'" :today="now" :revision="revision" @open="openDay" />
       <section v-else-if="view === 'dishes'" class="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -244,6 +272,19 @@ function onSaved() {
         </div>
 
         <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+        <!-- Onboarding offered once: until answered or "Plus tard". -->
+        <UAlert
+          v-if="offerOnboarding"
+          color="primary"
+          variant="soft"
+          icon="i-iconoir-triangle-flag"
+          title="Calcule tes objectifs"
+          description="Quelques questions (taille, poids, activité, but) pour te proposer un objectif adapté."
+          :actions="[
+            { label: 'Commencer', to: '/objectifs/questionnaire' },
+            { label: 'Plus tard', color: 'neutral', variant: 'ghost', onClick: dismissOnboarding },
+          ]"
+        />
 
         <div v-if="summary" class="layout">
           <SummaryCard class="area-summary" :s="summary" />
@@ -302,8 +343,8 @@ function onSaved() {
 
       <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" :dish="eating" @close="adding = null; eating = null" @saved="eating = null; onAdded()" />
       <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
-      <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
-      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @goals="accountOpen = false; adding = 'goals'" />
+      <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" @questionnaire="adding = null; router.push('/objectifs/questionnaire')" />
+      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @goals="accountOpen = false; adding = 'goals'" @questionnaire="accountOpen = false; router.push('/objectifs/questionnaire')" />
       <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
       <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
     </main>
