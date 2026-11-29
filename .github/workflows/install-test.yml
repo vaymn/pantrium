@@ -20,4 +20,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: shellcheck
+        run: shellcheck -S warning deploy/*.sh deploy/ct/*.sh deploy/test/*.sh
+      - name: Proxmox script (dry run, default answers)
+        run: deploy/ct/pantrium.sh --dry-run </dev/null
       - run: ./deploy/test/install-test.sh
