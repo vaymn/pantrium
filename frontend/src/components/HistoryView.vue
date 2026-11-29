@@ -8,6 +8,7 @@ const metric = sessionRef('kcal')
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
+import { useRoute, useRouter } from 'vue-router'
 import { api, type DayTotal } from '../api'
 import { addDays, fmt, fmt1, parse } from '../format'
 import BarChart from './BarChart.vue'
@@ -20,9 +21,12 @@ const props = defineProps<{ today: string; revision: number }>()
 // Desktop shows all four charts, phones one with a metric picker.
 const wide = useMediaQuery('(min-width: 640px)')
 
-const span = ref<7 | 30>(7)
+// Period from the URL: /historique?periode=30 (anything else is 7 days).
+const route = useRoute()
+const router = useRouter()
+const span = computed<7 | 30>(() => (route.query.periode === '30' ? 30 : 7))
 const spans: TabsItem[] = [{ label: '7 jours', value: '7' }, { label: '30 jours', value: '30' }]
-const spanTab = computed({ get: () => String(span.value), set: (v) => (span.value = v === '30' ? 30 : 7) })
+const spanTab = computed({ get: () => String(span.value), set: (v) => void router.push({ path: '/historique', query: { periode: v } }) })
 const days = ref<DayTotal[]>([])
 const error = ref('')
 const showTable = ref(false)

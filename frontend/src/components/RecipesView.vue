@@ -1,11 +1,6 @@
-<script lang="ts">
-// Sub-tab kept at module level: coming back to Recettes shows the same list (session only).
-import { ref as sessionRef } from 'vue'
-const sub = sessionRef<'recipes' | 'ingredients'>('recipes')
-</script>
-
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmt, fmt1, fmtPortions, perLabel } from '../format'
@@ -28,8 +23,32 @@ const toast = useToast()
 // undefined = closed, null = new
 const recipeOpen = ref<Recipe | null | undefined>(undefined)
 const ingredientOpen = ref<Ingredient | null | undefined>(undefined)
-// Recipe shown read-only (portions, steps, "Je cuisine").
-const detail = ref<Recipe | null>(null)
+// The URL holds the sub-tab (/recettes, /recettes/ingredients) and the open recipe
+// (/recettes/<id>, shown read-only: portions, steps, "Je cuisine").
+const route = useRoute()
+const router = useRouter()
+const sub = computed({
+  get: () => (route.name === 'ingredients' ? 'ingredients' : 'recipes'),
+  set: (v: string) => void router.push(v === 'ingredients' ? '/recettes/ingredients' : '/recettes'),
+})
+const loaded = ref(false)
+const detail = computed(() => (route.name === 'recipe' ? (recipes.value.find((r) => r.id === route.params.id) ?? null) : null))
+function show(r: Recipe) {
+  router.push(`/recettes/${r.id}`)
+}
+// Closing goes back when the list is the previous page (so "back" does not reopen it), else replaces.
+function closeDetail() {
+  if (route.name !== 'recipe') return
+  if (window.history.state?.back === '/recettes') router.back()
+  else router.replace('/recettes')
+}
+// Unknown, deleted or someone else's recipe: back to the list, without an error.
+watch([loaded, () => route.fullPath], () => {
+  if (loaded.value && route.name === 'recipe' && !detail.value) router.replace('/recettes')
+})
+watchEffect(() => {
+  if (detail.value) document.title = `${detail.value.name} · Recettes · Pantrium`
+})
 // Last ingredient created from the recipe editor, handed to it so it lands in the recipe.
 const created = ref<Ingredient | null>(null)
 
@@ -37,6 +56,7 @@ async function load() {
   try {
     ;[recipes.value, ingredients.value] = await Promise.all([api.recipes(), api.ingredients()])
     error.value = ''
+    loaded.value = true
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec du chargement.'
   }
@@ -44,7 +64,7 @@ async function load() {
 onMounted(load)
 
 function cooked(d: Dish) {
-  detail.value = null
+  closeDetail()
   toast.add({
     title: `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats`,
     description: `${fmt(d.kcal)} kcal la portion`,
@@ -56,12 +76,12 @@ function cooked(d: Dish) {
 }
 // A copy opens straight in the editor; the list reloads behind it.
 function duplicated(copy: Recipe) {
-  detail.value = null
+  closeDetail()
   recipeOpen.value = copy
   load()
 }
 function edit(r: Recipe) {
-  detail.value = null
+  closeDetail()
   recipeOpen.value = r
 }
 
@@ -87,7 +107,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
       <UEmpty v-if="!recipes.length" variant="soft" icon="i-iconoir-book" description="Aucune recette. Une recette liste des ingrédients avec leurs quantités ; la cuisiner crée un plat en portions." />
       <!-- The whole card opens the recipe; every action lives there. -->
       <UCard v-for="r in recipes" :key="r.id" class="recipe" :ui="{ body: 'p-0 sm:p-0' }">
-        <button type="button" class="flex w-full flex-col gap-0.5 p-4 text-left sm:p-5" @click="detail = r">
+        <button type="button" class="flex w-full flex-col gap-0.5 p-4 text-left sm:p-5" @click="show(r)">
           <b class="break-words text-highlighted">{{ r.name }}</b>
           <span v-if="r.items.length" class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ fmt(r.per_portion.kcal) }} kcal / portion<template v-if="r.steps.length"> · {{ r.steps.length }} étape{{ r.steps.length > 1 ? 's' : '' }}</template></span>
           <span v-else class="text-sm text-muted">Ajoute des ingrédients<template v-if="r.steps.length"> · {{ r.steps.length }} étape{{ r.steps.length > 1 ? 's' : '' }}</template></span>
@@ -106,7 +126,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
       </UCard>
     </template>
 
-    <RecipeDetail v-if="detail" :key="detail.id" :recipe="detail" :ingredients="ingredients" @close="detail = null" @edit="edit(detail)" @cooked="cooked" @duplicated="duplicated" />
+    <RecipeDetail v-if="detail" :key="detail.id" :recipe="detail" :ingredients="ingredients" @close="closeDetail" @edit="edit(detail)" @cooked="cooked" @duplicated="duplicated" />
     <RecipeSheet
       v-if="recipeOpen !== undefined"
       :key="recipeOpen?.id ?? 'new'"
