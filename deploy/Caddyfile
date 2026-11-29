@@ -1,9 +1,0 @@
-# Managed by Pantrium install.sh (written once, on first install; edit freely afterwards).
-# HTTPS reverse proxy. With a public domain reachable on ports 80/443, Caddy gets a Let's Encrypt
-# certificate automatically. On a closed LAN, `tls internal` uses Caddy's own CA, whose root
-# (/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt) must be trusted by your devices.
-__DOMAIN__ {
-	__TLS__
-	encode zstd gzip
-	reverse_proxy 127.0.0.1:8080
-}

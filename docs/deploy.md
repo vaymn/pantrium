@@ -1,7 +1,8 @@
 # Déploiement (LXC Proxmox)
 
 Cible : un conteneur LXC **Debian 13**. Tout tourne dans le conteneur : PostgreSQL, le serveur
-Pantrium (service systemd, écoute sur `127.0.0.1:8080`) et Caddy en reverse proxy HTTPS.
+Pantrium (service systemd, écoute en **HTTP simple sur le port 80**). Tout reste sur le réseau local :
+pas de reverse proxy, pas de certificat à installer sur les appareils.
 
 Trois parcours :
 - **création automatique** depuis l'hôte Proxmox avec `deploy/ct/pantrium.sh` (recommandé) ;
@@ -32,13 +33,13 @@ bash pantrium.sh              # ou bash pantrium.sh --dry-run pour voir les comm
 ```
 
 Le script pose ses questions (Entrée garde la valeur par défaut) : ID du conteneur, nom, stockage,
-disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine, mode TLS, token GitHub,
+disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine, token GitHub,
 puis l'utilisateur de l'application et son mot de passe. Il :
 1. télécharge le template Debian 13 s'il manque ;
 2. crée un conteneur non privilégié (`nesting=1` pour systemd, démarrage avec l'hôte) ;
 3. y installe `pantrium-update` et le token (`/etc/pantrium-update.env`, lisible par root seulement) ;
 4. lance `pantrium-update`, qui télécharge la dernière release et fait la première installation ;
-5. crée l'utilisateur de l'application, puis affiche l'URL et le certificat racine à installer.
+5. crée l'utilisateur de l'application, puis affiche l'URL de l'app et celle du MCP.
 
 Le domaine doit pointer sur l'IP du conteneur (DNS local ou `/etc/hosts` des appareils).
 
@@ -58,13 +59,13 @@ Dans le conteneur, en root :
 
 ```sh
 tar xzf pantrium-<version>.tar.gz && cd pantrium-<version>
-./deploy/install.sh              # 1re installation : demande le domaine et le mode TLS
+./deploy/install.sh              # 1re installation : demande le domaine
 ```
 
-Première installation : demande le domaine et le mode TLS avant toute modification (ou les lit dans
-`PANTRIUM_DOMAIN` et `PANTRIUM_TLS_INTERNAL=yes|no`), puis installe PostgreSQL et Caddy, crée
+Première installation : demande le domaine avant toute modification (ou le lit dans
+`PANTRIUM_DOMAIN`), puis installe PostgreSQL, crée
 l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire), `/etc/pantrium.env`,
-les unités systemd, `/etc/caddy/Caddyfile` et la commande `pantrium-update`. Le script peut être
+les unités systemd et la commande `pantrium-update`. Le script peut être
 relancé sans risque, y compris après une première installation interrompue. Pour les mises à jour
 depuis GitHub, créer `/etc/pantrium-update.env` (0600) avec `GITHUB_TOKEN=<token>`.
 
@@ -74,15 +75,18 @@ Créer ensuite l'utilisateur de l'application :
 runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-password moi'
 ```
 
-## 3. HTTPS
+## 3. Accès (HTTP, réseau local)
 
-`/etc/caddy/Caddyfile` est écrit une seule fois, avec le domaine en dur (Caddy ne lit pas
-`/etc/pantrium.env`, qui contient le mot de passe de la base). Il peut ensuite être modifié librement :
-- **domaine public** joignable sur 80/443 : certificat Let's Encrypt automatique ;
-- **réseau fermé** (`tls internal`, proposé par défaut à l'installation) : Caddy utilise sa propre autorité ;
-  installer sa racine, `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`, sur les appareils.
+L'app est servie en HTTP sur le port 80 du conteneur : `http://<domaine>` ou `http://<IP>`, et le MCP
+sur `http://<domaine>/mcp`. Le service tourne sous l'utilisateur `pantrium`, qui a seulement le droit
+d'ouvrir le port 80 (`CAP_NET_BIND_SERVICE`).
 
-Le cookie de session est `Secure` : l'interface doit être servie en HTTPS.
+- Rien n'est chiffré : à garder sur le réseau local, **ne pas exposer le port 80 sur internet**.
+- Le MCP n'accepte que les noms listés dans `PANTRIUM_ALLOWED_HOSTS` (protection DNS rebinding) :
+  le domaine et les IP du conteneur à l'installation. Si l'IP change (DHCP) ou pour un autre nom,
+  l'ajouter dans `/etc/pantrium.env` puis `systemctl restart pantrium`. Une IP fixe est plus simple.
+- Une installation antérieure avec Caddy est convertie à la mise à jour : Caddy est arrêté et
+  désactivé, Pantrium passe sur le port 80.
 
 ## 4. Mises à jour
 
@@ -104,7 +108,7 @@ Une mise à jour :
    (les 5 derniers sont gardés, à part de la rotation nocturne) ;
 4. garde l'installation actuelle dans `/opt/pantrium.prev` ;
 5. lance `deploy/install.sh` de la nouvelle archive (binaires, fichiers statiques, `pantrium-update`
-   lui-même ; ni `/etc/pantrium.env` ni le Caddyfile) ; les migrations s'appliquent au démarrage ;
+   lui-même ; pas `/etc/pantrium.env`) ; les migrations s'appliquent au démarrage ;
 6. vérifie que `/api/health` répond avec la nouvelle version en moins de 30 s.
 
 Si le serveur ne répond pas, retour automatique : anciens binaires remis, **base recréée depuis le
@@ -112,7 +116,7 @@ dump** (les migrations de la nouvelle version ont pu passer), service redémarr�
 `pantrium-update --rollback` fait la même chose à la main après une mise à jour réussie : les
 saisies faites depuis la mise à jour sont alors perdues.
 
-Hors périmètre : `apt upgrade` du conteneur (Debian, PostgreSQL, Caddy) reste manuel.
+Hors périmètre : `apt upgrade` du conteneur (Debian, PostgreSQL) reste manuel.
 
 ## 5. Sauvegardes
 
@@ -146,7 +150,7 @@ La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le ta
 ## Tester l'installation
 
 `deploy/test/install-test.sh` rejoue l'installation dans un conteneur Docker Debian 13 avec systemd
-(équivalent du LXC) : installation neuve via `pantrium-update --file`, HTTPS via Caddy, connexion,
+(équivalent du LXC) : installation neuve via `pantrium-update --file`, HTTP sur le port 80 (domaine et IP), connexion,
 token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--force`, `--rollback`
 (base restaurée) et release cassée (retour automatique sans perte). En CI, il est précédé de
 `shellcheck` et d'un `deploy/ct/pantrium.sh --dry-run`. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
@@ -161,10 +165,11 @@ token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--f
 | Variable | Rôle |
 |---|---|
 | `DATABASE_URL` | Connexion PostgreSQL |
-| `PANTRIUM_BIND` | Adresse d'écoute (`127.0.0.1:8080` derrière Caddy) |
+| `PANTRIUM_BIND` | Adresse d'écoute (`0.0.0.0:80`) |
 | `PANTRIUM_STATIC_DIR` | Frontend construit |
 | `PANTRIUM_TZ` | Fuseau de l'utilisateur, pour « aujourd'hui » |
-| `PANTRIUM_SECURE_COOKIE` | Cookie de session `Secure` (laisser `true` en HTTPS) |
+| `PANTRIUM_SECURE_COOKIE` | Cookie de session `Secure` : `false` en HTTP, `true` seulement derrière HTTPS |
+| `PANTRIUM_TRUST_PROXY` | `true` seulement derrière un reverse proxy : l'IP du client est alors lue dans `X-Forwarded-For` |
 | `PANTRIUM_ALLOWED_HOSTS` | Hôtes acceptés par `/mcp` (protection DNS rebinding) : le domaine |
 
 ## Commandes utiles
@@ -178,6 +183,7 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/p
 ## Sécurité
 
 - Connexion : après 5 échecs depuis une même IP (20 pour un même nom), délai croissant jusqu'à 15 min
-  (réponse 429 avec `Retry-After`). L'IP est lue dans `X-Forwarded-For` posé par Caddy.
+  (réponse 429 avec `Retry-After`). L'IP est celle de la connexion ; `X-Forwarded-For` est ignoré
+  (falsifiable) sauf avec `PANTRIUM_TRUST_PROXY=true`.
 - Les tokens d'API n'expirent pas et **survivent à un changement de mot de passe** (pour ne pas couper
   l'agent). En cas de fuite, révoquer le token depuis le menu ☰.

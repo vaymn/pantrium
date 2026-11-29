@@ -22,6 +22,7 @@ fn state(pool: PgPool) -> AppState {
         pool,
         tz: chrono_tz::Europe::Paris,
         secure_cookie: true,
+        trust_proxy: false,
         allowed_hosts: vec!["localhost".into()],
         login_limiter: Default::default(),
     }
@@ -342,6 +343,34 @@ async fn login_is_throttled(pool: PgPool) {
     assert_eq!(
         call(&t, "GET", "/goals", None).await.0,
         StatusCode::UNAUTHORIZED
+    );
+}
+
+/// Without a trusted proxy, a forged `X-Forwarded-For` per attempt must not reset the count.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn forged_forwarded_for_does_not_bypass_throttling(pool: PgPool) {
+    let t = app(pool).await;
+    let attempt = |i: u32, password: &str| {
+        let body = json!({ "name": "test", "password": password }).to_string();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login")
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", format!("10.0.0.{i}"))
+            .body(Body::from(body))
+            .unwrap();
+        t.router.clone().oneshot(req)
+    };
+    for i in 0..6 {
+        assert_eq!(
+            attempt(i, "faux").await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        attempt(99, "mot de passe test").await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
     );
 }
 
