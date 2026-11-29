@@ -27,6 +27,8 @@ declare module 'vue' {
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
     RecipeSheet: typeof import('./src/components/RecipeSheet.vue')['default']
     RecipesView: typeof import('./src/components/RecipesView.vue')['default']
+    RouterLink: typeof import('vue-router')['RouterLink']
+    RouterView: typeof import('vue-router')['RouterView']
     Sheet: typeof import('./src/components/Sheet.vue')['default']
     SummaryCard: typeof import('./src/components/SummaryCard.vue')['default']
     UAlert: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Alert.vue')['default']
