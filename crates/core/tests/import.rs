@@ -2,29 +2,29 @@ use pantrium_core::import::{
     import_recipe, ImportIngredient, ImportRecipe, ImportStep, ImportStepDetail,
     ImportStepIngredient,
 };
-use pantrium_core::ingredients::{self, normalize_name, NewIngredient};
+use pantrium_core::ingredients::{self, normalize_name, NewIngredient, Unit};
 use pantrium_core::{recipes, users, Error};
 use sqlx::PgPool;
 
-fn known(name: &str, grams: f64) -> ImportIngredient {
+fn known(name: &str, quantity: f64) -> ImportIngredient {
     ImportIngredient {
         name: name.into(),
-        grams,
+        unit: Default::default(),
+        quantity,
         kcal: None,
         protein: None,
         carbs: None,
         fat: None,
-        piece_g: None,
     }
 }
 
-fn new(name: &str, grams: f64, m: [f64; 4]) -> ImportIngredient {
+fn new(name: &str, quantity: f64, m: [f64; 4]) -> ImportIngredient {
     ImportIngredient {
         kcal: Some(m[0]),
         protein: Some(m[1]),
         carbs: Some(m[2]),
         fat: Some(m[3]),
-        ..known(name, grams)
+        ..known(name, quantity)
     }
 }
 
@@ -42,11 +42,11 @@ fn dahl(ings: Vec<ImportIngredient>, dry_run: bool) -> ImportRecipe {
                 ingredients: vec![
                     ImportStepIngredient {
                         name: "OIGNON".into(),
-                        grams: None,
+                        quantity: None,
                     },
                     ImportStepIngredient {
                         name: "lentilles corail".into(),
-                        grams: Some(100.0),
+                        quantity: Some(100.0),
                     },
                 ],
             }),
@@ -86,7 +86,7 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
             protein: 24.0,
             carbs: 50.0,
             fat: 1.5,
-            piece_g: None,
+            unit: Default::default(),
         },
     )
     .await
@@ -101,7 +101,7 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
             protein: 0.0,
             carbs: 0.0,
             fat: 0.0,
-            piece_g: None,
+            unit: Default::default(),
         },
     )
     .await
@@ -146,7 +146,7 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
         saved.steps[1]
             .items
             .iter()
-            .map(|i| (i.ingredient.as_str(), i.grams))
+            .map(|i| (i.ingredient.as_str(), i.quantity))
             .collect::<Vec<_>>(),
         [("Oignon", None), ("Lentilles corail", Some(100.0))]
     );
@@ -157,19 +157,28 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
         u,
         NewIngredient {
             name: "Œuf".into(),
-            kcal: 145.0,
-            protein: 12.5,
-            carbs: 0.7,
-            fat: 10.0,
-            piece_g: Some(60.0),
+            unit: Unit::Piece,
+            kcal: 87.0,
+            protein: 7.5,
+            carbs: 0.4,
+            fat: 6.0,
         },
     )
     .await
     .unwrap();
+    // An existing ingredient keeps its unit: grams for eggs counted by piece are refused, saying how.
     let mut omelette = dahl(vec![known("oeuf", 120.0)], true);
     omelette.steps.clear();
+    match import_recipe(&pool, u, omelette.clone()).await {
+        Err(Error::Validation(m)) => assert!(m.contains("counted by piece"), "{m}"),
+        other => panic!("expected a unit error, got {other:?}"),
+    }
+    omelette.ingredients[0].unit = Unit::Piece;
+    omelette.ingredients[0].quantity = 3.0;
     let o = import_recipe(&pool, u, omelette).await.unwrap();
     assert_eq!((o.created.len(), o.reused[0].ingredient.id), (0, oeuf.id));
+    assert_eq!(o.recipe.total.kcal, 261.0);
+    assert_eq!(o.recipe.items[0].unit, Unit::Piece);
 
     // A second import reuses both, including the one created just before.
     let again = import_recipe(&pool, u, dahl(ings(), false)).await.unwrap();
@@ -204,7 +213,7 @@ async fn a_failing_import_creates_nothing(pool: PgPool) {
                 new("Oignon", 0.0, [40.0, 1.1, 9.0, 0.1]),
                 new("Lentilles corail", 300.0, [340.0, 24.0, 50.0, 1.5]),
             ],
-            "grams",
+            "quantity",
         ),
         // The same ingredient twice (case and accents aside).
         (

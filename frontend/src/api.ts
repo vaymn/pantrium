@@ -100,24 +100,27 @@ export interface NewActivity {
   note?: string | null
 }
 
+/** By weight (macros per 100 g, quantities in grams) or by piece (macros per piece, quantities in pieces). */
+export type Unit = 'g' | 'piece'
 export interface Ingredient extends Macros {
   id: string
   name: string
-  /** Weight of one piece in grams. Macros are per 100 g. */
-  piece_g: number | null
+  unit: Unit
   created_at: string
 }
-export type NewIngredient = Macros & { name: string; piece_g?: number | null }
+export type NewIngredient = Macros & { name: string; unit: Unit }
 
 export interface StepItem {
   ingredient_id: string
   ingredient: string
-  /** Partial quantity in grams; null = the recipe's whole quantity. */
-  grams: number | null
+  unit: Unit
+  /** Partial quantity in the ingredient's unit; null = the recipe's whole quantity. */
+  quantity: number | null
 }
 export interface Step { text: string; items: StepItem[] }
-export interface StepInput { text: string; items: { ingredient_id: string; grams?: number | null }[] }
-export interface RecipeItem { ingredient_id: string; ingredient: string; grams: number; macros: Macros }
+export interface StepInput { text: string; items: { ingredient_id: string; quantity?: number | null }[] }
+/** `quantity` is in the ingredient's unit. */
+export interface RecipeItem { ingredient_id: string; ingredient: string; unit: Unit; quantity: number; macros: Macros }
 export interface Recipe {
   id: string
   name: string
@@ -136,7 +139,7 @@ export interface RecipeInput {
   description: string
   portions: number
   default_slot: Slot | null
-  items: { ingredient_id: string; grams: number }[]
+  items: { ingredient_id: string; quantity: number }[]
   /** Replaces the whole list; empty steps are dropped by the server. */
   steps: (string | StepInput)[]
 }
