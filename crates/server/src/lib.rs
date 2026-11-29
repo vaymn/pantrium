@@ -87,6 +87,13 @@ impl IntoResponse for ApiError {
 type ApiResult<T> = Result<Json<T>, ApiError>;
 
 /// The whole application: `/api`, `/mcp` (bearer token) and, if given, the built SPA.
+/// Version of this build: `PANTRIUM_VERSION` at compile time (set by `deploy/build-release.sh`
+/// from `git describe`, e.g. `0.9.0` or `0.9.0-3-gabc1234`), else the crate version. No leading `v`.
+pub fn version() -> &'static str {
+    let v = option_env!("PANTRIUM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    v.strip_prefix('v').unwrap_or(v)
+}
+
 pub fn app(state: AppState, static_dir: Option<&str>) -> Router {
     let mcp = pantrium_mcp::http_service(state.pool.clone(), state.tz, state.allowed_hosts.clone());
     let mut app = Router::new()
@@ -119,7 +126,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tokens/{id}", axum::routing::delete(auth::revoke_token))
         .route(
             "/health",
-            get(|| async { Json(serde_json::json!({ "ok": true })) }),
+            get(|| async { Json(serde_json::json!({ "ok": true, "version": version() })) }),
         )
         .route("/meals", get(list_meals).post(create_meal))
         .route(
