@@ -97,3 +97,8 @@ body { -webkit-tap-highlight-color: transparent; }
 .cooking { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; max-width: 42rem; margin: 0 auto; min-height: 100%; touch-action: pan-y; }
 .cookstep { font-size: clamp(1.5rem, 5.5vw, 2.25rem); line-height: 1.3; font-weight: 600; color: var(--ui-text-highlighted); white-space: pre-line; }
 .cookcheck { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; font-size: 1.125rem; border-bottom: 1px solid var(--ui-border); cursor: pointer; }
+/* Number fields: no browser spin buttons (they overlapped units such as "pièce(s)"; the
+   keyboard arrows still step the value). */
+input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

@@ -136,6 +136,25 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
         .contains("grams"));
     assert_eq!(patch["note"]["type"], json!(["string", "null"]));
 
+    // Ingredients say what their macros are for, and their unit is an enum.
+    let ing = tools
+        .iter()
+        .find(|t| t.name == "create_ingredient")
+        .unwrap();
+    let schema = serde_json::to_value(&ing.input_schema).unwrap();
+    assert!(schema["properties"]["kcal"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("per piece"));
+    let units: Vec<&str> = schema["$defs"]["Unit"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["const"].as_str().unwrap())
+        .collect();
+    assert_eq!(units, ["g", "piece"]);
+    assert_eq!(schema["properties"]["unit"]["default"], "g");
+
     let log = tools.iter().find(|t| t.name == "log_activity").unwrap();
     let props = serde_json::to_value(&log.input_schema).unwrap()["properties"].clone();
     assert!(props["minutes"]["description"]
@@ -217,14 +236,14 @@ async fn recipe_tools(pool: PgPool) {
     )
     .await;
     assert!(!err, "{riz}");
-    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "grams": 200 }], "steps": ["Rincer", "Cuire"] })).await;
+    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "quantity": 200 }], "steps": ["Rincer", "Cuire"] })).await;
     assert!(!err, "{r}");
     assert_eq!(r["per_portion"]["kcal"], 350.0);
     assert_eq!(step_texts(&r), ["Rincer", "Cuire"]);
     let (err, r2) = call(
         &c,
         "update_recipe",
-        json!({ "id": r["id"], "changes": { "steps": [{ "text": "Cuire", "items": [{ "ingredient_id": riz["id"], "grams": 150 }] }, "Rincer"] } }),
+        json!({ "id": r["id"], "changes": { "steps": [{ "text": "Cuire", "items": [{ "ingredient_id": riz["id"], "quantity": 150 }] }, "Rincer"] } }),
     )
     .await;
     assert!(!err, "{r2}");
@@ -232,7 +251,7 @@ async fn recipe_tools(pool: PgPool) {
     assert_eq!(step_texts(&list[0]), ["Cuire", "Rincer"]);
     assert_eq!(
         list[0]["steps"][0]["items"],
-        json!([{ "ingredient_id": riz["id"], "ingredient": "Riz cru", "grams": 150.0 }])
+        json!([{ "ingredient_id": riz["id"], "ingredient": "Riz cru", "unit": "g", "quantity": 150.0 }])
     );
     // An ingredient outside the recipe is refused.
     let (err, _) = call(
@@ -283,8 +302,8 @@ async fn import_recipe_tool(pool: PgPool) {
             "name": "Riz aux œufs",
             "portions": 2,
             "ingredients": [
-                { "name": "riz basmati CRU", "grams": 150 },
-                { "name": "Œuf", "grams": 120, "kcal": 145, "protein": 12.5, "carbs": 0.7, "fat": 10, "piece_g": 60 }
+                { "name": "riz basmati CRU", "quantity": 150 },
+                { "name": "Œuf", "unit": "piece", "quantity": 2, "kcal": 87, "protein": 7.5, "carbs": 0.4, "fat": 6 }
             ],
             "steps": ["Cuire le riz", { "text": "Ajouter les œufs battus", "ingredients": [{ "name": "oeuf" }] }],
             "dry_run": dry_run
@@ -314,7 +333,7 @@ async fn import_recipe_tool(pool: PgPool) {
     let (err, msg) = call(
         &c,
         "import_recipe",
-        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Safran", "grams": 1 }] }),
+        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Safran", "quantity": 1 }] }),
     )
     .await;
     assert!(err);

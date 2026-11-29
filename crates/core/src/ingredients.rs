@@ -9,24 +9,62 @@ use uuid::Uuid;
 use crate::error::{invalid, Error, Result};
 use crate::model::{check_amount, check_name, Macros};
 
+/// How an ingredient is counted.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type,
+)]
+#[sqlx(type_name = "ingredient_unit", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Unit {
+    /// By weight: macros per 100 g, quantities in grams.
+    #[default]
+    G,
+    /// By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.
+    Piece,
+}
+
+impl Unit {
+    /// Quantity the macros are given for: 100 g, or 1 piece.
+    pub fn per(self) -> f64 {
+        match self {
+            Unit::G => 100.0,
+            Unit::Piece => 1.0,
+        }
+    }
+
+    /// Largest kcal and grams of each macro allowed for that quantity.
+    fn limits(self) -> (f64, f64) {
+        match self {
+            Unit::G => (900.0, 100.0),
+            Unit::Piece => (2000.0, 200.0),
+        }
+    }
+
+    fn per_label(self) -> &'static str {
+        match self {
+            Unit::G => "per 100 g",
+            Unit::Piece => "per piece",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Ingredient {
     pub id: Uuid,
     pub name: String,
-    /// Per 100 g.
+    pub unit: Unit,
+    /// Per 100 g, or per piece when unit = piece.
     pub kcal: f64,
     pub protein: f64,
     pub carbs: f64,
     pub fat: f64,
-    /// Weight of one piece in grams, if it is counted in pieces.
-    pub piece_g: Option<f64>,
     pub created_at: DateTime<Utc>,
 }
 
 impl Ingredient {
-    /// Macros for a quantity in grams.
-    pub fn for_grams(&self, grams: f64) -> Macros {
-        let k = grams / 100.0;
+    /// Macros for a quantity in the ingredient's unit.
+    pub fn for_quantity(&self, quantity: f64) -> Macros {
+        let k = quantity / self.unit.per();
         Macros {
             kcal: self.kcal * k,
             protein: self.protein * k,
@@ -41,16 +79,18 @@ impl Ingredient {
 pub struct NewIngredient {
     /// e.g. "Riz basmati cru", "Œuf".
     pub name: String,
-    /// Energy per 100 g, in kcal.
+    /// "g" (default): by weight, macros per 100 g, recipe quantities in grams. "piece": counted
+    /// (eggs, onions, garlic cloves), macros per piece, recipe quantities in pieces.
+    #[serde(default)]
+    pub unit: Unit,
+    /// Energy in kcal, per 100 g (unit g) or per piece (unit piece).
     pub kcal: f64,
-    /// Protein per 100 g, in grams.
+    /// Protein in grams, per 100 g or per piece.
     pub protein: f64,
-    /// Carbohydrates per 100 g, in grams.
+    /// Carbohydrates in grams, per 100 g or per piece.
     pub carbs: f64,
-    /// Fat per 100 g, in grams.
+    /// Fat in grams, per 100 g or per piece.
     pub fat: f64,
-    /// Weight of one piece in grams (e.g. 60 for an egg), if it is counted in pieces.
-    pub piece_g: Option<f64>,
 }
 
 /// Partial update: absent = unchanged.
@@ -61,43 +101,40 @@ pub struct IngredientPatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub name: Option<String>,
-    /// Energy per 100 g, in kcal.
+    /// "g" or "piece". Refused while a recipe uses the ingredient (its quantities would change
+    /// meaning); give the macros for the new unit in the same call.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "Unit")]
+    pub unit: Option<Unit>,
+    /// Energy in kcal, per 100 g or per piece (the ingredient's unit).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
-    /// Protein per 100 g, in grams.
+    /// Protein in grams, per 100 g or per piece.
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub protein: Option<f64>,
-    /// Carbohydrates per 100 g, in grams.
+    /// Carbohydrates in grams, per 100 g or per piece.
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub carbs: Option<f64>,
-    /// Fat per 100 g, in grams.
+    /// Fat in grams, per 100 g or per piece.
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub fat: Option<f64>,
-    /// Weight of one piece in grams. `null` clears it.
-    #[serde(default, deserialize_with = "crate::model::nullable")]
-    #[schemars(with = "Option<f64>")]
-    pub piece_g: Option<Option<f64>>,
 }
 
-const COLS: &str = "id, name, kcal, protein, carbs, fat, piece_g, created_at";
+const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, created_at";
 
-fn check_per_100g(field: &str, v: f64, max: f64) -> Result<f64> {
+/// A macro value for the unit's reference quantity (100 g or one piece).
+fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
     let v = check_amount(field, v)?;
+    let (kcal_max, g_max) = unit.limits();
+    let max = if field == "kcal" { kcal_max } else { g_max };
     if v > max {
-        return invalid(format!("{field} per 100 g cannot exceed {max}"));
+        return invalid(format!("{field} {} cannot exceed {max}", unit.per_label()));
     }
     Ok(v)
-}
-
-fn check_piece(v: Option<f64>) -> Result<Option<f64>> {
-    match v {
-        Some(p) if !(p.is_finite() && p > 0.0) => invalid("piece_g must be > 0"),
-        v => Ok(v),
-    }
 }
 
 /// Unique names per user: report the conflict instead of a database error.
@@ -169,17 +206,17 @@ pub(crate) async fn insert(
     i: NewIngredient,
 ) -> Result<Ingredient> {
     let q = format!(
-        "INSERT INTO ingredients (user_id, name, kcal, protein, carbs, fat, piece_g)
+        "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLS}"
     );
     sqlx::query_as(&q)
         .bind(user)
         .bind(check_name(&i.name)?)
-        .bind(check_per_100g("kcal", i.kcal, 900.0)?)
-        .bind(check_per_100g("protein", i.protein, 100.0)?)
-        .bind(check_per_100g("carbs", i.carbs, 100.0)?)
-        .bind(check_per_100g("fat", i.fat, 100.0)?)
-        .bind(check_piece(i.piece_g)?)
+        .bind(i.unit)
+        .bind(check_macro("kcal", i.kcal, i.unit)?)
+        .bind(check_macro("protein", i.protein, i.unit)?)
+        .bind(check_macro("carbs", i.carbs, i.unit)?)
+        .bind(check_macro("fat", i.fat, i.unit)?)
         .fetch_one(db)
         .await
         .map_err(conflict)
@@ -201,34 +238,55 @@ pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Ingredient>> {
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> Result<Ingredient> {
-    let cur = get(pool, user, id).await?;
+    let mut tx = pool.begin().await?;
+    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 AND id = $2 FOR UPDATE");
+    let cur: Ingredient = sqlx::query_as(&q)
+        .bind(user)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let unit = p.unit.unwrap_or(cur.unit);
+    if unit != cur.unit {
+        let used: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM recipe_items WHERE ingredient_id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if used {
+            return invalid(
+                "this ingredient is used by a recipe: its unit cannot change (create a new ingredient instead)",
+            );
+        }
+    }
+    // Values sent are checked; stored ones too when the unit changes (they must fit the new one).
+    let pick = |f: &str, v: Option<f64>, d: f64| match v {
+        Some(v) => check_macro(f, v, unit),
+        None if unit != cur.unit => check_macro(f, d, unit),
+        None => Ok(d),
+    };
     let q = format!(
-        "UPDATE ingredients SET name = $3, kcal = $4, protein = $5, carbs = $6, fat = $7, piece_g = $8
+        "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
-    let pick = |f: &str, v: Option<f64>, d: f64, max: f64| {
-        v.map(|v| check_per_100g(f, v, max))
-            .transpose()
-            .map(|v| v.unwrap_or(d))
-    };
-    sqlx::query_as(&q)
+    let ing = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
         .bind(match p.name {
             Some(n) => check_name(&n)?,
             None => cur.name,
         })
-        .bind(pick("kcal", p.kcal, cur.kcal, 900.0)?)
-        .bind(pick("protein", p.protein, cur.protein, 100.0)?)
-        .bind(pick("carbs", p.carbs, cur.carbs, 100.0)?)
-        .bind(pick("fat", p.fat, cur.fat, 100.0)?)
-        .bind(match p.piece_g {
-            Some(v) => check_piece(v)?,
-            None => cur.piece_g,
-        })
-        .fetch_one(pool)
+        .bind(unit)
+        .bind(pick("kcal", p.kcal, cur.kcal)?)
+        .bind(pick("protein", p.protein, cur.protein)?)
+        .bind(pick("carbs", p.carbs, cur.carbs)?)
+        .bind(pick("fat", p.fat, cur.fat)?)
+        .fetch_one(&mut *tx)
         .await
-        .map_err(conflict)
+        .map_err(conflict)?;
+    tx.commit().await?;
+    Ok(ing)
 }
 
 /// Refused while a recipe uses the ingredient (checked in the DELETE itself: the foreign key

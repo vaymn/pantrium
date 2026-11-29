@@ -31,13 +31,17 @@ Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
 create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total). \
-Recipes: ingredients store macros per 100 g (check list_ingredients before creating one, names are unique); \
-a recipe lists ingredients with grams and its macros are computed; its method goes in `steps` (one instruction \
-per step, in order; a step may be `{ text, items }` listing the recipe ingredients it uses, with grams only when \
-an ingredient is split over several steps) and `description` holds remarks only (tips, storage, variants). To add a recipe found elsewhere (a text, a web page), use import_recipe: convert every quantity to grams (pieces \
-through a piece weight, spoons and cups through a density), give cautious per-100 g macros for ingredients the user \
-does not have yet and say they are estimates, keep the user's ingredient names (matching ignores case and accents); \
-its steps name ingredients as `{ text, ingredients: [{ name, grams? }] }`; \
+Recipes: an ingredient is counted by weight (unit g: macros per 100 g, quantities in grams) or by piece (unit piece: \
+eggs, onions, garlic cloves…, macros per piece, quantities in pieces); check list_ingredients before creating one, \
+names are unique. A recipe lists ingredients with a quantity in their unit (a whole number of grams or of pieces) \
+and its macros are computed; its method \
+goes in `steps` (one instruction per step, in order; a step may be `{ text, items }` listing the recipe ingredients it \
+uses, with a quantity only when an ingredient is split over several steps) and `description` holds remarks only \
+(tips, storage, variants). To add a recipe found elsewhere (a text, a web page), use import_recipe: count what is \
+counted (unit piece), weigh the rest in grams (spoons and cups through a density), use the unit an existing ingredient \
+already has, give cautious macros for ingredients the user does not have yet and say they are estimates, keep the \
+user's ingredient names (matching ignores case and accents); its steps name ingredients as \
+`{ text, ingredients: [{ name, quantity? }] }`; \
 use dry_run first when the user wants to check, then tell them which ingredients were created and which were reused. \
 When the user cooks a recipe, use cook_recipe \
 (it creates the batch dish) rather than create_dish.";
@@ -358,7 +362,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "List the user's ingredients (macros per 100 g, optional weight of one piece)."
+        description = "List the user's ingredients with their unit (g: macros per 100 g; piece: macros per piece)."
     )]
     async fn list_ingredients(
         &self,
@@ -368,7 +372,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Create an ingredient with its macros per 100 g. Names are unique per user."
+        description = "Create an ingredient counted by weight (macros per 100 g) or by piece (macros per piece). Names are unique per user."
     )]
     async fn create_ingredient(
         &self,
@@ -411,7 +415,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Create a recipe from existing ingredients (grams each), the number of portions it makes and its ordered steps."
+        description = "Create a recipe from existing ingredients (a quantity each, in the ingredient's unit), the number of portions it makes and its ordered steps."
     )]
     async fn create_recipe(
         &self,

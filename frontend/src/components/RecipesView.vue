@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
-import { fmtPortions, r0, r1 } from '../format'
+import { fmtPortions, fmtQty, perLabel, r0, r1 } from '../format'
 import IngredientSheet from './IngredientSheet.vue'
 import RecipeDetail from './RecipeDetail.vue'
 import RecipeSheet from './RecipeSheet.vue'
@@ -71,7 +71,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
           <button type="button" class="flex w-full flex-col text-left" @click="notice = ''; detail = r">
             <b class="text-highlighted">{{ r.name }}</b>
             <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
-            <span class="text-sm italic text-muted">{{ r.items.map((i) => `${r0(i.grams)} g ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
+            <span class="text-sm italic text-muted">{{ r.items.map((i) => `${fmtQty(i.quantity, i.unit)} ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
           </button>
           <details v-if="r.steps.length || r.description" class="steps mt-2">
             <summary class="cursor-pointer text-sm font-semibold text-primary">{{ r.steps.length ? `${r.steps.length} étape${r.steps.length > 1 ? 's' : ''}` : 'Remarques' }}</summary>
@@ -96,7 +96,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
         <UCard v-else>
           <button v-for="i in ingredients" :key="i.id" type="button" class="ingrow" @click="ingredientOpen = i">
             <b class="text-highlighted">{{ i.name }}</b>
-            <span class="text-sm text-muted num">{{ r0(i.kcal) }} kcal · P {{ r1(i.protein) }} · G {{ r1(i.carbs) }} · L {{ r1(i.fat) }} / 100 g{{ i.piece_g ? ` · pièce ${r0(i.piece_g)} g` : '' }}</span>
+            <span class="text-sm text-muted num">{{ r0(i.kcal) }} kcal · P {{ r1(i.protein) }} · G {{ r1(i.carbs) }} · L {{ r1(i.fat) }} / {{ perLabel(i.unit) }}</span>
           </button>
         </UCard>
       </div>
