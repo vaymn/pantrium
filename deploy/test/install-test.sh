@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of deploy/install.sh and pantrium-update in a Debian 13 container running
-# systemd (like the LXC): fresh install, HTTPS through Caddy, login, MCP token, backup, then
+# systemd (like the LXC): fresh install, plain HTTP on port 80, login, MCP token, backup, then
 # upgrades: same version, forced reinstall, --rollback, and a broken release rolled back.
 # Usage: deploy/test/install-test.sh [release.tar.gz]   (builds a release when omitted)
 set -euo pipefail
@@ -36,40 +36,42 @@ else
 fi
 x 'mkdir -p /root/rel && tar xzf /root/release.tar.gz -C /root/rel --strip-components=1'
 x 'apt-get update -qq && apt-get install -y -qq jq >/dev/null'
-x "PANTRIUM_DOMAIN=$domain PANTRIUM_TLS_INTERNAL=yes bash /root/rel/deploy/update.sh --file $first" </dev/null
+x "PANTRIUM_DOMAIN=$domain bash /root/rel/deploy/update.sh --file $first" </dev/null
 x 'test -x /usr/local/bin/pantrium-update' || fail "pantrium-update not installed"
 version=$(x 'cat /opt/pantrium/VERSION'); version=${version#v}
 
 step "services"
-for s in postgresql pantrium caddy pantrium-backup.timer; do
+for s in postgresql pantrium pantrium-backup.timer; do
   x "systemctl is-enabled --quiet $s" || fail "$s not enabled (would not survive a reboot)"
   x "systemctl is-active --quiet $s" || { x "systemctl status $s --no-pager | tail -20"; fail "$s not active"; }
 done
 [ "$(x 'stat -c "%a %U:%G" /etc/pantrium.env')" = "640 root:pantrium" ] || fail "env file permissions"
-[[ "$(x 'cat /etc/caddy/Caddyfile')" == *"tls internal"* ]] || fail "tls internal missing from Caddyfile"
-caddy_pid=$(x 'systemctl show -p MainPID --value caddy')
-[ "${caddy_pid:-0}" -gt 0 ] || fail "no Caddy process"
-[[ "$(x "tr '\\0' '\\n' </proc/$caddy_pid/environ")" == *DATABASE_URL=* ]] && fail "Caddy sees the database URL"
+x 'systemctl list-unit-files caddy.service' | grep -q caddy && fail "Caddy installed"
+[ "$(x 'stat -c %U /proc/$(systemctl show -p MainPID --value pantrium)')" = pantrium ] || fail "server not running as pantrium"
 
-step "HTTPS through Caddy"
-curl_in="curl -sk --resolve $domain:443:127.0.0.1"
-for _ in $(seq 30); do x "$curl_in https://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
-x "$curl_in https://$domain/api/health" | grep -q '"ok":true' || fail "health through Caddy"
-[ "$(x "$curl_in https://$domain/api/health" | jq -r .version)" = "$version" ] || fail "health does not report version $version"
-[ "$(x "$curl_in -o /dev/null -w '%{http_code}' https://$domain/api/goals")" = 401 ] || fail "anonymous access not refused"
-x "$curl_in https://$domain/" | grep -q '<div id="app">' || fail "frontend not served"
+step "plain HTTP on port 80"
+# The domain resolves to the container: Host header and MCP allowed hosts as in real use.
+curl_in="curl -s --resolve $domain:80:127.0.0.1"
+for _ in $(seq 30); do x "$curl_in http://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
+x "$curl_in http://$domain/api/health" | grep -q '"ok":true' || fail "health on port 80"
+[ "$(x "$curl_in http://$domain/api/health" | jq -r .version)" = "$version" ] || fail "health does not report version $version"
+[ "$(x "$curl_in -o /dev/null -w '%{http_code}' http://$domain/api/goals")" = 401 ] || fail "anonymous access not refused"
+x "$curl_in http://$domain/" | grep -q '<div id="app">' || fail "frontend not served"
 
 step "user, login, token"
 run_app="runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server"
 echo 'mot de passe de test' | x "$run_app set-password moi'"
-code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login")
+code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")
 [ "$code" = 200 ] || fail "login returned $code"
 token=$(x "$run_app create-token moi test'")
 [[ "$token" == pnt_* ]] || fail "create-token printed: $token"
 init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
-mcp="$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '$init' https://$domain/mcp"
+mcp="$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '$init' http://$domain/mcp"
 [ "$(x "$mcp -H 'authorization: Bearer $token'")" = 200 ] || fail "MCP with token"
 [ "$(x "$mcp")" = 401 ] || fail "MCP without token not refused"
+# Through the container's IP too (allowed hosts list it).
+ip=$(x "hostname -I | cut -d' ' -f1")
+[ "$(x "curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H 'authorization: Bearer $token' -d '$init' http://$ip/mcp")" = 200 ] || fail "MCP through the IP"
 
 step "backup"
 x 'systemctl start pantrium-backup.service'
@@ -80,18 +82,17 @@ dump=$(x 'ls /var/backups/pantrium/*.dump' | head -n 1)
 # Same version re-installed: checks idempotence (a real version bump with a new migration is
 # exercised by the migrations running at each start).
 step "upgrade re-run (idempotence)"
-# A local edit of the Caddyfile (e.g. switching TLS mode) must survive upgrades.
-x 'echo "# local edit" >> /etc/caddy/Caddyfile'
-before=$(x 'sha256sum /etc/pantrium.env /etc/caddy/Caddyfile')
+# A local edit of the env file must survive upgrades.
+x 'echo "# local edit" >> /etc/pantrium.env'
+before=$(x 'sha256sum /etc/pantrium.env')
 x 'cd /root/rel && ./deploy/install.sh' </dev/null
-[ "$(x 'sha256sum /etc/pantrium.env /etc/caddy/Caddyfile')" = "$before" ] || fail "upgrade touched env file or Caddyfile"
+[ "$(x 'sha256sum /etc/pantrium.env')" = "$before" ] || fail "upgrade touched the env file"
 x 'systemctl is-active --quiet pantrium' || fail "pantrium not active after upgrade"
-x 'systemctl is-active --quiet caddy' || fail "caddy not active after upgrade"
-for _ in $(seq 30); do x "$curl_in https://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
-[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login")" = 200 ] \
+for _ in $(seq 30); do x "$curl_in http://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
+[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 200 ] \
   || fail "login after upgrade"
 
-login_code() { x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login"; }
+login_code() { x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login"; }
 psql_app() { docker exec "$cid" runuser -u postgres -- psql -d pantrium -tAc "$1"; }
 meals() { psql_app 'SELECT count(*) FROM meals'; }
 
@@ -115,15 +116,20 @@ x 'ls /var/backups/pantrium/pre-update-*.dump' >/dev/null || fail "no pre-update
 x 'test -f /opt/pantrium.prev/DUMP' || fail "previous version not kept"
 [ "$(login_code)" = 200 ] || fail "login after forced upgrade"
 
-step "pantrium-update --rollback restores the database"
+step "pantrium-update --rollback restores the database and the configuration"
+x 'echo "# changed by the new version" >> /etc/pantrium.env'
+
 psql_app "INSERT INTO meals (user_id, day, slot, name, kcal, protein, carbs, fat) SELECT id, CURRENT_DATE, 'lunch', 'after upgrade', 100, 1, 1, 1 FROM users" >/dev/null
 [ "$(meals)" = 1 ] || fail "test meal not inserted"
 x 'pantrium-update --rollback --yes' </dev/null
 [ "$(meals)" = 0 ] || fail "rollback did not restore the pre-update dump"
+x 'grep -q "changed by the new version" /etc/pantrium.env' && fail "rollback did not restore the env file"
 x 'test ! -d /opt/pantrium.prev' || fail "previous version still there after rollback"
 [ "$(login_code)" = 200 ] || fail "login after rollback"
 x 'test ! -f /opt/pantrium/VERSION' || fail "rollback did not restore the previous installation"
 x 'test ! -d /opt/pantrium/units' || fail "saved units left in /opt/pantrium"
+x 'test ! -f /opt/pantrium/pantrium.env' || fail "saved env file left in /opt/pantrium"
+[ "$(x 'stat -c "%a %U:%G" /etc/pantrium.env')" = "640 root:pantrium" ] || fail "env file permissions after rollback"
 x 'cp /root/rel/VERSION /opt/pantrium/VERSION'   # back to a labelled install for the next step
 
 step "broken release: automatic rollback"
@@ -136,5 +142,13 @@ if x 'pantrium-update --file /root/broken.tar.gz' </dev/null; then fail "broken 
 x 'systemctl is-active --quiet pantrium' || fail "pantrium not running after automatic rollback"
 [ "$(meals)" = 1 ] || fail "data lost by the automatic rollback"
 [ "$(login_code)" = 200 ] || fail "login after automatic rollback"
+
+# Last: it blocks logins from this address for a while.
+step "forged X-Forwarded-For does not bypass login throttling"
+for i in 1 2 3 4 5 6; do
+  x "$curl_in -o /dev/null -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.$i' -d '{\"name\":\"moi\",\"password\":\"faux\"}' http://$domain/api/auth/login"
+done
+[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.99' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 429 ] \
+  || fail "throttling bypassed with X-Forwarded-For"
 
 printf '\nALL CHECKS PASSED\n'

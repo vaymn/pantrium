@@ -55,8 +55,6 @@ fi
 say "Pantrium"
 domain=$(ask "Nom de domaine (doit pointer sur l'IP du conteneur)" "$hostname.lan")
 [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "domaine invalide : $domain"
-tls=$(ask "Réseau fermé, certificat interne Caddy (tls internal) ? o/n" o)
-case $tls in [nN]*) tls=no ;; *) tls=yes ;; esac
 echo "Token GitHub en lecture seule (fine-grained, Contents: Read-only sur $repo) :"
 read -rsp "token : " token || true
 echo
@@ -111,7 +109,7 @@ fi
 printf 'PANTRIUM_REPO=%s\nGITHUB_TOKEN=%s\n' "$repo" "$token" > "$cfg"
 run pct push "$ctid" "$upd" /usr/local/bin/pantrium-update --perms 0755
 run pct push "$ctid" "$cfg" /etc/pantrium-update.env --perms 0600
-run pct exec "$ctid" -- env PANTRIUM_DOMAIN="$domain" PANTRIUM_TLS_INTERNAL="$tls" pantrium-update
+run pct exec "$ctid" -- env PANTRIUM_DOMAIN="$domain" pantrium-update
 
 say "Utilisateur $app_user"
 if $dry; then
@@ -123,9 +121,5 @@ else
 fi
 
 say "Terminé"
-echo "Pantrium : https://$domain (faire pointer ce nom sur l'IP du conteneur)"
-if [ "$tls" = yes ]; then
-  echo "Certificat racine à installer sur les appareils :"
-  echo "  pct pull $ctid /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt pantrium-root.crt"
-fi
+echo "Pantrium : http://$domain (faire pointer ce nom sur l'IP du conteneur), MCP : http://$domain/mcp"
 echo "Mises à jour : pct enter $ctid, puis pantrium-update (--check, --rollback, --help)"
