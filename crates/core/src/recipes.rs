@@ -564,8 +564,15 @@ async fn set_items(
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, r: NewRecipe) -> Result<Recipe> {
-    let steps = check_steps(&r.steps)?;
     let mut tx = pool.begin().await?;
+    let recipe = create_in(&mut tx, user, r).await?;
+    tx.commit().await?;
+    Ok(recipe)
+}
+
+/// Creates a recipe inside the caller's transaction.
+pub(crate) async fn create_in(tx: &mut PgConnection, user: Uuid, r: NewRecipe) -> Result<Recipe> {
+    let steps = check_steps(&r.steps)?;
     let id: Uuid = sqlx::query_scalar("INSERT INTO recipes (user_id, name, description, portions, default_slot) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(user)
         .bind(check_name(&r.name)?)
@@ -574,11 +581,9 @@ pub async fn create(pool: &PgPool, user: Uuid, r: NewRecipe) -> Result<Recipe> {
         .bind(r.default_slot)
         .fetch_one(&mut *tx)
         .await?;
-    set_items(&mut tx, user, id, &r.items).await?;
-    set_steps(&mut tx, id, &steps).await?;
-    let recipe = get_in(&mut tx, user, id).await?;
-    tx.commit().await?;
-    Ok(recipe)
+    set_items(tx, user, id, &r.items).await?;
+    set_steps(tx, id, &steps).await?;
+    get_in(tx, user, id).await
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Result<Recipe> {
