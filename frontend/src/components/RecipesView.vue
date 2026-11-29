@@ -36,6 +36,12 @@ function cooked(d: Dish) {
   error.value = ''
   emit('cooked')
 }
+// A copy opens straight in the editor; the list reloads behind it.
+function duplicated(copy: Recipe) {
+  detail.value = null
+  recipeOpen.value = copy
+  load()
+}
 function edit(r: Recipe) {
   detail.value = null
   recipeOpen.value = r
@@ -96,7 +102,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
       </div>
     </div>
 
-    <RecipeDetail v-if="detail" :key="detail.id" :recipe="detail" :ingredients="ingredients" @close="detail = null" @edit="edit(detail)" @cooked="cooked" />
+    <RecipeDetail v-if="detail" :key="detail.id" :recipe="detail" :ingredients="ingredients" @close="detail = null" @edit="edit(detail)" @cooked="cooked" @duplicated="duplicated" />
     <RecipeSheet
       v-if="recipeOpen !== undefined"
       :key="recipeOpen?.id ?? 'new'"

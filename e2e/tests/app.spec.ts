@@ -270,4 +270,18 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await expect(edit.getByLabel('Étape 1', { exact: true })).toBeFocused()
   await edit.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(card.getByText('2 étapes')).toBeVisible()
+
+  // Duplicate: the editor opens on the copy; changing it leaves the original alone.
+  await card.getByRole('button', { name: new RegExp(`^Soupe ${id}`) }).click()
+  await page.getByRole('dialog', { name: `Soupe ${id}` }).getByRole('button', { name: 'Dupliquer' }).click()
+  const copy = page.getByRole('dialog', { name: 'Modifier la recette' })
+  await expect(copy.getByLabel('Nom', { exact: true })).toHaveValue(`Soupe ${id} (copie)`)
+  await expect(copy.getByLabel('Étape 2', { exact: true })).toHaveValue('Mixer')
+  await expect(copy.getByLabel('Remarques')).toHaveValue('Se congèle bien')
+  await copy.getByLabel('Nom', { exact: true }).fill(`Soupe froide ${id}`)
+  await copy.getByRole('button', { name: "Supprimer l'étape 2" }).click()
+  await copy.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.locator('.recipe', { hasText: `Soupe froide ${id}` })).toContainText('1 étape')
+  const original = page.locator('.recipe').filter({ has: page.getByRole('button', { name: `Modifier Soupe ${id}`, exact: true }) })
+  await expect(original).toContainText('2 étapes')
 })
