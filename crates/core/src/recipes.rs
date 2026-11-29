@@ -733,8 +733,12 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     Ok(recipe)
 }
 
-/// A quantity for the dish description: "1.5 kg", "150 g", "2 pièces".
+/// A quantity for the dish description, in French: "1,5 kg", "150 g", "2 pièces".
 fn fmt_quantity(q: f64, unit: Unit) -> String {
+    fmt_quantity_en(q, unit).replace('.', ",")
+}
+
+fn fmt_quantity_en(q: f64, unit: Unit) -> String {
     match unit {
         Unit::G if q >= 1000.0 && (q % 100.0) == 0.0 => format!("{} kg", q / 1000.0),
         Unit::G => format!("{} g", (q * 10.0).round() / 10.0),

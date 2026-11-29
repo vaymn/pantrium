@@ -2,7 +2,7 @@
 import Sheet from './Sheet.vue'
 import { computed, reactive, ref } from 'vue'
 import { api, type Dish, type DishKind, type Slot } from '../api'
-import { SLOTS, r0, r1 } from '../format'
+import { fmt, fmt1, r1, SLOTS } from '../format'
 
 const props = defineProps<{ dish: Dish | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -48,7 +48,7 @@ const perPortion = computed(() => {
   const div = perTotal.value ? num(f.portions) : 1
   const k = num(f.kcal) / div
   return perTotal.value && valid(k) && div > 0
-    ? `Par portion : ${r0(k)} kcal · P ${r1(num(f.protein) / div)} g · G ${r1(num(f.carbs) / div)} g · L ${r1(num(f.fat) / div)} g`
+    ? `Par portion : ${fmt(k)} kcal · P ${fmt1(num(f.protein) / div)} g · G ${fmt1(num(f.carbs) / div)} g · L ${fmt1(num(f.fat) / div)} g`
     : ''
 })
 
