@@ -112,3 +112,4 @@ body { -webkit-tap-highlight-color: transparent; }
 input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 9999px; vertical-align: 0.05rem; }

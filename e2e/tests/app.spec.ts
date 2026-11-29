@@ -166,7 +166,8 @@ test('history: periods, tooltip and table', async ({ page }, info) => {
   const tiles = page.locator('.tiles > *')
   await expect(tiles).toHaveCount(4)
   await expect(tiles.nth(3)).toContainText('kcal dépensées au total')
-  await expect(page.locator('.macro-avg')).toContainText(/P [\d\s,]+ g · G [\d\s,]+ g · L [\d\s,]+ g par jour noté/)
+  // Visible letters P/G/L carry the full name for screen readers (sr-only, so present in the text).
+  await expect(page.locator('.macro-avg')).toContainText(/Pprotéines [\d\s,]+ g ·\s+Gglucides [\d\s,]+ g ·\s+Llipides [\d\s,]+ g par jour noté/)
   if (info.project.name === 'desktop') {
     await expect(page.locator('.chart')).toHaveCount(4)
     await expect(page.getByRole('tablist', { name: 'Mesure' })).toHaveCount(0)

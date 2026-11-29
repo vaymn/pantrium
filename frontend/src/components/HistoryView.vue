@@ -1,4 +1,6 @@
 <script lang="ts">
+// Phones show one chart at a time, picked with pills. The choice lives at module level so it
+// survives leaving and coming back to the tab (unmounted by v-if), for the session only.
 import { ref as sessionRef } from 'vue'
 const metric = sessionRef('kcal')
 </script>
@@ -15,8 +17,7 @@ import type { TableColumn, TabsItem } from '@nuxt/ui'
 // `revision` changes whenever data was saved elsewhere (goals, meals...): reload then.
 const props = defineProps<{ today: string; revision: number }>()
 
-// Phones show one chart at a time, picked with pills; the choice lives at module level so it
-// survives leaving and coming back to the tab (session only). Desktop shows all four.
+// Desktop shows all four charts, phones one with a metric picker.
 const wide = useMediaQuery('(min-width: 640px)')
 
 const span = ref<7 | 30>(7)
@@ -103,8 +104,8 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
       </UCard>
     </div>
     <p class="macro-avg text-sm text-muted num">
-      <b style="color: var(--prot)">P {{ fmt1(stats.protein) }} g</b> · <b style="color: var(--carb)">G {{ fmt1(stats.carbs) }} g</b> ·
-      <b style="color: var(--fat)">L {{ fmt1(stats.fat) }} g</b> par jour noté
+      <span class="whitespace-nowrap"><span class="dot" style="background: var(--prot)" aria-hidden="true" /> <b class="text-highlighted"><span aria-hidden="true">P</span><span class="sr-only">protéines</span> {{ fmt1(stats.protein) }} g</b></span> · <span class="whitespace-nowrap"><span class="dot" style="background: var(--carb)" aria-hidden="true" /> <b class="text-highlighted"><span aria-hidden="true">G</span><span class="sr-only">glucides</span> {{ fmt1(stats.carbs) }} g</b></span> ·
+      <span class="whitespace-nowrap"><span class="dot" style="background: var(--fat)" aria-hidden="true" /> <b class="text-highlighted"><span aria-hidden="true">L</span><span class="sr-only">lipides</span> {{ fmt1(stats.fat) }} g</b></span> par jour noté
     </p>
 
     <template v-if="!showTable && wide">
