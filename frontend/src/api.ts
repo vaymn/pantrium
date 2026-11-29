@@ -75,6 +75,28 @@ export interface Estimate extends Macros {
 }
 export interface Profile { answers: Answers | null; dismissed: boolean }
 
+// Weigh-ins (#124).
+export interface WeightPoint { day: string; kg: number; note: string | null; trend: number }
+export interface Expenditure {
+  ready: boolean
+  missing: string | null
+  from: string | null
+  to: string | null
+  weigh_ins: number
+  logged_days: number
+  span_days: number
+  intake: number | null
+  slope_kg_week: number | null
+  observed: number | null
+  sport: number
+  expected: number | null
+  gap: number | null
+  trend_kg: number | null
+  profile_weight_kg: number | null
+  recalc_suggested: boolean
+  proposal: { adjust_pct: number; answers: Answers; estimate: Estimate } | null
+}
+
 export interface DaySummary {
   day: string
   totals: Macros
@@ -232,6 +254,10 @@ export const api = {
   estimate: (a: Answers) => req<Estimate>('POST', '/profile/estimate', a),
   applyProfile: (p: Macros & { answers: Answers }) => req<Goals>('POST', '/profile/apply', p),
   dismissProfile: () => req<Profile>('POST', '/profile/dismiss'),
+  weights: (from: string, to: string) => req<WeightPoint[]>('GET', `/weights?from=${from}&to=${to}`),
+  logWeight: (w: { day: string; kg: number; note: string | null }) => req<Omit<WeightPoint, 'trend'>>('POST', '/weights', w),
+  deleteWeight: (day: string) => req<void>('DELETE', `/weights/${day}`),
+  expenditure: () => req<Expenditure>('GET', '/weights/expenditure'),
   ingredients: () => req<Ingredient[]>('GET', '/ingredients'),
   createIngredient: (i: NewIngredient) => req<Ingredient>('POST', '/ingredients', i),
   updateIngredient: (id: string, i: Partial<NewIngredient>) => req<Ingredient>('PATCH', `/ingredients/${id}`, i),
