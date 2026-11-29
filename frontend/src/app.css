@@ -66,8 +66,8 @@ body { -webkit-tap-highlight-color: transparent; }
 .tiles.four { grid-template-columns: repeat(2, 1fr); }
 @media (min-width: 640px) { .tiles.four { grid-template-columns: repeat(4, 1fr); } }
 .charts3 { display: grid; grid-template-columns: 1fr; gap: 16px; }
-.recipes-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
-@media (min-width: 960px) { .charts3 { grid-template-columns: repeat(3, 1fr); } .recipes-grid { grid-template-columns: 3fr 2fr; } }
+.recipes-list { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+@media (min-width: 960px) { .charts3 { grid-template-columns: repeat(3, 1fr); } .recipes-list { grid-template-columns: repeat(2, 1fr); } }
 .ingrow { width: 100%; text-align: left; padding: 10px 0; border-top: 1px solid var(--ui-border); display: flex; flex-direction: column; }
 .ingrow:first-child { border-top: 0; }
 .itemrow { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; align-items: center; }
