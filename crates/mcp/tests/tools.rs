@@ -39,6 +39,16 @@ async fn call(
     )
 }
 
+/// Texts of a recipe's steps.
+fn step_texts(r: &Value) -> Vec<&str> {
+    r["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["text"].as_str().unwrap())
+        .collect()
+}
+
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn agent_flow(pool: PgPool) {
     let c = connect(pool).await;
@@ -210,16 +220,28 @@ async fn recipe_tools(pool: PgPool) {
     let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "grams": 200 }], "steps": ["Rincer", "Cuire"] })).await;
     assert!(!err, "{r}");
     assert_eq!(r["per_portion"]["kcal"], 350.0);
-    assert_eq!(r["steps"], json!(["Rincer", "Cuire"]));
+    assert_eq!(step_texts(&r), ["Rincer", "Cuire"]);
     let (err, r2) = call(
         &c,
         "update_recipe",
-        json!({ "id": r["id"], "changes": { "steps": ["Cuire", "Rincer"] } }),
+        json!({ "id": r["id"], "changes": { "steps": [{ "text": "Cuire", "items": [{ "ingredient_id": riz["id"], "grams": 150 }] }, "Rincer"] } }),
     )
     .await;
     assert!(!err, "{r2}");
     let (_, list) = call(&c, "list_recipes", json!({})).await;
-    assert_eq!(list[0]["steps"], json!(["Cuire", "Rincer"]));
+    assert_eq!(step_texts(&list[0]), ["Cuire", "Rincer"]);
+    assert_eq!(
+        list[0]["steps"][0]["items"],
+        json!([{ "ingredient_id": riz["id"], "ingredient": "Riz cru", "grams": 150.0 }])
+    );
+    // An ingredient outside the recipe is refused.
+    let (err, _) = call(
+        &c,
+        "update_recipe",
+        json!({ "id": r["id"], "changes": { "steps": [{ "text": "x", "items": [{ "ingredient_id": r["id"] }] }] } }),
+    )
+    .await;
+    assert!(err);
     let (err, _) = call(
         &c,
         "update_recipe",
@@ -236,7 +258,7 @@ async fn recipe_tools(pool: PgPool) {
     assert!(!err, "{copy}");
     assert_eq!(
         (copy["name"].as_str(), &copy["steps"]),
-        (Some("Riz variante"), &json!(["Cuire", "Rincer"]))
+        (Some("Riz variante"), &list[0]["steps"])
     );
     let (err, d) = call(&c, "cook_recipe", json!({ "recipe_id": r["id"] })).await;
     assert!(!err, "{d}");
