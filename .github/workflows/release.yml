@@ -35,7 +35,9 @@ jobs:
       - name: Build release
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code   # clean tree, else the version gets a -dirty suffix
           ./deploy/build-release.sh
+          git diff --exit-code || { echo "the build changed tracked files (lockfiles?)"; exit 1; }
           ls -l target/pantrium-*.tar.gz*
           [ -f "target/pantrium-${GITHUB_REF_NAME}.tar.gz" ] || { echo "unexpected archive name"; exit 1; }
       - uses: actions/upload-artifact@v4
