@@ -3,21 +3,56 @@
 Cible : un conteneur LXC **Debian 13**. Tout tourne dans le conteneur : PostgreSQL, le serveur
 Pantrium (service systemd, écoute sur `127.0.0.1:8080`) et Caddy en reverse proxy HTTPS.
 
-## 1. Créer le conteneur
+Trois parcours :
+- **création automatique** depuis l'hôte Proxmox avec `deploy/ct/pantrium.sh` (recommandé) ;
+- **installation manuelle** dans un conteneur existant ;
+- **mises à jour** avec `pantrium-update`, quel que soit le parcours d'installation.
 
-Dans Proxmox : template Debian 13, 1 vCPU, 512 Mo de RAM, 4 Go de disque suffisent.
-Donner au conteneur une IP fixe et un nom DNS (ex. `pantrium.maison.lan`) qui pointe dessus.
+Les versions sont publiées en GitHub Releases (voir « Publier une version »). Tant que le dépôt est
+privé, les télécharger demande un token GitHub.
 
-## 2. Construire la release
+## Token GitHub (dépôt privé)
 
-Sur une machine Debian 13 (même glibc que le conteneur) avec Rust et Node :
+Sur GitHub : *Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+Generate new token* :
+- *Repository access* : *Only select repositories* → `vaymn/pantrium` ;
+- *Permissions* → *Repository permissions* → *Contents* : **Read-only** (rien d'autre) ;
+- expiration : au plus un an. À l'expiration, `pantrium-update` échoue avec « token GitHub absent,
+  expiré ou sans accès » : en créer un nouveau et le mettre dans `/etc/pantrium-update.env`
+  (`GITHUB_TOKEN=…`) du conteneur.
+
+## 1. Création automatique (hôte Proxmox)
+
+Sur l'hôte Proxmox, en root :
 
 ```sh
-./deploy/build-release.sh        # → target/pantrium-<version>.tar.gz
-scp target/pantrium-<version>.tar.gz root@pantrium.maison.lan:
+curl -fsSL -H "Authorization: Bearer <token>" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/vaymn/pantrium/contents/deploy/ct/pantrium.sh -o pantrium.sh
+bash pantrium.sh              # ou bash pantrium.sh --dry-run pour voir les commandes sans rien faire
 ```
 
-## 3. Installer
+Le script pose ses questions (Entrée garde la valeur par défaut) : ID du conteneur, nom, stockage,
+disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine, mode TLS, token GitHub,
+puis l'utilisateur de l'application et son mot de passe. Il :
+1. télécharge le template Debian 13 s'il manque ;
+2. crée un conteneur non privilégié (`nesting=1` pour systemd, démarrage avec l'hôte) ;
+3. y installe `pantrium-update` et le token (`/etc/pantrium-update.env`, lisible par root seulement) ;
+4. lance `pantrium-update`, qui télécharge la dernière release et fait la première installation ;
+5. crée l'utilisateur de l'application, puis affiche l'URL et le certificat racine à installer.
+
+Le domaine doit pointer sur l'IP du conteneur (DNS local ou `/etc/hosts` des appareils).
+
+## 2. Installation manuelle
+
+Créer le conteneur dans Proxmox : template Debian 13, 1 vCPU, 512 Mo de RAM, 4 Go de disque.
+Lui donner une IP fixe et un nom DNS (ex. `pantrium.maison.lan`). Puis récupérer une archive,
+soit depuis la page Releases de GitHub, soit en la construisant sur une machine Debian 13 (même
+glibc que le conteneur) avec Rust et Node :
+
+```sh
+./deploy/build-release.sh        # → target/pantrium-<version>.tar.gz (+ .sha256)
+scp target/pantrium-<version>.tar.gz* root@pantrium.maison.lan:
+```
 
 Dans le conteneur, en root :
 
@@ -26,14 +61,12 @@ tar xzf pantrium-<version>.tar.gz && cd pantrium-<version>
 ./deploy/install.sh              # 1re installation : demande le domaine et le mode TLS
 ```
 
-Première installation : demande le domaine et le mode TLS avant toute modification, puis installe
-PostgreSQL et Caddy, crée l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire),
-`/etc/pantrium.env`, les unités systemd et `/etc/caddy/Caddyfile`. Le script peut être relancé sans
-risque, y compris après une première installation interrompue.
-
-Mises à jour : relancer le même script depuis la nouvelle archive. Il remplace les binaires et les
-fichiers statiques puis redémarre (les migrations s'appliquent au démarrage). Il ne touche ni à
-`/etc/pantrium.env` ni au Caddyfile.
+Première installation : demande le domaine et le mode TLS avant toute modification (ou les lit dans
+`PANTRIUM_DOMAIN` et `PANTRIUM_TLS_INTERNAL=yes|no`), puis installe PostgreSQL et Caddy, crée
+l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire), `/etc/pantrium.env`,
+les unités systemd, `/etc/caddy/Caddyfile` et la commande `pantrium-update`. Le script peut être
+relancé sans risque, y compris après une première installation interrompue. Pour les mises à jour
+depuis GitHub, créer `/etc/pantrium-update.env` (0600) avec `GITHUB_TOKEN=<token>`.
 
 Créer ensuite l'utilisateur de l'application :
 
@@ -41,7 +74,7 @@ Créer ensuite l'utilisateur de l'application :
 runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-password moi'
 ```
 
-## 4. HTTPS
+## 3. HTTPS
 
 `/etc/caddy/Caddyfile` est écrit une seule fois, avec le domaine en dur (Caddy ne lit pas
 `/etc/pantrium.env`, qui contient le mot de passe de la base). Il peut ensuite être modifié librement :
@@ -50,6 +83,36 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/p
   installer sa racine, `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`, sur les appareils.
 
 Le cookie de session est `Secure` : l'interface doit être servie en HTTPS.
+
+## 4. Mises à jour
+
+Dans le conteneur (`pct enter <id>` depuis l'hôte), en root :
+
+```sh
+pantrium-update --check          # version installée et dernière disponible, ne change rien
+pantrium-update                  # dernière release
+pantrium-update v0.9.0           # une version précise
+pantrium-update --file pantrium-v0.9.0.tar.gz   # archive copiée avec scp (vérifie le .sha256 à côté s'il existe)
+pantrium-update --rollback       # retour à la version précédente (demande confirmation)
+```
+
+Une mise à jour :
+1. compare la version demandée à `/opt/pantrium/VERSION` et s'arrête si elle est déjà installée
+   (`--force` pour réinstaller) ;
+2. télécharge l'archive et vérifie sa somme sha256 ;
+3. fait un `pg_dump` dans `/var/backups/pantrium/pre-update-<ancienne version>-<date>.dump`
+   (les 5 derniers sont gardés, à part de la rotation nocturne) ;
+4. garde l'installation actuelle dans `/opt/pantrium.prev` ;
+5. lance `deploy/install.sh` de la nouvelle archive (binaires, fichiers statiques, `pantrium-update`
+   lui-même ; ni `/etc/pantrium.env` ni le Caddyfile) ; les migrations s'appliquent au démarrage ;
+6. vérifie que `/api/health` répond avec la nouvelle version en moins de 30 s.
+
+Si le serveur ne répond pas, retour automatique : anciens binaires remis, **base recréée depuis le
+dump** (les migrations de la nouvelle version ont pu passer), service redémarré.
+`pantrium-update --rollback` fait la même chose à la main après une mise à jour réussie : les
+saisies faites depuis la mise à jour sont alors perdues.
+
+Hors périmètre : `apt upgrade` du conteneur (Debian, PostgreSQL, Caddy) reste manuel.
 
 ## 5. Sauvegardes
 
@@ -65,11 +128,28 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; pg_restore --clean 
 systemctl start pantrium
 ```
 
+## Publier une version
+
+1. Monter la version dans `Cargo.toml` (`[workspace.package] version`), PR, merge dans `main`.
+2. Taguer `main` et pousser le tag :
+   ```sh
+   git checkout main && git pull
+   git tag v0.9.0 && git push origin v0.9.0
+   ```
+3. Le workflow « Release » vérifie que le tag correspond à `Cargo.toml`, construit l'archive dans
+   un conteneur Debian 13, rejoue le test d'installation dessus, puis publie la GitHub Release
+   (archive, `.sha256`, notes générées depuis les PR). `pantrium-update --check` la voit alors.
+
+La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le tag,
+`0.9.0-3-gabc1234` après) ; elle est affichée dans la fiche Compte et renvoyée par `/api/health`.
+
 ## Tester l'installation
 
 `deploy/test/install-test.sh` rejoue l'installation dans un conteneur Docker Debian 13 avec systemd
-(équivalent du LXC) : installation neuve, HTTPS via Caddy, connexion, token MCP, sauvegarde, puis
-mise à jour. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
+(équivalent du LXC) : installation neuve via `pantrium-update --file`, HTTPS via Caddy, connexion,
+token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--force`, `--rollback`
+(base restaurée) et release cassée (retour automatique sans perte). En CI, il est précédé de
+`shellcheck` et d'un `deploy/ct/pantrium.sh --dry-run`. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
 
 ```sh
 ./deploy/test/install-test.sh                 # construit la release puis teste

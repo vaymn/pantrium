@@ -3,6 +3,8 @@
 # extracted release archive:  tar xzf pantrium-<v>.tar.gz && cd pantrium-<v> && ./deploy/install.sh
 # Safe to re-run: the first run asks for the domain and TLS mode, later runs only replace
 # binaries and static files, then restart (migrations run at startup).
+# Non-interactive first run (used by deploy/ct/pantrium.sh): PANTRIUM_DOMAIN=<domain> and
+# PANTRIUM_TLS_INTERNAL=yes|no.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,19 +17,21 @@ first_install=false
 if [ ! -f "$env_file" ]; then
   first_install=true
   # Ask everything before changing anything.
-  domain=""
+  domain=${PANTRIUM_DOMAIN:-}
+  if [ -n "$domain" ] && ! [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then echo "Domaine invalide : $domain" >&2; exit 1; fi
   while [ -z "$domain" ]; do
     read -rp "Nom de domaine (ex. pantrium.maison.lan) : " domain
     domain=$(echo "$domain" | tr -d '[:space:]')
     if ! [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then echo "Domaine invalide." >&2; domain=""; fi
   done
-  read -rp "Réseau fermé, certificat interne Caddy (tls internal) ? [O/n] " internal
+  internal=${PANTRIUM_TLS_INTERNAL:-}
+  [ -n "$internal" ] || read -rp "Réseau fermé, certificat interne Caddy (tls internal) ? [O/n] " internal
   case "${internal:-o}" in [nN]*) tls_line="" ;; *) tls_line="tls internal" ;; esac
 fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq </dev/null
-apt-get install -y -qq postgresql caddy </dev/null >/dev/null
+apt-get install -y -qq postgresql caddy curl jq </dev/null >/dev/null
 
 # The package may leave the cluster stopped (or, on some images, not created): make sure it
 # runs before talking to it.
@@ -50,6 +54,9 @@ install -m 0755 "$src/bin/pantrium-server" "$src/bin/pantrium-mcp" "$prefix/bin/
 rm -rf "$prefix/static.new" && cp -r "$src/static" "$prefix/static.new"
 rm -rf "$prefix/static" && mv "$prefix/static.new" "$prefix/static"
 install -m 0755 "$src/deploy/backup.sh" "$prefix/bin/pantrium-backup"
+# install(1) writes a new file: a running pantrium-update keeps reading its old copy.
+install -m 0755 "$src/deploy/update.sh" /usr/local/bin/pantrium-update
+if [ -f "$src/VERSION" ]; then install -m 0644 "$src/VERSION" "$prefix/VERSION"; fi
 
 if $first_install; then
   password=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')

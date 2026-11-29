@@ -239,6 +239,7 @@ export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f }
 
 export const api = {
   me: () => req<User>('GET', '/auth/me'),
+  health: () => req<{ ok: boolean; version: string }>('GET', '/health'),
   login: (name: string, password: string) => req<User>('POST', '/auth/login', { name, password }),
   logout: () => req<void>('POST', '/auth/logout'),
   tokens: () => req<ApiToken[]>('GET', '/tokens'),

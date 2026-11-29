@@ -230,7 +230,10 @@ async fn anonymous_requests_are_rejected(pool: PgPool) {
         call(&t, "GET", "/goals", None).await.0,
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(call(&t, "GET", "/health", None).await.0, StatusCode::OK);
+    let (status, body) = call(&t, "GET", "/health", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["version"], pantrium_server::version());
+    assert!(!pantrium_server::version().starts_with('v'));
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
