@@ -116,15 +116,20 @@ x 'ls /var/backups/pantrium/pre-update-*.dump' >/dev/null || fail "no pre-update
 x 'test -f /opt/pantrium.prev/DUMP' || fail "previous version not kept"
 [ "$(login_code)" = 200 ] || fail "login after forced upgrade"
 
-step "pantrium-update --rollback restores the database"
+step "pantrium-update --rollback restores the database and the configuration"
+x 'echo "# changed by the new version" >> /etc/pantrium.env'
+
 psql_app "INSERT INTO meals (user_id, day, slot, name, kcal, protein, carbs, fat) SELECT id, CURRENT_DATE, 'lunch', 'after upgrade', 100, 1, 1, 1 FROM users" >/dev/null
 [ "$(meals)" = 1 ] || fail "test meal not inserted"
 x 'pantrium-update --rollback --yes' </dev/null
 [ "$(meals)" = 0 ] || fail "rollback did not restore the pre-update dump"
+x 'grep -q "changed by the new version" /etc/pantrium.env' && fail "rollback did not restore the env file"
 x 'test ! -d /opt/pantrium.prev' || fail "previous version still there after rollback"
 [ "$(login_code)" = 200 ] || fail "login after rollback"
 x 'test ! -f /opt/pantrium/VERSION' || fail "rollback did not restore the previous installation"
 x 'test ! -d /opt/pantrium/units' || fail "saved units left in /opt/pantrium"
+x 'test ! -f /opt/pantrium/pantrium.env' || fail "saved env file left in /opt/pantrium"
+[ "$(x 'stat -c "%a %U:%G" /etc/pantrium.env')" = "640 root:pantrium" ] || fail "env file permissions after rollback"
 x 'cp /root/rel/VERSION /opt/pantrium/VERSION'   # back to a labelled install for the next step
 
 step "broken release: automatic rollback"
