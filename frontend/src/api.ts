@@ -176,6 +176,7 @@ export const api = {
   createRecipe: (r: RecipeInput) => req<Recipe>('POST', '/recipes', r),
   updateRecipe: (id: string, r: Partial<RecipeInput>) => req<Recipe>('PATCH', `/recipes/${id}`, r),
   deleteRecipe: (id: string) => req<void>('DELETE', `/recipes/${id}`),
+  duplicateRecipe: (id: string, b: { name?: string } = {}) => req<Recipe>('POST', `/recipes/${id}/duplicate`, b),
   cookRecipe: (id: string, b: { scale: number; portions: number }) => req<Dish>('POST', `/recipes/${id}/cook`, b),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),

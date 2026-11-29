@@ -7,7 +7,7 @@ import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmtPortions, fmtQty, r0, r1 } from '../format'
 
 const props = defineProps<{ recipe: Recipe; ingredients: Ingredient[] }>()
-const emit = defineEmits<{ close: []; edit: []; cooked: [dish: Dish] }>()
+const emit = defineEmits<{ close: []; edit: []; cooked: [dish: Dish]; duplicated: [copy: Recipe] }>()
 
 const portions = ref<number | ''>(props.recipe.portions)
 const valid = computed(() => typeof portions.value === 'number' && portions.value > 0 && (portions.value * 2) % 1 === 0)
@@ -27,9 +27,22 @@ const step = (by: number) => {
 
 const busy = ref(false)
 const error = ref('')
+const copying = ref(false)
+async function duplicate() {
+  if (busy.value || copying.value) return
+  copying.value = true
+  error.value = ''
+  try {
+    emit('duplicated', await api.duplicateRecipe(props.recipe.id))
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
+  } finally {
+    copying.value = false
+  }
+}
 async function cook() {
   // Enter in the portions field submits too: guard against a second cook and an empty recipe.
-  if (busy.value || !props.recipe.items.length) return
+  if (busy.value || copying.value || !props.recipe.items.length) return
   if (!valid.value) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
   busy.value = true
   error.value = ''
@@ -88,6 +101,7 @@ async function cook() {
 
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
     <template #actions="{ form }">
+      <UButton color="neutral" variant="ghost" icon="i-iconoir-copy" :loading="copying" :disabled="busy" @click="duplicate">Dupliquer</UButton>
       <UButton color="neutral" variant="soft" icon="i-iconoir-edit-pencil" @click="emit('edit')">Modifier</UButton>
       <UButton type="submit" :form="form" icon="i-iconoir-fire-flame" :loading="busy" :disabled="!recipe.items.length || !valid">{{ valid ? `Je cuisine ${fmtPortions(portions as number)} portions` : 'Je cuisine' }}</UButton>
     </template>
