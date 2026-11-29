@@ -48,7 +48,7 @@ pub struct ImportIngredient {
     /// must be the unit it already has (see list_ingredients).
     #[serde(default)]
     pub unit: Unit,
-    /// Quantity in the unit: grams, or number of pieces.
+    /// Quantity in the unit, a whole number: grams, or pieces (round to the nearest one).
     pub quantity: f64,
     /// Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new
     /// ingredient (ignored when it exists).

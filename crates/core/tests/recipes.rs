@@ -696,6 +696,18 @@ async fn ingredients_by_piece(pool: PgPool) {
     .unwrap();
     assert_eq!(d.description, "1.5 pièces Œuf, 100 g Riz");
 
+    // Quantities are whole numbers, of grams or of pieces, in the list and in the steps.
+    for bad in [
+        serde_json::json!({ "items": [{ "ingredient_id": egg.id, "quantity": 1.5 }] }),
+        serde_json::json!({ "items": [{ "ingredient_id": rice.id, "quantity": 12.5 }] }),
+        serde_json::json!({ "steps": [{ "text": "x", "items": [{ "ingredient_id": egg.id, "quantity": 0.5 }] }] }),
+    ] {
+        match recipes::update(&pool, u, r.id, serde_json::from_value(bad.clone()).unwrap()).await {
+            Err(Error::Validation(m)) => assert!(m.contains("whole number"), "{bad}: {m}"),
+            other => panic!("expected a refusal for {bad}, got {other:?}"),
+        }
+    }
+
     // Step quantities over the recipe's are refused, in the ingredient's unit.
     let over = serde_json::from_value(serde_json::json!({
         "steps": [{ "text": "Battre", "items": [{ "ingredient_id": egg.id, "quantity": 4 }] }]

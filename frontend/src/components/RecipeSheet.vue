@@ -148,6 +148,8 @@ function save() {
   if (!(p > 0) || (p * 2) % 1 !== 0) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
   const list = items.value.map((it) => ({ ingredient_id: it.ingredient_id, quantity: num(it.quantity) }))
   if (list.some((it) => !it.ingredient_id || !(it.quantity > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
+  const frac = list.find((it) => !Number.isInteger(it.quantity))
+  if (frac) return void (error.value = `${ingName(frac.ingredient_id)} : quantité en nombre entier (${unitLabel(unitOf(frac.ingredient_id))}).`)
   const stepList = steps.value
     .filter((s) => s.text.trim())
     .map((s) => ({ text: s.text.trim(), items: s.items.filter((l) => inRecipe(l.ingredient_id)).map((l) => ({ ingredient_id: l.ingredient_id, quantity: String(l.quantity).trim() === '' ? null : num(l.quantity) })) }))
@@ -156,7 +158,8 @@ function save() {
   const parts = new Map<string, number>()
   for (const l of stepList.flatMap((s) => s.items)) {
     if (l.quantity === null) continue
-    if (!(l.quantity > 0)) return void (error.value = `Quantité d'étape invalide pour ${ingName(l.ingredient_id)}.`)
+    if (!(l.quantity > 0) || !Number.isInteger(l.quantity))
+      return void (error.value = `Quantité d'étape pour ${ingName(l.ingredient_id)} : un nombre entier positif.`)
     parts.set(l.ingredient_id, (parts.get(l.ingredient_id) ?? 0) + l.quantity)
   }
   const over = [...parts].find(([id, g]) => g > (recipeQty.value.get(id) ?? 0) + 1e-9)
@@ -196,7 +199,7 @@ function remove() {
               type="number"
               inputmode="decimal"
               min="0"
-              :step="unitOf(it.ingredient_id) === 'piece' ? 0.5 : 1"
+              step="1"
               :aria-label="`Quantité de l'ingrédient ${n + 1}`"
             >
               <template #trailing><span class="text-xs text-muted">{{ unitLabel(unitOf(it.ingredient_id)) }}</span></template>
@@ -228,7 +231,7 @@ function remove() {
                 type="number"
                 inputmode="decimal"
                 min="0"
-                :step="unitOf(l.ingredient_id) === 'piece' ? 0.5 : 1"
+                step="1"
                 size="sm"
                 placeholder="tout"
                 :title="`Vide : toute la quantité de la recette (${fmtQty(recipeQty.get(l.ingredient_id) ?? 0, unitOf(l.ingredient_id))})`"
