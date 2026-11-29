@@ -36,9 +36,9 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   const id = uid()
   await page.getByRole('tab', { name: 'Recettes' }).click()
 
-  for (const [name, kcal, p, c, f] of [
-    [`Lentilles ${id}`, '340', '24', '50', '1.5'],
-    [`Oignon ${id}`, '40', '1.1', '9', '0.1'],
+  for (const [name, kcal, p, c, f, piece] of [
+    [`Lentilles ${id}`, '340', '24', '50', '1.5', ''],
+    [`Oignon ${id}`, '40', '1.1', '9', '0.1', '110'],
   ]) {
     await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
     await page.getByLabel('Nom', { exact: true }).fill(name)
@@ -46,6 +46,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
     await page.getByLabel('Protéines g', { exact: true }).fill(p)
     await page.getByLabel('Glucides g', { exact: true }).fill(c)
     await page.getByLabel('Lipides g', { exact: true }).fill(f)
+    if (piece) await page.getByLabel("Poids d'une pièce (g), facultatif").fill(piece)
     await page.getByRole('button', { name: 'Enregistrer' }).click()
     await expect(page.locator('.ingrow', { hasText: name })).toBeVisible()
   }
@@ -70,14 +71,35 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   const card = page.locator('.recipe', { hasText: recipe })
   await expect(card).toContainText('277 kcal')
   await card.getByRole('button', { name: 'Je cuisine' }).click()
-  await card.getByRole('button', { name: 'Augmenter la quantité' }).click()
-  await expect(card.getByLabel('Portions')).toHaveValue('6')
-  await card.getByRole('button', { name: 'Cuisiner', exact: true }).click()
+  // The recipe card shows quantities for any number of portions: 4 → 6 is × 1.5.
+  const detail = page.getByRole('dialog', { name: recipe })
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}300 g`, `Oignon ${id}2 pièces (220 g)`])
+  // Half-portion steps: four clicks from 4 to 6.
+  for (let n = 0; n < 4; n++) await detail.getByRole('button', { name: 'Plus de portions' }).click()
+  await expect(detail.getByLabel('Portions', { exact: true })).toHaveValue('6')
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces (330 g)`])
+  await expect(detail).toContainText('Total : 1662 kcal')
+  await detail.getByRole('button', { name: /Revenir à 4/ }).click()
+  await expect(detail.locator('.qtyrow').first()).toContainText('300 g')
+  // An invalid count disables cooking and says why.
+  await detail.getByLabel('Portions', { exact: true }).fill('0.3')
+  await expect(detail.getByText('Un nombre positif de portions')).toBeVisible()
+  await expect(detail.getByRole('button', { name: 'Je cuisine', exact: true })).toBeDisabled()
+  await detail.getByLabel('Portions', { exact: true }).fill('6')
+  await page.screenshot({ path: info.outputPath('recipe-detail.png') })
+  await expect(detail.getByRole('button', { name: 'Je cuisine 6 portions' })).toBeEnabled()
+  // Two submissions in the same tick (a double Enter before the button re-renders as loading):
+  // cook() guards on busy, so only one dish is created.
+  await detail.getByLabel('Portions', { exact: true }).evaluate((el: HTMLInputElement) => {
+    el.form!.requestSubmit()
+    el.form!.requestSubmit()
+  })
   await expect(page.getByText(`${recipe} : 6 portions ajoutées`)).toBeVisible()
   await page.screenshot({ path: info.outputPath('recipes-tab.png'), fullPage: true })
 
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   const dish = page.locator('.dishrow', { hasText: recipe })
+  await expect(dish).toHaveCount(1)
   await expect(dish).toContainText('6/6')
   // Manger opens the add-meal form prefilled; closing it consumes nothing.
   await dish.getByRole('button', { name: 'Manger' }).click()
@@ -241,7 +263,7 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await expect(card).toContainText('Se congèle bien')
   await page.screenshot({ path: info.outputPath('recipe-steps-card.png'), fullPage: true })
 
-  await card.getByRole('button', { name: `Soupe ${id}` }).click()
+  await card.getByRole('button', { name: `Modifier Soupe ${id}` }).click()
   const edit = page.getByRole('dialog', { name: 'Modifier la recette' })
   await expect(edit.getByLabel('Étape 3', { exact: true })).toHaveValue('Mixer')
   await edit.getByRole('button', { name: "Supprimer l'étape 1" }).click()
