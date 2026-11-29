@@ -97,13 +97,7 @@ Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, u
 
 ## Current state and next steps
 
-Done and released on `main`: M1–M6 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"), plus the install test and e2e suite.
+Done and released on `main`: M1–M7 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; M7: ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`), plus the install test and e2e suite.
 
-**Next: milestone M7 · Gestion des recettes** (issues written and validated, not started). Suggested order, each on its own branch from `develop`:
-1. #89 ordered recipe steps (`recipe_steps` table, migration `0005`, existing descriptions split into steps, free text renamed "Remarques").
-2. #92 adjustable portions in the recipe view (frontend only, shared with "Je cuisine").
-3. #93 duplicate a recipe (`POST /recipes/{id}/duplicate`, MCP `duplicate_recipe`).
-4. #90 ingredients used per step (optional partial quantity).
-5. #91 cooking mode (full screen, one step at a time, wake lock, ends with "Je cuisine").
-6. #94 MCP `import_recipe` (one transaction, reuse existing ingredients by normalised name, `dry_run`).
+**Next: #109** (validated, not started): an ingredient is counted by weight (macros per 100 g, grams) or by piece (macros per piece, pieces); `piece_g` and the grams ↔ pieces conversion go away; migration `0007` converts ingredients that have a piece weight; `grams` becomes `quantity` in recipes and steps.
 Rejected for now: per-step durations, cooking history, tags/search, suggestions.
