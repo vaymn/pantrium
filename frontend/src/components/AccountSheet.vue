@@ -4,7 +4,7 @@ import { useColorMode } from '@vueuse/core'
 import { api, type ApiToken, type User } from '../api'
 
 defineProps<{ user: User }>()
-const emit = defineEmits<{ close: []; logout: []; goals: [] }>()
+const emit = defineEmits<{ close: []; logout: []; goals: []; questionnaire: [] }>()
 
 // Same store as Nuxt UI's colour-mode integration ('auto' follows the device).
 const { store: theme } = useColorMode()
@@ -66,6 +66,7 @@ async function logout() {
     <template #body>
       <div class="flex flex-col gap-6">
         <UButton block variant="soft" icon="i-iconoir-triangle-flag" @click="emit('goals')">Objectifs journaliers</UButton>
+        <UButton block variant="ghost" icon="i-iconoir-list" @click="emit('questionnaire')">Refaire le questionnaire</UButton>
 
         <section class="flex flex-col gap-2">
           <h3 class="font-bold text-highlighted">Thème</h3>

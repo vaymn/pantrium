@@ -648,3 +648,77 @@ test('urls: a page opened logged out comes back after login', async ({ page }) =
   await expect(page.getByRole('tab', { name: '30 jours' })).toHaveAttribute('data-state', 'active')
   await expect(page).toHaveURL(/\/historique\?periode=30$/)
 })
+
+test('onboarding: questionnaire, explained proposal, compared and saved', async ({ page }, info) => {
+  await login(page)
+  const before = await (await page.request.get('/api/goals')).json()
+  const profile = await (await page.request.get('/api/profile')).json()
+  // Offered on the day view while never answered nor put off (on a fresh test database, the
+  // first project's run; later runs find it answered).
+  if (!profile.answers && !profile.dismissed) {
+    await expect(page.getByText('Calcule tes objectifs')).toBeVisible()
+  }
+  await page.goto('/objectifs/questionnaire')
+  await expect(page).toHaveTitle('Questionnaire · Pantrium')
+
+  // Missing answers are pointed out (the form may be prefilled by an earlier pass).
+  await page.getByLabel('Année de naissance').fill('')
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await expect(page.getByText('Indique ton année de naissance.')).toBeVisible()
+  await page.getByText('Homme', { exact: true }).click()
+  // 35 years old whatever the year the suite runs (the expected numbers depend on the age).
+  const born = String(new Date().getFullYear() - 35)
+  await page.getByLabel('Année de naissance').fill(born)
+  await page.getByLabel('Taille (cm)').fill('178')
+  await page.getByLabel('Poids (kg)').fill('80')
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByText('Je ne sais pas', { exact: true }).click()
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByText('Manuel lourd', { exact: true }).click()
+  await page.getByText('Un peu chaque jour', { exact: true }).click()
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByText('Je note mes séances', { exact: true }).click()
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByText('Perdre du poids', { exact: true }).click()
+  await page.getByText('0,5 kg / semaine', { exact: true }).click()
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByRole('button', { name: 'Voir le résultat' }).click()
+
+  // Construction worker, 35 y, 178 cm, 80 kg, losing 0.5 kg/week (reference profile of #119):
+  // 1743 × 2.05 = 3572, −550 → 3000 kcal; protein 1.8 g/kg on 80 kg.
+  await expect(page.getByText('3 000 kcal', { exact: true })).toBeVisible()
+  await expect(page.locator('.calc')).toContainText('× 2,05')
+  await expect(page.locator('.calc')).toContainText('3 572 kcal')
+  await expect(page.locator('.calc')).toContainText('Mifflin-St Jeor')
+  // Personal adjustment recomputes: −10 % → 3215 maintenance.
+  await page.getByRole('button', { name: 'Je dépense moins' }).click()
+  await page.getByRole('button', { name: 'Je dépense moins' }).click()
+  await expect(page.locator('.calc')).toContainText('-10 %')
+  await expect(page.locator('.calc')).toContainText('3 215 kcal')
+  await page.screenshot({ path: info.outputPath('onboarding-result.png'), fullPage: true })
+  // Back to 0 (a later pass starts from the saved answers).
+  await page.getByRole('button', { name: 'Je dépense plus' }).click()
+  await page.getByRole('button', { name: 'Je dépense plus' }).click()
+  await expect(page.getByText('3 000 kcal', { exact: true })).toBeVisible()
+
+  // Compared with the current goals; kept as they were (edited back) so other tests are unaffected.
+  const grouped = (n: number) => new RegExp(String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\\s?') + ' kcal')
+  await expect(page.locator('.goalcmp')).toContainText(grouped(before.kcal))
+  for (const [label, v] of [['Calories', before.kcal], ['Protéines', before.protein], ['Glucides', before.carbs], ['Lipides', before.fat]] as const) {
+    await page.getByLabel(`${label}, nouvel objectif`).fill(String(v))
+  }
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page).toHaveURL(/\/jour$/)
+  await expect(page.getByText('Calcule tes objectifs')).toHaveCount(0)
+  const after = await (await page.request.get('/api/goals')).json()
+  expect([after.kcal, after.protein, after.carbs, after.fat, after.weight_kg, after.sport_in_goal]).toEqual([before.kcal, before.protein, before.carbs, before.fat, 80, false])
+
+  // A new pass is prefilled.
+  await page.goto('/objectifs/questionnaire')
+  await expect(page.getByRole('heading', { name: 'Refaire le questionnaire' })).toBeVisible()
+  await expect(page.getByLabel('Année de naissance')).toHaveValue(born)
+  await page.getByRole('button', { name: 'Annuler' }).click()
+  await expect(page).toHaveURL(/\/jour$/)
+  // Leave the weight as it was for any later test.
+  await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
+})

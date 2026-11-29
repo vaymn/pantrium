@@ -24,7 +24,56 @@ export interface Activity {
   created_at: string
 }
 
-export interface Goals extends Macros { weight_kg: number | null }
+export interface Goals extends Macros {
+  weight_kg: number | null
+  /** Usual sport already in the goal: logged activities add no bonus. */
+  sport_in_goal: boolean
+}
+
+// Onboarding questionnaire (#119): mirrors pantrium_core::profile.
+export type Sex = 'male' | 'female' | 'unspecified'
+export type Work = 'seated' | 'seated_moving' | 'standing' | 'manual' | 'heavy_manual'
+export type Walking = 'low' | 'medium' | 'high'
+export type Body = 'very_lean' | 'lean' | 'average' | 'overweight' | 'obese' | 'unknown'
+export type SportKind = 'walking' | 'cycling' | 'running' | 'swimming' | 'strength' | 'team_sport' | 'other'
+export type Aim = 'lose' | 'maintain' | 'gain'
+export type Condition = 'pregnant' | 'diabetes' | 'kidney' | 'eating_disorder'
+export interface Sport { kind: SportKind; sessions_per_week: number; minutes: number }
+export interface Answers {
+  sex: Sex
+  birth_year: number
+  height_cm: number
+  weight_kg: number
+  body: Body
+  body_fat_pct?: number | null
+  work: Work
+  walking: Walking
+  logs_sport: boolean
+  sports: Sport[]
+  aim: Aim
+  pace_kg_week: number
+  adjust_pct: number
+  conditions: Condition[]
+}
+export interface Estimate extends Macros {
+  age: number
+  bmi: number
+  body_fat_pct: number
+  reference_weight_kg: number
+  bmr_mifflin: number
+  bmr_cunningham: number | null
+  bmr: number
+  pal: number
+  sport_kcal: number
+  adjust_pct: number
+  maintenance: number
+  aim: Aim
+  pace_kg_week: number
+  floor_applied: boolean
+  sport_in_goal: boolean
+  warnings: string[]
+}
+export interface Profile { answers: Answers | null; dismissed: boolean }
 
 export interface DaySummary {
   day: string
@@ -179,6 +228,10 @@ export const api = {
   createActivity: (a: NewActivity) => req<Activity>('POST', '/activities', a),
   goals: () => req<Goals>('GET', '/goals'),
   updateGoals: (p: Partial<Macros> & { weight_kg?: number | null }) => req<Goals>('PATCH', '/goals', p),
+  profile: () => req<Profile>('GET', '/profile'),
+  estimate: (a: Answers) => req<Estimate>('POST', '/profile/estimate', a),
+  applyProfile: (p: Macros & { answers: Answers }) => req<Goals>('POST', '/profile/apply', p),
+  dismissProfile: () => req<Profile>('POST', '/profile/dismiss'),
   ingredients: () => req<Ingredient[]>('GET', '/ingredients'),
   createIngredient: (i: NewIngredient) => req<Ingredient>('POST', '/ingredients', i),
   updateIngredient: (id: string, i: Partial<NewIngredient>) => req<Ingredient>('PATCH', `/ingredients/${id}`, i),
