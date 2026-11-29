@@ -33,7 +33,8 @@ and use eat_dish (it logs the meal and counts the portion down) instead of log_m
 create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total). \
 Recipes: an ingredient is counted by weight (unit g: macros per 100 g, quantities in grams) or by piece (unit piece: \
 eggs, onions, garlic cloves…, macros per piece, quantities in pieces); check list_ingredients before creating one, \
-names are unique. A recipe lists ingredients with a quantity in their unit and its macros are computed; its method \
+names are unique. A recipe lists ingredients with a quantity in their unit (a whole number of grams or of pieces) \
+and its macros are computed; its method \
 goes in `steps` (one instruction per step, in order; a step may be `{ text, items }` listing the recipe ingredients it \
 uses, with a quantity only when an ingredient is split over several steps) and `description` holds remarks only \
 (tips, storage, variants). To add a recipe found elsewhere (a text, a web page), use import_recipe: count what is \

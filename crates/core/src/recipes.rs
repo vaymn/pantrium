@@ -99,7 +99,7 @@ pub struct StepDetail {
 pub struct StepItemInput {
     /// Must be one of the recipe's ingredients.
     pub ingredient_id: Uuid,
-    /// Quantity used in this step, in the ingredient's unit (grams or pieces), when it is split
+    /// Quantity used in this step, a whole number in the ingredient's unit (grams or pieces), when it is split
     /// over several steps; omit when the
     /// step uses all of it. The partial quantities of an ingredient add up to at most the recipe's.
     pub quantity: Option<f64>,
@@ -120,7 +120,7 @@ impl From<String> for StepInput {
 #[serde(deny_unknown_fields)]
 pub struct ItemInput {
     pub ingredient_id: Uuid,
-    /// Quantity in the ingredient's unit: grams (unit g) or number of pieces (unit piece).
+    /// Quantity in the ingredient's unit, a whole number: grams (unit g) or pieces (unit piece).
     pub quantity: f64,
 }
 
@@ -750,11 +750,14 @@ fn fmt_quantity(q: f64, unit: Unit) -> String {
     }
 }
 
-/// A recipe quantity in the ingredient's unit: > 0.
+/// A recipe quantity in the ingredient's unit: a whole number of grams or pieces, > 0.
 fn check_quantity(q: f64) -> Result<f64> {
     let q = check_amount("quantity", q)?;
     if q <= 0.0 {
         return invalid("quantity must be > 0");
+    }
+    if q.fract() != 0.0 {
+        return invalid("quantity must be a whole number (of grams or pieces)");
     }
     Ok(q)
 }
