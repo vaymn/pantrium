@@ -161,7 +161,27 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
 test('history: periods, tooltip and table', async ({ page }, info) => {
   await login(page)
   await page.getByRole('tab', { name: 'Historique' }).click()
-  await expect(page.getByText('Calories', { exact: true })).toBeVisible()
+  await expect(page.locator('.chart').first()).toContainText('Calories')
+  // Four tiles, activity as a period total; macro averages on one line below.
+  const tiles = page.locator('.tiles > *')
+  await expect(tiles).toHaveCount(4)
+  await expect(tiles.nth(3)).toContainText('kcal dépensées au total')
+  // Visible letters P/G/L carry the full name for screen readers (sr-only, so present in the text).
+  await expect(page.locator('.macro-avg')).toContainText(/Pprotéines [\d\s,]+ g ·\s+Gglucides [\d\s,]+ g ·\s+Llipides [\d\s,]+ g par jour noté/)
+  if (info.project.name === 'desktop') {
+    await expect(page.locator('.chart')).toHaveCount(4)
+    await expect(page.getByRole('tablist', { name: 'Mesure' })).toHaveCount(0)
+  } else {
+    // Phones: one chart, the metric picked with pills, kept when coming back to the tab.
+    await expect(page.locator('.chart')).toHaveCount(1)
+    await page.getByRole('tab', { name: 'Lipides' }).click()
+    await expect(page.locator('.chart')).toHaveCount(1)
+    await expect(page.locator('.chart')).toContainText('Lipides')
+    await page.getByRole('tab', { name: 'Jour', exact: true }).click()
+    await page.getByRole('tab', { name: 'Historique' }).click()
+    await expect(page.locator('.chart')).toContainText('Lipides')
+    await page.getByRole('tab', { name: 'Calories' }).click()
+  }
   await page.getByRole('tab', { name: '30 jours' }).click()
   await page.locator('.chart .hit').last().focus()
   await expect(page.locator('.tooltip').first()).toContainText('objectif')
