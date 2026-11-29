@@ -2,7 +2,7 @@
 import Sheet from './Sheet.vue'
 import { computed, reactive, ref } from 'vue'
 import { api, type Dish, type Slot } from '../api'
-import { SLOTS, fmtPortions, r0, r1, slotNow } from '../format'
+import { fmt, fmt1, fmtPortions, slotNow, SLOTS } from '../format'
 import { num, valid } from '../numbers'
 
 // `dish`: preselected when opened from a dish's Manger button.
@@ -70,7 +70,7 @@ async function save() {
           <button v-for="d in available" :key="d.id" type="button" class="flex items-baseline justify-between gap-3 py-2.5 text-left" @click="pick(d)">
             <b class="text-highlighted">{{ d.name }}</b>
             <span class="text-sm num" :class="d.kind === 'batch' && (d.portions_left ?? 0) <= 1 ? 'text-error' : 'text-muted'">
-              {{ r0(d.kcal) }} kcal · {{ d.kind === 'batch' ? `${fmtPortions(d.portions_left ?? 0)} portion(s)` : 'récurrent' }}
+              {{ fmt(d.kcal) }} kcal · {{ d.kind === 'batch' ? `${fmtPortions(d.portions_left ?? 0)} portion(s)` : 'récurrent' }}
             </span>
           </button>
         </div>
@@ -91,7 +91,7 @@ async function save() {
     <div v-else class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted p-3">
       <div>
         <div class="font-bold text-highlighted">{{ dish.name }}</div>
-        <div class="text-sm text-muted num">{{ r0(dish.kcal * qty) }} kcal · P {{ r1(dish.protein * qty) }} · G {{ r1(dish.carbs * qty) }} · L {{ r1(dish.fat * qty) }}</div>
+        <div class="text-sm text-muted num">{{ fmt(dish.kcal * qty) }} kcal · P {{ fmt1(dish.protein * qty) }} · G {{ fmt1(dish.carbs * qty) }} · L {{ fmt1(dish.fat * qty) }}</div>
       </div>
       <UFieldGroup>
         <UButton color="neutral" variant="soft" icon="i-iconoir-minus" aria-label="Une demi-portion de moins" :disabled="qty <= 0.5" @click="qty -= 0.5" />

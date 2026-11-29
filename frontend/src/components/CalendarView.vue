@@ -4,7 +4,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
-import { iso, parse, r0, r1 } from '../format'
+import { fmt, fmt1, iso, parse } from '../format'
 
 const props = defineProps<{ today: string; revision: number }>()
 const emit = defineEmits<{ open: [day: string] }>()
@@ -84,13 +84,12 @@ const STATE_COLOR: Record<State, string> = {
   empty: 'var(--ui-border-accented)', future: 'transparent', under: 'var(--ui-info)', target: 'var(--ui-success)', over: 'var(--ui-error)',
 }
 const long = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-const fmt = (v: number) => r0(v).toLocaleString('fr-FR')
 function label(c: Cell) {
   const t = c.total
   if (!t) return `${long(c.day)} : ${STATE_LABEL[c.state]}`
   if (t.kcal <= 0) return `${long(c.day)} : aucun repas noté, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées`
   const act = t.activity_count ? `, ${t.activity_count} activité(s), ${fmt(t.burned)} kcal dépensées` : ''
-  return `${long(c.day)} : ${fmt(t.kcal)} kcal sur ${fmt(t.goal_kcal)}, ${STATE_LABEL[c.state]}; protéines ${r0(t.protein)} g, glucides ${r0(t.carbs)} g, lipides ${r0(t.fat)} g${act}`
+  return `${long(c.day)} : ${fmt(t.kcal)} kcal sur ${fmt(t.goal_kcal)}, ${STATE_LABEL[c.state]}; protéines ${fmt(t.protein)} g, glucides ${fmt(t.carbs)} g, lipides ${fmt(t.fat)} g${act}`
 }
 const pct = (v: number, goal: number) => `${Math.min(100, goal > 0 ? (v / goal) * 100 : 0)}%`
 
@@ -165,7 +164,8 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
       </div>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
         <span v-for="s in (['under', 'target', 'over'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
-        <span><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
+        <!-- Macro bars are only drawn in the cells on wider screens. -->
+        <span class="cal-legend-macros hidden sm:inline"><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
       </div>
     </UCard>
 
@@ -176,7 +176,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
       </div>
       <template v-if="detail.total">
         <p v-if="detail.total.kcal > 0" class="mt-1 num"><b class="text-lg text-highlighted">{{ fmt(detail.total.kcal) }}</b> <span class="text-muted">/ {{ fmt(detail.total.goal_kcal) }} kcal</span></p>
-        <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ r1(detail.total.protein) }} g · G {{ r1(detail.total.carbs) }} g · L {{ r1(detail.total.fat) }} g</p>
+        <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ fmt1(detail.total.protein) }} g · G {{ fmt1(detail.total.carbs) }} g · L {{ fmt1(detail.total.fat) }} g</p>
         <p v-if="detail.total.activity_count" class="text-sm text-muted num">{{ detail.total.activity_count }} activité(s), {{ fmt(detail.total.burned) }} kcal dépensées</p>
       </template>
       <UButton class="mt-3" block variant="soft" icon="i-iconoir-calendar" @click="emit('open', detail.day)">Ouvrir la journée</UButton>

@@ -14,7 +14,10 @@ export const today = () => iso(new Date())
 
 export const r0 = (n: number) => Math.round(n || 0)
 export const r1 = (n: number) => Math.round((n || 0) * 10) / 10
+/** Display: whole number with French digit grouping ("1 757"). */
 export const fmt = (n: number) => r0(n).toLocaleString('fr-FR')
+/** Display: one decimal with a French decimal comma ("18,6"). */
+export const fmt1 = (n: number) => r1(n).toLocaleString('fr-FR')
 
 /** Slot matching the current time of day (same thresholds as the original artifact). */
 export function slotNow(): Slot {

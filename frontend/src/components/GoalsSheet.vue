@@ -2,7 +2,7 @@
 import Sheet from './Sheet.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
-import { r0 } from '../format'
+import { fmt, r0 } from '../format'
 import { isBlank, num, valid } from '../numbers'
 
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -53,7 +53,7 @@ async function save() {
         <UFormField label="Lipides g"><UInput v-model="f.fat" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>
       </div>
     <p v-if="fromMacros !== null" class="text-sm text-muted num">
-      Les macros font {{ fromMacros }} kcal.
+      Les macros font {{ fmt(fromMacros) }} kcal.
       <UButton v-if="fromMacros !== num(f.kcal)" variant="link" size="sm" class="p-0" @click="f.kcal = fromMacros">Utiliser cette valeur</UButton>
     </p>
     <UFormField label="Poids (kg), pour estimer les activités"><UInput v-model="f.weight_kg" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>

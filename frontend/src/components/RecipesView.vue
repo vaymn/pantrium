@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useToast } from '@nuxt/ui/composables/useToast'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
-import { fmtPortions, fmtQty, perLabel, r0, r1 } from '../format'
+import { fmt, fmt1, fmtPortions, fmtQty, perLabel } from '../format'
 import IngredientSheet from './IngredientSheet.vue'
 import RecipeDetail from './RecipeDetail.vue'
 import RecipeSheet from './RecipeSheet.vue'
@@ -11,7 +12,8 @@ const emit = defineEmits<{ cooked: [] }>()
 const recipes = ref<Recipe[]>([])
 const ingredients = ref<Ingredient[]>([])
 const error = ref('')
-const notice = ref('')
+// Confirmations are toasts: they go away by themselves.
+const toast = useToast()
 // undefined = closed, null = new
 const recipeOpen = ref<Recipe | null | undefined>(undefined)
 const ingredientOpen = ref<Ingredient | null | undefined>(undefined)
@@ -32,7 +34,12 @@ onMounted(load)
 
 function cooked(d: Dish) {
   detail.value = null
-  notice.value = `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats (${r0(d.kcal)} kcal la portion).`
+  toast.add({
+    title: `${d.name} : ${fmtPortions(d.portions ?? 0)} portions ajoutées à tes plats`,
+    description: `${fmt(d.kcal)} kcal la portion`,
+    icon: 'i-iconoir-check-circle',
+    color: 'success',
+  })
   error.value = ''
   emit('cooked')
 }
@@ -58,7 +65,6 @@ async function onIngredientSaved(ing: Ingredient | null) {
 <template>
   <section class="flex flex-col gap-4">
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
-    <UAlert v-if="notice" color="success" variant="soft" :title="notice" icon="i-iconoir-check-circle" />
 
     <div class="recipes-grid">
       <div class="col">
@@ -68,9 +74,9 @@ async function onIngredientSaved(ing: Ingredient | null) {
         </div>
         <UEmpty v-if="!recipes.length" variant="soft" icon="i-iconoir-book" description="Aucune recette. Une recette liste des ingrédients avec leurs quantités ; la cuisiner crée un plat en portions." />
         <UCard v-for="r in recipes" :key="r.id" class="recipe">
-          <button type="button" class="flex w-full flex-col text-left" @click="notice = ''; detail = r">
+          <button type="button" class="flex w-full flex-col text-left" @click="detail = r">
             <b class="text-highlighted">{{ r.name }}</b>
-            <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ r0(r.per_portion.kcal) }} kcal · P {{ r1(r.per_portion.protein) }} · G {{ r1(r.per_portion.carbs) }} · L {{ r1(r.per_portion.fat) }} / portion</span>
+            <span class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ fmt(r.per_portion.kcal) }} kcal · P {{ fmt1(r.per_portion.protein) }} · G {{ fmt1(r.per_portion.carbs) }} · L {{ fmt1(r.per_portion.fat) }} / portion</span>
             <span class="text-sm italic text-muted">{{ r.items.map((i) => `${fmtQty(i.quantity, i.unit)} ${i.ingredient}`).join(', ') || 'Aucun ingrédient' }}</span>
           </button>
           <details v-if="r.steps.length || r.description" class="steps mt-2">
@@ -81,7 +87,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
             <p v-if="r.description" class="mt-2 whitespace-pre-line text-sm text-muted"><b v-if="r.steps.length">Remarques : </b>{{ r.description }}</p>
           </details>
           <div class="mt-3 flex flex-wrap gap-2">
-            <UButton size="sm" variant="soft" icon="i-iconoir-fire-flame" :disabled="!r.items.length" @click="notice = ''; detail = r">Je cuisine</UButton>
+            <UButton size="sm" variant="soft" icon="i-iconoir-fire-flame" :disabled="!r.items.length" @click="detail = r">Je cuisine</UButton>
             <UButton size="sm" variant="ghost" color="neutral" icon="i-iconoir-edit-pencil" :aria-label="`Modifier ${r.name}`" @click="recipeOpen = r" />
           </div>
         </UCard>
@@ -96,7 +102,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
         <UCard v-else>
           <button v-for="i in ingredients" :key="i.id" type="button" class="ingrow" @click="ingredientOpen = i">
             <b class="text-highlighted">{{ i.name }}</b>
-            <span class="text-sm text-muted num">{{ r0(i.kcal) }} kcal · P {{ r1(i.protein) }} · G {{ r1(i.carbs) }} · L {{ r1(i.fat) }} / {{ perLabel(i.unit) }}</span>
+            <span class="text-sm text-muted num">{{ fmt(i.kcal) }} kcal · P {{ fmt1(i.protein) }} · G {{ fmt1(i.carbs) }} · L {{ fmt1(i.fat) }} / {{ perLabel(i.unit) }}</span>
           </button>
         </UCard>
       </div>
