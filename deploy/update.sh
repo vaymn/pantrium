@@ -16,6 +16,8 @@
 # A first install takes PANTRIUM_DOMAIN and PANTRIUM_TLS_INTERNAL=yes|no from the environment
 # (else install.sh asks).
 set -euo pipefail
+# Errors inside $( ) must stop the script too (a failed pg_dump would otherwise go unnoticed).
+shopt -s inherit_errexit
 
 prefix=/opt/pantrium
 prev=/opt/pantrium.prev
@@ -33,9 +35,10 @@ installed() { if [ -f "$prefix/VERSION" ]; then norm "$(cat "$prefix/VERSION")";
 
 github() { # github <path> [curl args...]: GitHub API call with the token when there is one
   local path=$1; shift
-  local auth=()
-  [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
-  curl -fsSL --retry 2 "${auth[@]}" -H "X-GitHub-Api-Version: 2022-11-28" "$@" "https://api.github.com/repos/$PANTRIUM_REPO$path"
+  # The token goes to curl through stdin, never on the command line (visible in ps).
+  local cfg=""
+  [ -n "${GITHUB_TOKEN:-}" ] && cfg="header = \"Authorization: Bearer $GITHUB_TOKEN\""
+  printf '%s\n' "$cfg" | curl -fsSL --retry 2 --config - -H "X-GitHub-Api-Version: 2022-11-28" "$@" "https://api.github.com/repos/$PANTRIUM_REPO$path"
 }
 
 release_json() { # release_json [tag]
@@ -45,20 +48,27 @@ release_json() { # release_json [tag]
 
 download_asset() { # download_asset <release json> <asset name> <dest>
   local id
-  id=$(jq -r --arg n "$2" '.assets[] | select(.name == $n) | .id' <<<"$1")
+  id=$(jq -r --arg n "$2" '.assets[]? | select(.name == $n) | .id' <<<"$1")
   [ -n "$id" ] || die "fichier $2 absent de la release"
   github "/releases/assets/$id" -H "Accept: application/octet-stream" -o "$3"
 }
 
 # The server answers on PANTRIUM_BIND (127.0.0.1:8080 by default) with its compiled version.
-wait_healthy() { # wait_healthy <expected version>
+wait_healthy() { # wait_healthy <expected version> [any]: "any" also accepts a build without a version
   local bind url body
   bind=$(sed -n 's/^PANTRIUM_BIND=//p' "$env_file" 2>/dev/null | tail -n 1)
   bind=${bind:-127.0.0.1:8080}
   url="http://${bind/0.0.0.0/127.0.0.1}/api/health"
   for _ in $(seq 30); do
     body=$(curl -fsS --max-time 2 "$url" 2>/dev/null || true)
-    if [ -n "$body" ] && [ "$(jq -r .version <<<"$body" 2>/dev/null)" = "$1" ]; then return 0; fi
+    if [ -n "$body" ]; then
+      local got
+      got=$(jq -r '.version // "null"' <<<"$body" 2>/dev/null || echo "")
+      [ "$got" = "$1" ] && return 0
+      # Rolling back to an install from before 0.9.0 (no VERSION file, or a build reporting no
+      # version): ok is enough.
+      if [ "${2:-}" = any ] && { [ -z "$1" ] || [ "$got" = null ]; } && [ "$(jq -r .ok <<<"$body")" = true ]; then return 0; fi
+    fi
     sleep 1
   done
   echo "réponse de $url : ${body:-aucune}" >&2
@@ -70,7 +80,9 @@ db_name() { sed -n 's|^DATABASE_URL=.*/\([^/?]*\).*$|\1|p' "$env_file" | tail -n
 dump_db() { # dump_db <label> -> prints the dump path
   local f
   f="$backups/pre-update-$1-$(date +%F-%H%M%S).dump"
-  runuser -u pantrium -- bash -c "umask 077; set -a; . $env_file; pg_dump -Fc --dbname=\"\$DATABASE_URL\" -f '$f'" >&2
+  runuser -u pantrium -- bash -c "umask 077; set -a; . $env_file; pg_dump -Fc --dbname=\"\$DATABASE_URL\" -f '$f'" >&2 \
+    || die "pg_dump a échoué : mise à jour annulée, rien n'a été modifié"
+  [ -s "$f" ] || die "dump vide ($f) : mise à jour annulée, rien n'a été modifié"
   # Kept apart from the nightly rotation (pantrium-*.dump): the last $keep_dumps only.
   ls -1t "$backups"/pre-update-*.dump | tail -n +$((keep_dumps + 1)) | xargs -r rm --
   echo "$f"
@@ -80,9 +92,11 @@ restore_db() { # restore_db <dump>: recreates the database, so tables added by a
   local db
   db=$(db_name)
   [ -n "$db" ] || die "nom de base introuvable dans $env_file"
-  runuser -u postgres -- dropdb --if-exists "$db"
-  runuser -u postgres -- createdb -O pantrium "$db"
-  runuser -u pantrium -- bash -c "set -a; . $env_file; pg_restore --no-owner --dbname=\"\$DATABASE_URL\" '$1'"
+  # --force: the nightly backup or a psql session may still be connected.
+  runuser -u postgres -- dropdb --if-exists --force "$db" \
+    && runuser -u postgres -- createdb -O pantrium "$db" \
+    && runuser -u pantrium -- bash -c "set -a; . $env_file; pg_restore --no-owner --exit-on-error --dbname=\"\$DATABASE_URL\" '$1'" \
+    || die "restauration de la base impossible ; service arrêté. À la main : recréer la base $db (dropdb --force, createdb -O pantrium) puis pg_restore --no-owner $1 en tant que pantrium, remettre $prev à la place de $prefix et systemctl start pantrium"
 }
 
 # Puts the previous version back: binaries and static files, then the database as dumped just
@@ -91,24 +105,30 @@ rollback() {
   [ -d "$prev" ] || die "aucune version précédente dans $prev"
   local dump=""
   [ -f "$prev/DUMP" ] && dump=$(cat "$prev/DUMP")
+  # Check before stopping anything.
+  if [ -n "$dump" ] && [ ! -s "$dump" ]; then die "dump $dump introuvable : rien n'a été modifié"; fi
   systemctl stop pantrium
   if [ -n "$dump" ]; then
-    [ -f "$dump" ] || die "dump $dump introuvable : rien n'a été modifié"
     say "restauration de la base ($dump)"
     restore_db "$dump"
   fi
-  say "retour à $(cat "$prev/VERSION" 2>/dev/null || echo '?')"
+  say "retour à $(cat "$prev/VERSION" 2>/dev/null || echo 'version inconnue')"
   rm -rf "$prefix.failed" && mv "$prefix" "$prefix.failed"
   mv "$prev" "$prefix"
   rm -f "$prefix/DUMP"
-  # The previous version installed its own copy of this script and units; the current ones are fine.
+  # The previous version's systemd units, saved with it (pantrium-update itself stays the newest).
+  if [ -d "$prefix/units" ]; then
+    install -m 0644 "$prefix"/units/* /etc/systemd/system/
+    rm -rf "$prefix/units"
+    systemctl daemon-reload
+  fi
   systemctl reset-failed pantrium 2>/dev/null || true
   systemctl start pantrium
   local v
   v=$(installed)
-  if wait_healthy "$v"; then
+  if wait_healthy "$v" any; then
     rm -rf "$prefix.failed"
-    say "version $v rétablie"
+    say "version ${v:-précédente} rétablie"
   else
     die "la version précédente ne répond pas non plus : journalctl -u pantrium -n 50"
   fi
@@ -158,6 +178,7 @@ main() {
   fi
 
   if [ "$mode" = check ]; then
+    [ -z "$file" ] || die "--check interroge GitHub : pas de --file"
     echo "installée : ${current:-aucune}"
     echo "disponible : $latest"
     [ "$current" = "$latest" ] && echo "à jour" || echo "mise à jour disponible : pantrium-update"
@@ -192,8 +213,9 @@ main() {
     return
   fi
 
-  # First install: nothing to save or roll back.
-  if [ -z "$current" ] || [ ! -f "$env_file" ]; then
+  # First install: nothing to save or roll back. An install without VERSION (before 0.9.0)
+  # is upgraded like any other.
+  if [ ! -f "$env_file" ]; then
     say "première installation de $new"
     "$work/rel/deploy/install.sh"
     wait_healthy "$new" || die "le serveur ne répond pas : journalctl -u pantrium -n 50"
@@ -201,6 +223,7 @@ main() {
     return
   fi
 
+  current=${current:-inconnue}
   say "mise à jour $current -> $new"
   say "sauvegarde de la base"
   local dump
@@ -209,6 +232,9 @@ main() {
   rm -rf "$prev"
   cp -a "$prefix" "$prev"
   echo "$dump" > "$prev/DUMP"
+  mkdir -p "$prev/units"
+  cp /etc/systemd/system/pantrium.service /etc/systemd/system/pantrium-backup.service \
+    /etc/systemd/system/pantrium-backup.timer "$prev/units/"
 
   if "$work/rel/deploy/install.sh" && wait_healthy "$new"; then
     say "Pantrium $new installé (retour possible : pantrium-update --rollback)"

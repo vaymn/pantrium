@@ -104,7 +104,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ -f "$here/../update.sh" ]; then
   cp "$here/../update.sh" "$upd"
 elif ! $dry; then
-  curl -fsSL -H "Authorization: Bearer $token" -H "Accept: application/vnd.github.raw" \
+  # Token through stdin, not the command line (visible in ps).
+  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsSL --config - -H "Accept: application/vnd.github.raw" \
     "https://api.github.com/repos/$repo/contents/deploy/update.sh" -o "$upd" || die "téléchargement de update.sh impossible (token ?)"
 fi
 printf 'PANTRIUM_REPO=%s\nGITHUB_TOKEN=%s\n' "$repo" "$token" > "$cfg"
