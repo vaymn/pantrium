@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
-import { addDays, fmt, parse, r0, r1 } from '../format'
+import { addDays, fmt, fmt1, parse } from '../format'
 import BarChart from './BarChart.vue'
 import type { TableColumn, TabsItem } from '@nuxt/ui'
 
-const g = (v: number) => r1(v).toLocaleString('fr-FR')
 
 // `revision` changes whenever data was saved elsewhere (goals, meals...): reload then.
 const props = defineProps<{ today: string; revision: number }>()
@@ -46,22 +45,22 @@ const stats = computed(() => ({
 
 const series = (v: (d: DayTotal) => number, g: (d: DayTotal) => number) => days.value.map((d) => ({ day: d.day, value: v(d), goal: g(d) }))
 const tiles = computed(() => [
-  { label: 'Moyenne', value: r0(stats.value.kcal).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
-  { label: "Écart à l'objectif", value: (stats.value.gap > 0 ? '+' : '') + r0(stats.value.gap).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
+  { label: 'Moyenne', value: fmt(stats.value.kcal), unit: 'kcal / jour noté' },
+  { label: "Écart à l'objectif", value: (stats.value.gap > 0 ? '+' : '') + fmt(stats.value.gap), unit: 'kcal / jour noté' },
   { label: 'Jours notés', value: `${logged.value.length} / ${days.value.length}`, unit: '' },
   { label: 'Activité', value: fmt(stats.value.burned), unit: 'kcal dépensées / jour' },
-  { label: 'Protéines', value: `${g(stats.value.protein)} g`, unit: '/ jour noté' },
-  { label: 'Glucides', value: `${g(stats.value.carbs)} g`, unit: '/ jour noté' },
-  { label: 'Lipides', value: `${g(stats.value.fat)} g`, unit: '/ jour noté' },
+  { label: 'Protéines', value: `${fmt1(stats.value.protein)} g`, unit: '/ jour noté' },
+  { label: 'Glucides', value: `${fmt1(stats.value.carbs)} g`, unit: '/ jour noté' },
+  { label: 'Lipides', value: `${fmt1(stats.value.fat)} g`, unit: '/ jour noté' },
 ])
 const rows = computed(() => [...days.value].reverse())
 const columns: TableColumn<DayTotal>[] = [
   { accessorKey: 'day', header: 'Jour', cell: ({ row }) => short(row.original.day) },
   { accessorKey: 'kcal', header: 'kcal', cell: ({ row }) => fmt(row.original.kcal) },
   { accessorKey: 'goal_kcal', header: 'Objectif', cell: ({ row }) => fmt(row.original.goal_kcal) },
-  { accessorKey: 'protein', header: 'Prot. g', cell: ({ row }) => g(row.original.protein) },
-  { accessorKey: 'carbs', header: 'Gluc. g', cell: ({ row }) => g(row.original.carbs) },
-  { accessorKey: 'fat', header: 'Lip. g', cell: ({ row }) => g(row.original.fat) },
+  { accessorKey: 'protein', header: 'Prot. g', cell: ({ row }) => fmt1(row.original.protein) },
+  { accessorKey: 'carbs', header: 'Gluc. g', cell: ({ row }) => fmt1(row.original.carbs) },
+  { accessorKey: 'fat', header: 'Lip. g', cell: ({ row }) => fmt1(row.original.fat) },
   { accessorKey: 'burned', header: 'Activité', cell: ({ row }) => fmt(row.original.burned) },
 ]
 const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
