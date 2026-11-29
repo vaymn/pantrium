@@ -63,6 +63,8 @@ body { -webkit-tap-highlight-color: transparent; }
 
 /* History and recipes grids. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.tiles.four { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 640px) { .tiles.four { grid-template-columns: repeat(4, 1fr); } }
 .charts3 { display: grid; grid-template-columns: 1fr; gap: 16px; }
 .recipes-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
 @media (min-width: 960px) { .charts3 { grid-template-columns: repeat(3, 1fr); } .recipes-grid { grid-template-columns: 3fr 2fr; } }
@@ -110,3 +112,4 @@ body { -webkit-tap-highlight-color: transparent; }
 input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 9999px; vertical-align: 0.05rem; }
