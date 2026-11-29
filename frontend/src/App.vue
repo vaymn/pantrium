@@ -47,6 +47,8 @@ const adding = ref<'meal' | 'activity' | 'goals' | null>(null)
 // Dish preselected in the add-meal form (Manger in the dish list).
 const eating = ref<Dish | null>(null)
 function eatDish(d: Dish) {
+  // The Plats tab shows no date: eating from it is for today, not the day last viewed.
+  if (view.value === 'dishes') day.value = now.value
   eating.value = d
   adding.value = 'meal'
 }
@@ -74,6 +76,7 @@ const groups = computed(() =>
 
 async function load() {
   if (!user.value) return
+  if (view.value === 'dishes') return loadDishes()
   const d = day.value
   try {
     const [s, w, ds] = await Promise.all([api.day(d), api.range(addDays(d, -6), d), api.dishes()])
@@ -84,6 +87,16 @@ async function load() {
     error.value = ''
   } catch {
     if (d === day.value) error.value = "Impossible de joindre l'API."
+  }
+}
+
+// The Plats tab only needs the dishes.
+async function loadDishes() {
+  try {
+    dishes.value = await api.dishes()
+    error.value = ''
+  } catch {
+    error.value = "Impossible de joindre l'API."
   }
 }
 
