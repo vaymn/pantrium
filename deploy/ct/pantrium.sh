@@ -74,9 +74,13 @@ if $dry; then
   tpl=debian-13-standard_13.1-2_amd64.tar.zst
 else
   pveam update >/dev/null
-  tpl=$(pveam available --section system | awk '/debian-13-standard/ {print $2}' | sort -V | tail -n 1)
+  # The host's architecture only: the catalogue also lists other ones (an arm64 rootfs on an
+  # amd64 host fails at start with "Exec format error").
+  arch=$(dpkg --print-architecture)
+  tpl=$(pveam available --section system | awk -v a="_${arch}.tar" '$2 ~ /^debian-13-standard_/ && index($2, a) {print $2}' | sort -V | tail -n 1)
 fi
-[ -n "$tpl" ] || die "template Debian 13 introuvable (pveam available --section system)"
+[ -n "$tpl" ] || die "template Debian 13 pour ${arch:-cette architecture} introuvable (pveam available --section system)"
+echo "template : $tpl"
 if $dry || ! pveam list "$tpl_storage" | grep -qF "$tpl"; then
   run pveam download "$tpl_storage" "$tpl"
 fi
