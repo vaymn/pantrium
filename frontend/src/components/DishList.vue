@@ -46,17 +46,38 @@ function measure() {
   // row is what tells that there is more.
   maxHeight.value = `${third.offsetTop + third.offsetHeight - el.offsetTop + 28}px`
 }
+// Re-measured when the list or any row changes size (width, web font loaded, a longer name).
 let ro: ResizeObserver | null = null
+function observe() {
+  if (!ro || !list.value) return
+  ro.disconnect()
+  ro.observe(list.value)
+  list.value.querySelectorAll('.dishrow').forEach((r) => ro!.observe(r))
+}
 onMounted(() => {
   measure()
   ro = new ResizeObserver(() => measure())
-  if (list.value) ro.observe(list.value)
+  observe()
+  document.fonts?.ready.then(measure)
 })
 onBeforeUnmount(() => ro?.disconnect())
 watch(
   () => [props.dishes, props.manage],
-  () => nextTick(measure),
+  () =>
+    nextTick(() => {
+      measure()
+      observe()
+      onScroll()
+    }),
 )
+
+// The fade at the bottom says there is more; it goes once scrolled to the end.
+const more = ref(false)
+function onScroll() {
+  const el = list.value
+  more.value = !!el && !!maxHeight.value && el.scrollTop + el.clientHeight < el.scrollHeight - 1
+}
+watch(maxHeight, () => nextTick(onScroll))
 </script>
 
 <template>
@@ -69,7 +90,16 @@ watch(
       </div>
     </template>
     <p v-if="!dishes.length" class="text-sm text-muted">Aucun plat. Crée un meal prep (ex. une soupe en 6 portions) ou un plat que tu refais souvent.</p>
-    <div ref="list" class="dishlist" :class="{ scroll: !!maxHeight }" :style="maxHeight ? { maxHeight } : undefined" :tabindex="maxHeight ? 0 : undefined" :aria-label="maxHeight ? 'Mes plats (défile)' : undefined">
+    <div
+      ref="list"
+      class="dishlist"
+      :class="{ scroll: !!maxHeight, more }"
+      :style="maxHeight ? { maxHeight } : undefined"
+      :tabindex="maxHeight ? 0 : undefined"
+      :role="maxHeight ? 'region' : undefined"
+      :aria-label="maxHeight ? 'Mes plats, liste qui défile' : undefined"
+      @scroll.passive="onScroll"
+    >
       <div v-for="d in dishes" :key="d.id" class="dishrow" :class="{ out: !d.available }">
         <button type="button" class="info" @click="emit('open', d)">
           <b class="text-highlighted">{{ d.name }}</b>

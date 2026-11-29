@@ -454,7 +454,7 @@ test('dishes: three on the day view, managed in the Plats tab', async ({ page },
 
   // Above the week chart.
   const order = await page.locator('.area-week').evaluate((el) => [...el.children].map((c) => c.classList.contains('dishes') ? 'dishes' : c.classList.contains('week') ? 'week' : '?'))
-  expect(order.indexOf('dishes')).toBeLessThan(order.indexOf('week'))
+  expect(order).toEqual(['dishes', 'week'])
 
   // Three rows visible, the rest scrolls inside the list (not the page).
   const box = await day.locator('.dishlist').evaluate((el) => {
@@ -467,24 +467,39 @@ test('dishes: three on the day view, managed in the Plats tab', async ({ page },
   expect(box.rows).toBeGreaterThanOrEqual(5)
   expect(box.inside).toBe(3)
   expect(box.scrolls).toBe(true)
+  // Faded while there is more below; not once scrolled to the end.
+  const list = day.locator('.dishlist')
+  await expect(list).toHaveClass(/\bmore\b/)
+  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+  await expect(list).not.toHaveClass(/\bmore\b/)
 
   // No stock buttons on the day view; the stock is shown read-only.
   await expect(day.getByRole('button', { name: /Une portion de (moins|plus)/ })).toHaveCount(0)
   await expect(day.locator('.dishrow', { hasText: `Plat 1 ${id}` })).toContainText('4/4')
   await page.screenshot({ path: info.outputPath('day-dishes.png'), fullPage: true })
 
-  // "Gérer" opens the Plats tab: stock adjustable there, dishes created there.
+  // Looking at yesterday, then "Gérer" opens the Plats tab: stock adjustable there, dishes created there.
+  await page.getByRole('button', { name: 'Jour précédent' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hier')
   await day.getByRole('button', { name: 'Gérer' }).click()
   await expect(page.getByRole('tab', { name: 'Plats' })).toHaveAttribute('data-state', 'active')
   const row = page.locator('.dishrow', { hasText: `Plat 1 ${id}` })
   await row.getByRole('button', { name: `Une portion de moins pour Plat 1 ${id}` }).click()
   await expect(row).toContainText('3/4')
+  // The Plats tab lists everything, without the day view's scroll box.
+  await expect(page.locator('.dishlist')).not.toHaveClass(/\bscroll\b/)
   await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.screenshot({ path: info.outputPath('dishes-tab.png'), fullPage: true })
 
-  // Back on the day view, the stock change shows there too.
+  // Eating from the Plats tab is for today, not the day last viewed.
+  await page.locator('.dishrow', { hasText: `Plat 2 ${id}` }).getByRole('button', { name: 'Manger' }).click()
+  await expect(page.getByRole('dialog', { name: 'Ajouter un repas' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Back on the day view (today), the stock change shows there too.
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Aujourd'hui")
   await expect(page.locator('.area-week .dishrow', { hasText: `Plat 1 ${id}` })).toContainText('3/4')
 })
