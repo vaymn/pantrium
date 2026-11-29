@@ -13,8 +13,7 @@
 #
 # Configuration: /etc/pantrium-update.env (root only), PANTRIUM_REPO=owner/name and
 # GITHUB_TOKEN=<fine-grained token, contents:read> while the repository is private.
-# A first install takes PANTRIUM_DOMAIN and PANTRIUM_TLS_INTERNAL=yes|no from the environment
-# (else install.sh asks).
+# A first install takes PANTRIUM_DOMAIN from the environment (else install.sh asks).
 set -euo pipefail
 # Errors inside $( ) must stop the script too (a failed pg_dump would otherwise go unnoticed).
 shopt -s inherit_errexit
@@ -53,7 +52,7 @@ download_asset() { # download_asset <release json> <asset name> <dest>
   github "/releases/assets/$id" -H "Accept: application/octet-stream" -o "$3"
 }
 
-# The server answers on PANTRIUM_BIND (127.0.0.1:8080 by default) with its compiled version.
+# The server answers on PANTRIUM_BIND (0.0.0.0:80 once installed) with its compiled version.
 wait_healthy() { # wait_healthy <expected version> [any]: "any" also accepts a build without a version
   local bind url body
   bind=$(sed -n 's/^PANTRIUM_BIND=//p' "$env_file" 2>/dev/null | tail -n 1)

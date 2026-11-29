@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # Installs or upgrades Pantrium inside a Debian 13 LXC container. Run as root from an
 # extracted release archive:  tar xzf pantrium-<v>.tar.gz && cd pantrium-<v> && ./deploy/install.sh
-# Safe to re-run: the first run asks for the domain and TLS mode, later runs only replace
-# binaries and static files, then restart (migrations run at startup).
-# Non-interactive first run (used by deploy/ct/pantrium.sh): PANTRIUM_DOMAIN=<domain> and
-# PANTRIUM_TLS_INTERNAL=yes|no.
+# Safe to re-run: the first run asks for the domain, later runs only replace binaries and
+# static files, then restart (migrations run at startup).
+# Non-interactive first run (used by deploy/ct/pantrium.sh): PANTRIUM_DOMAIN=<domain>.
+# Plain HTTP on port 80, local network only: no reverse proxy, no certificate.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 src=$(cd "$(dirname "$0")/.." && pwd)
 prefix=/opt/pantrium
 env_file=/etc/pantrium.env
-caddyfile=/etc/caddy/Caddyfile
-marker="# Managed by Pantrium install.sh"
 
 first_install=false
 if [ ! -f "$env_file" ]; then
@@ -24,14 +22,11 @@ if [ ! -f "$env_file" ]; then
     domain=$(echo "$domain" | tr -d '[:space:]')
     if ! [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then echo "Domaine invalide." >&2; domain=""; fi
   done
-  internal=${PANTRIUM_TLS_INTERNAL:-}
-  [ -n "$internal" ] || read -rp "Réseau fermé, certificat interne Caddy (tls internal) ? [O/n] " internal
-  case "${internal:-o}" in [nN]*) tls_line="" ;; *) tls_line="tls internal" ;; esac
 fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq </dev/null
-apt-get install -y -qq postgresql caddy curl jq </dev/null >/dev/null
+apt-get install -y -qq postgresql curl jq </dev/null >/dev/null
 
 # The package may leave the cluster stopped (or, on some images, not created): make sure it
 # runs before talking to it.
@@ -72,29 +67,29 @@ if $first_install; then
   tmp=$(mktemp /etc/pantrium.env.XXXXXX)
   cat > "$tmp" <<ENV
 DATABASE_URL=postgres://pantrium:$password@localhost:5432/pantrium
-PANTRIUM_BIND=127.0.0.1:8080
+PANTRIUM_BIND=0.0.0.0:80
 PANTRIUM_STATIC_DIR=$prefix/static
 PANTRIUM_TZ=Europe/Paris
-PANTRIUM_SECURE_COOKIE=true
-PANTRIUM_ALLOWED_HOSTS=$domain
+PANTRIUM_SECURE_COOKIE=false
+# Hosts accepted by /mcp: the domain and the container's addresses (edit if the IP changes).
+PANTRIUM_ALLOWED_HOSTS=$domain,$(hostname -I 2>/dev/null | xargs | tr ' ' ','),localhost,127.0.0.1
 RUST_LOG=info
 ENV
   chown root:pantrium "$tmp" && chmod 0640 "$tmp" && mv "$tmp" "$env_file"
-
-  # The domain is written into the Caddyfile: Caddy never sees /etc/pantrium.env (DB password).
-  if [ ! -f "$caddyfile" ] || ! grep -qF "$marker" "$caddyfile"; then
-    [ -f "$caddyfile" ] && cp "$caddyfile" "$caddyfile.bak"
-    sed -e "s|__DOMAIN__|$domain|" -e "s|__TLS__|$tls_line|" "$src/deploy/Caddyfile" > "$caddyfile"
-  fi
 fi
-# Older versions passed the whole env file to Caddy.
+# Installs from before plain HTTP ran Caddy on port 80: stop it, it is no longer used.
 rm -f /etc/systemd/system/caddy.service.d/pantrium.conf
+if systemctl list-unit-files caddy.service >/dev/null 2>&1 && systemctl is-enabled --quiet caddy 2>/dev/null; then
+  systemctl disable --now caddy.service >/dev/null 2>&1 || true
+fi
+if grep -q '^PANTRIUM_BIND=127.0.0.1:8080$' "$env_file"; then
+  sed -i -e 's|^PANTRIUM_BIND=127.0.0.1:8080$|PANTRIUM_BIND=0.0.0.0:80|' -e 's|^PANTRIUM_SECURE_COOKIE=true$|PANTRIUM_SECURE_COOKIE=false|' "$env_file"
+fi
 
 install -m 0644 "$src/deploy/pantrium.service" "$src/deploy/pantrium-backup.service" "$src/deploy/pantrium-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now pantrium.service pantrium-backup.timer
 systemctl restart pantrium.service
-systemctl reload-or-restart caddy.service
 if $first_install; then
   echo "OK. Créer l'utilisateur : runuser -u pantrium -- bash -c 'set -a; . $env_file; $prefix/bin/pantrium-server set-password <nom>'"
 else
