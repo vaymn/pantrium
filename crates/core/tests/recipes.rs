@@ -696,6 +696,47 @@ async fn ingredients_by_piece(pool: PgPool) {
     .unwrap();
     assert_eq!(d.description, "1.5 pièces Œuf, 100 g Riz");
 
+    // Step quantities over the recipe's are refused, in the ingredient's unit.
+    let over = serde_json::from_value(serde_json::json!({
+        "steps": [{ "text": "Battre", "items": [{ "ingredient_id": egg.id, "quantity": 4 }] }]
+    }))
+    .unwrap();
+    match recipes::update(&pool, u, r.id, over).await {
+        Err(Error::Validation(m)) => assert!(m.contains("recipe's 3 pièces"), "{m}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+
+    // A value above the limits (possible after migration 0007) does not block other changes.
+    sqlx::query("UPDATE ingredients SET kcal = 2500 WHERE id = $1")
+        .bind(egg.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let renamed = ingredients::update(
+        &pool,
+        u,
+        egg.id,
+        serde_json::from_str(r#"{"name": "Gros œuf"}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((renamed.name.as_str(), renamed.kcal), ("Gros œuf", 2500.0));
+    assert!(matches!(
+        ingredients::update(
+            &pool,
+            u,
+            egg.id,
+            serde_json::from_str(r#"{"kcal": 2500}"#).unwrap()
+        )
+        .await,
+        Err(Error::Validation(_))
+    ));
+    sqlx::query("UPDATE ingredients SET kcal = 87 WHERE id = $1")
+        .bind(egg.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
     // The unit of an ingredient in use cannot change; an unused one can.
     let to_g = serde_json::from_str(r#"{"unit": "g", "kcal": 145}"#).unwrap();
     match ingredients::update(&pool, u, egg.id, to_g).await {

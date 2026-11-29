@@ -341,14 +341,19 @@ async fn load_steps(
 }
 
 /// Total quantity of each ingredient in a recipe (in its unit).
-async fn ingredient_totals(conn: &mut PgConnection, recipe: Uuid) -> Result<HashMap<Uuid, f64>> {
-    let rows: Vec<(Uuid, f64)> = sqlx::query_as(
-        "SELECT ingredient_id, sum(quantity) FROM recipe_items WHERE recipe_id = $1 GROUP BY ingredient_id",
+async fn ingredient_totals(
+    conn: &mut PgConnection,
+    recipe: Uuid,
+) -> Result<HashMap<Uuid, (f64, Unit)>> {
+    let rows: Vec<(Uuid, f64, Unit)> = sqlx::query_as(
+        "SELECT ri.ingredient_id, sum(ri.quantity), i.unit FROM recipe_items ri
+         JOIN ingredients i ON i.id = ri.ingredient_id
+         WHERE ri.recipe_id = $1 GROUP BY ri.ingredient_id, i.unit",
     )
     .bind(recipe)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(rows.into_iter().collect())
+    Ok(rows.into_iter().map(|(id, q, u)| (id, (q, u))).collect())
 }
 
 /// After the ingredient list changed: step ingredients no longer in the recipe are removed, and
@@ -497,7 +502,7 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
     let (mut step_pos, mut pos, mut ids, mut quantities) = (vec![], vec![], vec![], vec![]);
     for (n, s) in steps.iter().enumerate() {
         for (k, (id, g)) in s.items.iter().enumerate() {
-            let Some(total) = totals.get(id) else {
+            let Some(&(total, unit)) = totals.get(id) else {
                 return invalid(format!(
                     "step {}: ingredient {id} is not in the recipe",
                     n + 1
@@ -508,8 +513,9 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
                 *sum += g;
                 if *sum > total + 1e-9 {
                     return invalid(format!(
-                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {total}",
-                        n + 1
+                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {}",
+                        n + 1,
+                        fmt_quantity(total, unit)
                     ));
                 }
             }
@@ -733,11 +739,11 @@ fn fmt_quantity(q: f64, unit: Unit) -> String {
         Unit::G if q >= 1000.0 && (q % 100.0) == 0.0 => format!("{} kg", q / 1000.0),
         Unit::G => format!("{} g", (q * 10.0).round() / 10.0),
         Unit::Piece => {
-            let n = (q * 2.0).round() / 2.0;
-            let n = if n == 0.0 {
-                (q * 100.0).round() / 100.0
+            // To the half from half a piece; below, to the tenth (at least 0.1).
+            let n = if q >= 0.5 {
+                (q * 2.0).round() / 2.0
             } else {
-                n
+                ((q * 10.0).round() / 10.0).max(0.1)
             };
             format!("{n} pièce{}", if n > 1.0 { "s" } else { "" })
         }

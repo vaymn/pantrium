@@ -66,6 +66,14 @@ function remove() {
     <UFormField label="Compté" :hint="ing ? 'non modifiable si une recette l\'utilise' : undefined">
       <USelect v-model="f.unit" :items="unitItems" class="w-full" />
     </UFormField>
+    <UAlert
+      v-if="ing && f.unit !== ing.unit"
+      color="warning"
+      variant="soft"
+      icon="i-iconoir-warning-triangle"
+      :title="f.unit === 'piece' ? 'Saisis les valeurs pour une pièce.' : 'Saisis les valeurs pour 100 g.'"
+      description="Les valeurs ci-dessous étaient celles de l'ancienne unité."
+    />
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <UFormField label="kcal"><UInput v-model="f.kcal" type="number" inputmode="decimal" min="0" class="w-full" /></UFormField>
       <UFormField label="Protéines g"><UInput v-model="f.protein" type="number" inputmode="decimal" min="0" step="0.1" class="w-full" /></UFormField>

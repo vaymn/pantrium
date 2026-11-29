@@ -75,7 +75,7 @@ Business rules:
 - Macro split display uses 4/4/9 kcal per gram.
 - Day view: kcal remaining/over, per-macro progress (over when >105 %), meals grouped by slot, 7-day bar chart with goal line and average of logged days.
 
-Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, unique names per user) and **recipes** (ingredients in grams; totals computed on read, never stored). `recipes::cook` turns a recipe (× scale) into a batch dish linked by `dishes.recipe_id`.
+Beyond the artifact: **ingredients** (a `unit`: `g` = macros per 100 g, or `piece` = macros per piece; unique names per user; the unit of an ingredient used by a recipe cannot change) and **recipes** (ingredients with a `quantity` in their unit, ordered steps optionally listing the ingredients they use; totals computed on read, never stored). `recipes::cook` turns a recipe (× scale) into a batch dish linked by `dishes.recipe_id`.
 
 ## Workflow with the user
 
@@ -97,7 +97,7 @@ Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, u
 
 ## Current state and next steps
 
-Done and released on `main`: M1–M7 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; M7: ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`), plus the install test and e2e suite.
+Done and released on `main`: M1–M7 and #109 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; M7: ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`; ingredients by weight or by piece), plus the install test and e2e suite.
 
-**Next: #109** (validated, not started): an ingredient is counted by weight (macros per 100 g, grams) or by piece (macros per piece, pieces); `piece_g` and the grams ↔ pieces conversion go away; migration `0007` converts ingredients that have a piece weight; `grams` becomes `quantity` in recipes and steps.
+**Next:** no ticket written yet; ask the user.
 Rejected for now: per-step durations, cooking history, tags/search, suggestions.

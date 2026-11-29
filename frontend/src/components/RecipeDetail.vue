@@ -107,7 +107,7 @@ async function cook() {
       <ol class="flex list-decimal flex-col gap-1 ps-6 text-sm">
         <li v-for="(s, n) in recipe.steps" :key="n">
           <span class="whitespace-pre-line">{{ s.text }}</span>
-          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${qty(i.ingredient_id, i.quantity)}`).join(' · ') }}</span>
+          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${fmtQty((i.quantity ?? whole.get(i.ingredient_id) ?? 0) * factor, i.unit)}`).join(' · ') }}</span>
         </li>
       </ol>
     </section>

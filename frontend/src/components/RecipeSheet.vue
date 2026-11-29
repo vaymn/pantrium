@@ -5,6 +5,9 @@ import { api, type Ingredient, type Recipe, type Slot } from '../api'
 import { SLOTS, fmtQty, r0, r1, unitLabel } from '../format'
 import { num } from '../numbers'
 
+// Quantities converted from grams can be long decimals: edit them to the hundredth.
+const round2 = (q: number) => Math.round(q * 100) / 100
+
 // `created`: an ingredient just created from this editor; it is added to the recipe.
 const props = defineProps<{ recipe: Recipe | null; ingredients: Ingredient[]; created: Ingredient | null }>()
 const emit = defineEmits<{ close: []; saved: []; newIngredient: [] }>()
@@ -16,7 +19,7 @@ const f = reactive({
   portions: (rec?.portions ?? 4) as number | '',
   default_slot: (rec?.default_slot ?? '') as Slot | '',
 })
-const items = ref((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, quantity: i.quantity as number | '' })))
+const items = ref((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, quantity: round2(i.quantity) as number | '' })))
 // Steps carry a stable key so moving one keeps its textarea (and focus) attached.
 let stepKey = 0
 type StepLink = { ingredient_id: string; quantity: number | '' }
@@ -24,7 +27,7 @@ const steps = ref(
   (rec?.steps ?? []).map((s) => ({
     key: stepKey++,
     text: s.text,
-    items: s.items.map((i): StepLink => ({ ingredient_id: i.ingredient_id, quantity: i.quantity ?? '' })),
+    items: s.items.map((i): StepLink => ({ ingredient_id: i.ingredient_id, quantity: i.quantity === null ? '' : round2(i.quantity) })),
   })),
 )
 const stepsEl = ref<HTMLElement | null>(null)
