@@ -117,6 +117,8 @@ export interface Recipe {
   portions: number
   default_slot: Slot | null
   items: RecipeItem[]
+  /** Ordered method. */
+  steps: string[]
   total: Macros
   per_portion: Macros
   created_at: string
@@ -127,6 +129,8 @@ export interface RecipeInput {
   portions: number
   default_slot: Slot | null
   items: { ingredient_id: string; grams: number }[]
+  /** Replaces the whole list; empty steps are dropped by the server. */
+  steps: string[]
 }
 
 export class ApiError extends Error {
