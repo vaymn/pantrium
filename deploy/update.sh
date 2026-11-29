@@ -13,8 +13,7 @@
 #
 # Configuration: /etc/pantrium-update.env (root only), PANTRIUM_REPO=owner/name and
 # GITHUB_TOKEN=<fine-grained token, contents:read> while the repository is private.
-# A first install takes PANTRIUM_DOMAIN and PANTRIUM_TLS_INTERNAL=yes|no from the environment
-# (else install.sh asks).
+# A first install takes PANTRIUM_DOMAIN from the environment (else install.sh asks).
 set -euo pipefail
 # Errors inside $( ) must stop the script too (a failed pg_dump would otherwise go unnoticed).
 shopt -s inherit_errexit
@@ -53,7 +52,7 @@ download_asset() { # download_asset <release json> <asset name> <dest>
   github "/releases/assets/$id" -H "Accept: application/octet-stream" -o "$3"
 }
 
-# The server answers on PANTRIUM_BIND (127.0.0.1:8080 by default) with its compiled version.
+# The server answers on PANTRIUM_BIND (0.0.0.0:80 once installed) with its compiled version.
 wait_healthy() { # wait_healthy <expected version> [any]: "any" also accepts a build without a version
   local bind url body
   bind=$(sed -n 's/^PANTRIUM_BIND=//p' "$env_file" 2>/dev/null | tail -n 1)
@@ -116,11 +115,20 @@ rollback() {
   rm -rf "$prefix.failed" && mv "$prefix" "$prefix.failed"
   mv "$prev" "$prefix"
   rm -f "$prefix/DUMP"
-  # The previous version's systemd units, saved with it (pantrium-update itself stays the newest).
+  # The previous version's systemd units, configuration and Caddy state, saved with it
+  # (pantrium-update itself stays the newest).
   if [ -d "$prefix/units" ]; then
     install -m 0644 "$prefix"/units/* /etc/systemd/system/
     rm -rf "$prefix/units"
     systemctl daemon-reload
+  fi
+  if [ -f "$prefix/pantrium.env" ]; then
+    install -m 0640 -o root -g pantrium "$prefix/pantrium.env" "$env_file"
+    rm -f "$prefix/pantrium.env"
+  fi
+  if [ -f "$prefix/CADDY" ]; then
+    rm -f "$prefix/CADDY"
+    systemctl enable --now caddy.service >/dev/null
   fi
   systemctl reset-failed pantrium 2>/dev/null || true
   systemctl start pantrium
@@ -235,6 +243,9 @@ main() {
   mkdir -p "$prev/units"
   cp /etc/systemd/system/pantrium.service /etc/systemd/system/pantrium-backup.service \
     /etc/systemd/system/pantrium-backup.timer "$prev/units/"
+  # A new version may convert the configuration (0.9.1 drops Caddy): keep what to put back.
+  cp -p "$env_file" "$prev/pantrium.env"
+  if systemctl is-enabled --quiet caddy 2>/dev/null; then touch "$prev/CADDY"; fi
 
   if "$work/rel/deploy/install.sh" && wait_healthy "$new"; then
     say "Pantrium $new installé (retour possible : pantrium-update --rollback)"

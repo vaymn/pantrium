@@ -59,6 +59,7 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let secure_cookie = std::env::var("PANTRIUM_SECURE_COOKIE")
         .map(|v| v != "false")
         .unwrap_or(true);
+    let trust_proxy = std::env::var("PANTRIUM_TRUST_PROXY").is_ok_and(|v| v == "true");
     let allowed_hosts = std::env::var("PANTRIUM_ALLOWED_HOSTS")
         .unwrap_or_else(|_| "localhost,127.0.0.1".into())
         .split(',')
@@ -74,6 +75,7 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
         pool,
         tz: pantrium_core::clock::tz_from_env()?,
         secure_cookie,
+        trust_proxy,
         allowed_hosts,
         login_limiter: Default::default(),
     };
@@ -81,6 +83,11 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
     let app = app(state, Some(&static_dir)).layer(tower_http::trace::TraceLayer::new_for_http());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on {bind}");
-    axum::serve(listener, app).await?;
+    // The peer address feeds the login throttling (auth::client_ip).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
