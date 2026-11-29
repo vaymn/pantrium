@@ -10,8 +10,8 @@ import { fmtPortions } from '../format'
 const props = defineProps<{
   recipe: Recipe
   portions: number
-  /** Display quantity of an ingredient for the chosen portions; grams null = the whole quantity. */
-  qty: (ingredientId: string, grams: number | null) => string
+  /** Display quantity of an ingredient for the chosen portions; null = the whole quantity. */
+  qty: (ingredientId: string, quantity: number | null) => string
   canCook: boolean
   busy: boolean
   /** Error of the last cook attempt, shown on the last page. */
@@ -113,7 +113,7 @@ onBeforeUnmount(() => {
           <label v-for="(it, n) in recipe.items" :key="n" class="cookcheck">
             <UCheckbox v-model="checked[n]" />
             <span :class="{ 'line-through text-muted': checked[n] }">{{ it.ingredient }}</span>
-            <b class="num">{{ qty(it.ingredient_id, it.grams) }}</b>
+            <b class="num">{{ qty(it.ingredient_id, it.quantity) }}</b>
           </label>
           <p v-if="!recipe.items.length" class="text-muted">Aucun ingrédient.</p>
         </section>
@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
           <p ref="content" tabindex="-1" class="cookstep outline-none" :aria-label="`${label} : ${steps[at]!.text}`">{{ steps[at]!.text }}</p>
           <ul v-if="steps[at]!.items.length" class="flex flex-col gap-1 text-lg">
             <li v-for="(i, k) in steps[at]!.items" :key="k" class="qtyrow">
-              <span>{{ i.ingredient }}</span><b class="num">{{ qty(i.ingredient_id, i.grams) }}</b>
+              <span>{{ i.ingredient }}</span><b class="num">{{ qty(i.ingredient_id, i.quantity) }}</b>
             </li>
           </ul>
         </section>
