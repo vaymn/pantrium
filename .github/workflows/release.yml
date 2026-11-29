@@ -1,0 +1,71 @@
+name: Release
+
+# Pushing a tag vX.Y.Z builds the archive on Debian 13 (same glibc as the LXC), runs the install
+# test on it, then publishes a GitHub Release that pantrium-update downloads.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 40
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential ca-certificates curl git pkg-config xz-utils >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag matches Cargo.toml
+        run: |
+          want=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "${GITHUB_REF_NAME}" = "v$want" ] || { echo "tag ${GITHUB_REF_NAME} but Cargo.toml says $want"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build release
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ./deploy/build-release.sh
+          ls -l target/pantrium-*.tar.gz*
+          [ -f "target/pantrium-${GITHUB_REF_NAME}.tar.gz" ] || { echo "unexpected archive name"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: target/pantrium-${{ github.ref_name }}.tar.gz*
+          if-no-files-found: error
+
+  install-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - run: ./deploy/test/install-test.sh "dist/pantrium-${GITHUB_REF_NAME}.tar.gz"
+
+  publish:
+    needs: install-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

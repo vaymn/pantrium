@@ -216,6 +216,7 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('tabs-360.png') })
   await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeInViewport()
+  await expect(page.getByTestId('version')).toHaveText(/^Pantrium \d+\.\d+\.\d+/)
 })
 
 test('theme picker overrides the system and is remembered', async ({ page }, info) => {

@@ -16,6 +16,7 @@ const created = ref<string | null>(null)
 const error = ref('')
 const confirmId = ref<string | null>(null)
 const mcpUrl = `${location.origin}/mcp`
+const version = ref('')
 
 const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais')
 
@@ -26,7 +27,10 @@ async function refresh() {
     error.value = e instanceof Error ? e.message : 'Échec.'
   }
 }
-onMounted(refresh)
+onMounted(() => {
+  refresh()
+  api.health().then((h) => (version.value = h.version)).catch(() => {})
+})
 
 async function create() {
   error.value = ''
@@ -93,6 +97,7 @@ async function logout() {
           <UAlert v-if="created" color="primary" variant="subtle" title="Copie ce token maintenant, il ne sera plus affiché" :description="created" :ui="{ description: 'break-all font-mono' }" />
         </section>
         <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+        <p v-if="version" class="text-center text-xs text-muted num" data-testid="version">Pantrium {{ version }}</p>
       </div>
     </template>
     <template #footer>
