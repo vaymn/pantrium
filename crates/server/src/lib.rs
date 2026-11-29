@@ -14,7 +14,9 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveDate;
-use pantrium_core::{activities, dishes, goals, ingredients, meals, recipes, summary, Error};
+use pantrium_core::{
+    activities, clock, dishes, goals, ingredients, meals, profile, recipes, summary, Error,
+};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tower_http::services::{ServeDir, ServeFile};
@@ -132,6 +134,10 @@ pub fn router(state: AppState) -> Router {
                 .delete(delete_activity),
         )
         .route("/goals", get(get_goals).patch(update_goals))
+        .route("/profile", get(get_profile))
+        .route("/profile/estimate", post(estimate_profile))
+        .route("/profile/apply", post(apply_profile))
+        .route("/profile/dismiss", post(dismiss_profile))
         .route("/dishes", get(list_dishes).post(create_dish))
         .route(
             "/dishes/{id}",
@@ -263,6 +269,36 @@ async fn update_goals(
     Json(p): Json<goals::GoalsPatch>,
 ) -> ApiResult<goals::Goals> {
     Ok(Json(goals::update(&s.pool, user.id, p).await?))
+}
+
+async fn get_profile(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<profile::Profile> {
+    Ok(Json(profile::get(&s.pool, user.id).await?))
+}
+/// Proposed goals for these answers; saves nothing.
+async fn estimate_profile(
+    State(s): State<AppState>,
+    AuthUser(_): AuthUser,
+    Json(a): Json<profile::Answers>,
+) -> ApiResult<profile::Estimate> {
+    Ok(Json(profile::estimate(&a, clock::today(s.tz))?))
+}
+async fn apply_profile(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(p): Json<profile::Apply>,
+) -> ApiResult<goals::Goals> {
+    Ok(Json(
+        profile::apply(&s.pool, user.id, p, clock::today(s.tz)).await?,
+    ))
+}
+async fn dismiss_profile(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<profile::Profile> {
+    Ok(Json(profile::dismiss(&s.pool, user.id).await?))
 }
 
 async fn day_summary(
