@@ -175,7 +175,7 @@ function onSaved() {
              measure of the labels, which went wrong while the web font loaded or after a reload.
              Phones: five tabs do not fit with their labels, so inactive tabs show their icon only
              (the label stays for screen readers). -->
-        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{
+        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" role="group" aria-label="Vue" :ui="{
             indicator: 'hidden',
             trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted',
             label: 'max-sm:group-data-[state=inactive]:sr-only',

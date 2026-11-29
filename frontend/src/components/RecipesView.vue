@@ -78,7 +78,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
 
     <div class="flex items-center justify-between gap-3">
-      <UTabs v-model="sub" :items="subs" :content="false" variant="pill" size="md" aria-label="Recettes ou ingrédients" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
+      <UTabs v-model="sub" :items="subs" :content="false" variant="pill" size="md" role="group" aria-label="Recettes ou ingrédients" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
       <UButton v-if="sub === 'recipes'" variant="ghost" size="sm" icon="i-iconoir-plus" @click="recipeOpen = null">Nouvelle</UButton>
       <UButton v-else variant="ghost" size="sm" icon="i-iconoir-plus" @click="ingredientOpen = null">Nouveau</UButton>
     </div>
@@ -88,7 +88,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
       <!-- The whole card opens the recipe; every action lives there. -->
       <UCard v-for="r in recipes" :key="r.id" class="recipe" :ui="{ body: 'p-0 sm:p-0' }">
         <button type="button" class="flex w-full flex-col gap-0.5 p-4 text-left sm:p-5" @click="detail = r">
-          <b class="text-highlighted">{{ r.name }}</b>
+          <b class="break-words text-highlighted">{{ r.name }}</b>
           <span v-if="r.items.length" class="text-sm text-muted num">{{ fmtPortions(r.portions) }} portions · {{ fmt(r.per_portion.kcal) }} kcal / portion<template v-if="r.steps.length"> · {{ r.steps.length }} étape{{ r.steps.length > 1 ? 's' : '' }}</template></span>
           <span v-else class="text-sm text-muted">Ajoute des ingrédients<template v-if="r.steps.length"> · {{ r.steps.length }} étape{{ r.steps.length > 1 ? 's' : '' }}</template></span>
           <span v-if="r.items.length" class="truncate text-sm italic text-muted">{{ r.items.map((i) => i.ingredient).join(', ') }}</span>

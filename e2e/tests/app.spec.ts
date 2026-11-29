@@ -34,14 +34,14 @@ test('blank macro fields are rejected', async ({ page }) => {
 test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await login(page)
   const id = uid()
-  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
 
   // Lentils by weight (per 100 g), onions by piece (per onion).
   for (const [name, kcal, p, c, f, piece] of [
     [`Lentilles ${id}`, '340', '24', '50', '1.5', ''],
     [`Oignon ${id}`, '44', '1.21', '9.9', '0.11', 'yes'],
   ]) {
-    await page.getByRole('tab', { name: 'Ingrédients' }).click()
+    await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
     await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
     await page.getByLabel('Nom', { exact: true }).fill(name)
     if (piece) await choose(page, 'Compté', 'À la pièce : valeurs par pièce')
@@ -54,7 +54,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   }
 
   const recipe = `Dahl ${id}`
-  await page.getByRole('tab', { name: 'Recettes', exact: true }).last().click()
+  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   await page.getByLabel('Nom', { exact: true }).fill(recipe)
   await page.getByLabel('Portions', { exact: true }).fill('4')
@@ -176,9 +176,11 @@ test('history: periods, tooltip and table', async ({ page }, info) => {
   if (info.project.name === 'desktop') {
     await expect(page.locator('.chart')).toHaveCount(4)
     await expect(page.getByRole('tab', { name: 'Lipides' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Mesure' })).toHaveCount(0)
   } else {
     // Phones: one chart, the metric picked with pills, kept when coming back to the tab.
     await expect(page.locator('.chart')).toHaveCount(1)
+    await expect(page.getByRole('group', { name: 'Mesure' })).toBeVisible()
     await page.getByRole('tab', { name: 'Lipides' }).click()
     await expect(page.locator('.chart')).toHaveCount(1)
     await expect(page.locator('.chart')).toContainText('Lipides')
@@ -236,7 +238,7 @@ test('theme picker overrides the system and is remembered', async ({ page }, inf
 test('an ingredient created from the recipe editor is saved and added to the recipe', async ({ page }) => {
   await login(page)
   const id = uid()
-  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
   await recipe.getByLabel('Nom', { exact: true }).fill(`Omelette ${id}`)
@@ -307,7 +309,7 @@ test('calendar: month grid, day summary, open a day', async ({ page }, info) => 
 test('recipe steps: add, reorder, read back after reload', async ({ page }, info) => {
   await login(page)
   const id = uid()
-  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Nouvelle recette' })
   await sheet.getByLabel('Nom', { exact: true }).fill(`Soupe ${id}`)
@@ -328,11 +330,11 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
   await sheet.getByRole('button', { name: 'Enregistrer' }).click()
 
   await page.reload()
-  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   const card = page.locator('.recipe', { hasText: `Soupe ${id}` })
   // A recipe without ingredients says so instead of showing zeros.
   await expect(card).toContainText('Ajoute des ingrédients · 3 étapes')
-  await expect(card).not.toContainText('0 kcal')
+  await expect(card).not.toContainText('kcal')
   await card.click()
   const shown = page.getByRole('dialog', { name: `Soupe ${id}` })
   await expect(shown.locator('ol li')).toHaveText(['Éplucher', 'Cuire 20 min', 'Mixer'])
@@ -379,7 +381,7 @@ test('cooking mode: ingredients, one step at a time, resume, then cook', async (
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
 
-  await page.getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.locator('.recipe', { hasText: name }).click()
   const detail = page.getByRole('dialog', { name })
   await detail.getByLabel('Portions', { exact: true }).fill('4')
@@ -443,8 +445,8 @@ test('tabs: the active pill covers its label, after a reload too', async ({ page
   // Measured right after a reload (fonts loading), where the old indicator went wrong.
   await page.reload()
   for (const name of ['Calendrier', 'Historique', 'Recettes', 'Jour']) {
-    await page.getByRole('tablist').first().getByRole('tab', { name, exact: true }).click()
-    const tab = page.getByRole('tablist').first().getByRole('tab', { name, exact: true })
+    await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name, exact: true }).click()
+    const tab = page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name, exact: true })
     await expect(tab).toHaveAttribute('data-state', 'active')
     // The pill is the tab's own background, so it spans the whole label.
     // The pill is the tab's own background, in the primary colour (the old indicator was a
