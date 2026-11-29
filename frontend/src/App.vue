@@ -46,7 +46,7 @@ const view = computed<View>(() => VIEW_OF[String(route.name)] ?? 'day')
 // Each tab reopens where it was left (day viewed, month, period, sub-tab), as before the URLs.
 const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats' }
 const lastPath = ref<Partial<Record<View, string>>>({})
-watch(() => route.fullPath, (p) => (lastPath.value[view.value] = view.value === 'recipes' && route.name === 'recipe' ? '/recettes' : p))
+watch(() => route.fullPath, (p) => (lastPath.value[view.value] = view.value === 'recipes' && route.name === 'recipe' ? '/recettes' : p), { immediate: true })
 const tab = computed({ get: () => view.value, set: (v: View) => void router.push(lastPath.value[v] ?? BASE[v]) })
 const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats' }
 const tabs: TabsItem[] = [
@@ -127,7 +127,8 @@ async function loadDishes() {
 // e.g. by the agent). One watcher, so openDay changing both triggers a single load.
 watch([day, view], () => (view.value === 'day' || view.value === 'dishes') && load())
 // Logged out (or session expired): drop everything shown for the previous user.
-function signedOut() {
+function signedOut(explicit = false) {
+  // An expired session keeps the URL (logging in comes back to it); logging out starts over.
   user.value = null
   accountOpen.value = false
   dishOpen.value = undefined
@@ -137,8 +138,25 @@ function signedOut() {
   summary.value = null
   week.value = []
   dishes.value = []
+  // Last, once every form is closed (the navigation guard below lets it through then).
+  if (explicit === true) {
+    lastPath.value = {}
+    router.replace('/jour')
+  }
 }
-setUnauthorizedHandler(signedOut)
+setUnauthorizedHandler(() => signedOut())
+// Back / forward while a form is open closes the form instead of changing the view under it (a
+// meal being added would otherwise land on the day navigated to).
+const removeGuard = router.beforeEach(() => {
+  if (!adding.value && !editing.value && dishOpen.value === undefined && !accountOpen.value) return true
+  adding.value = null
+  eating.value = null
+  editing.value = null
+  dishOpen.value = undefined
+  accountOpen.value = false
+  return false
+})
+onBeforeUnmount(removeGuard)
 onMounted(async () => {
   try {
     user.value = await api.me()
@@ -285,7 +303,7 @@ function onSaved() {
       <AddMealSheet v-if="adding === 'meal'" :day="day" :dishes="dishes" :dish="eating" @close="adding = null; eating = null" @saved="eating = null; onAdded()" />
       <AddActivitySheet v-if="adding === 'activity'" :day="day" @close="adding = null" @saved="onAdded" />
       <GoalsSheet v-if="adding === 'goals'" @close="adding = null" @saved="onAdded" />
-      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut" @goals="accountOpen = false; adding = 'goals'" />
+      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @goals="accountOpen = false; adding = 'goals'" />
       <DishSheet v-if="dishOpen !== undefined" :key="dishOpen?.id ?? 'new'" :dish="dishOpen" @close="dishOpen = undefined" @saved="dishOpen = undefined; load()" />
       <EditSheet v-if="editing" :key="editing.item.id" :editing="editing" @close="editing = null" @saved="onSaved" />
     </main>
