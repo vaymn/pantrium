@@ -31,6 +31,8 @@ pub struct Recipe {
     pub portions: f64,
     pub default_slot: Option<Slot>,
     pub items: Vec<RecipeItem>,
+    /// Ordered steps.
+    pub steps: Vec<String>,
     /// Whole recipe.
     pub total: Macros,
     pub per_portion: Macros,
@@ -50,7 +52,7 @@ pub struct ItemInput {
 pub struct NewRecipe {
     /// e.g. "Chili con carne".
     pub name: String,
-    /// Steps or remarks, free text.
+    /// Remarks, free text (tips, storage, variants); the method goes in `steps`.
     #[serde(default)]
     pub description: String,
     /// Number of portions the recipe makes, in steps of 0.5.
@@ -59,6 +61,9 @@ pub struct NewRecipe {
     pub default_slot: Option<Slot>,
     /// Ingredients and quantities, in order.
     pub items: Vec<ItemInput>,
+    /// Method as an ordered list of steps, one short instruction each (max 100 steps of 1000 characters).
+    #[serde(default)]
+    pub steps: Vec<String>,
 }
 
 /// Partial update: absent = unchanged. `items` replaces the whole list.
@@ -69,7 +74,7 @@ pub struct RecipePatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub name: Option<String>,
-    /// Steps or remarks, free text.
+    /// Remarks, free text (tips, storage, variants). An empty string clears them.
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub description: Option<String>,
@@ -85,6 +90,10 @@ pub struct RecipePatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "Vec<ItemInput>")]
     pub items: Option<Vec<ItemInput>>,
+    /// The full new ordered list of steps (replaces the current one).
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "Vec<String>")]
+    pub steps: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -132,7 +141,32 @@ fn check_portions(v: f64) -> Result<f64> {
     Ok(v)
 }
 
-fn assemble(r: Row, items: Vec<ItemRow>) -> Recipe {
+#[derive(sqlx::FromRow)]
+struct StepRow {
+    recipe_id: Uuid,
+    text: String,
+}
+
+pub const MAX_STEPS: usize = 100;
+pub const MAX_STEP_LEN: usize = 1000;
+
+/// Trims the steps and drops the empty ones; refuses too many or too long steps.
+fn check_steps(steps: &[String]) -> Result<Vec<String>> {
+    let steps: Vec<String> = steps
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if steps.len() > MAX_STEPS {
+        return invalid(format!("at most {MAX_STEPS} steps"));
+    }
+    if steps.iter().any(|s| s.chars().count() > MAX_STEP_LEN) {
+        return invalid(format!("a step is at most {MAX_STEP_LEN} characters"));
+    }
+    Ok(steps)
+}
+
+fn assemble(r: Row, items: Vec<ItemRow>, steps: Vec<String>) -> Recipe {
     let items: Vec<RecipeItem> = items
         .into_iter()
         .map(|i| {
@@ -163,6 +197,7 @@ fn assemble(r: Row, items: Vec<ItemRow>) -> Recipe {
         description: r.description,
         portions: r.portions,
         default_slot: r.default_slot,
+        steps,
         items: items
             .into_iter()
             .map(|i| RecipeItem {
@@ -191,15 +226,27 @@ pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Recipe>> {
             .bind(user)
             .fetch_all(pool)
             .await?;
+    let steps: Vec<StepRow> = sqlx::query_as(
+        "SELECT s.recipe_id, s.text FROM recipe_steps s JOIN recipes r ON r.id = s.recipe_id
+         WHERE r.user_id = $1 ORDER BY s.recipe_id, s.position",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
     let mut by_recipe: HashMap<Uuid, Vec<ItemRow>> = HashMap::new();
     for i in items {
         by_recipe.entry(i.recipe_id).or_default().push(i);
+    }
+    let mut steps_by: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for s in steps {
+        steps_by.entry(s.recipe_id).or_default().push(s.text);
     }
     Ok(rows
         .into_iter()
         .map(|r| {
             let items = by_recipe.remove(&r.id).unwrap_or_default();
-            assemble(r, items)
+            let steps = steps_by.remove(&r.id).unwrap_or_default();
+            assemble(r, items, steps)
         })
         .collect())
 }
@@ -222,7 +269,29 @@ async fn get_in(conn: &mut PgConnection, user: Uuid, id: Uuid) -> Result<Recipe>
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(assemble(row, items))
+    let steps =
+        sqlx::query_scalar("SELECT text FROM recipe_steps WHERE recipe_id = $1 ORDER BY position")
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await?;
+    Ok(assemble(row, items, steps))
+}
+
+/// Replaces the steps of a recipe (already checked by `check_steps`).
+async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[String]) -> Result<()> {
+    sqlx::query("DELETE FROM recipe_steps WHERE recipe_id = $1")
+        .bind(recipe)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO recipe_steps (recipe_id, position, text)
+         SELECT $1, (n - 1)::int, t FROM unnest($2::text[]) WITH ORDINALITY AS u(t, n)",
+    )
+    .bind(recipe)
+    .bind(steps)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Replaces the items of a recipe. Each ingredient must belong to the user.
@@ -260,6 +329,7 @@ async fn set_items(
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, r: NewRecipe) -> Result<Recipe> {
+    let steps = check_steps(&r.steps)?;
     let mut tx = pool.begin().await?;
     let id: Uuid = sqlx::query_scalar("INSERT INTO recipes (user_id, name, description, portions, default_slot) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(user)
@@ -270,12 +340,14 @@ pub async fn create(pool: &PgPool, user: Uuid, r: NewRecipe) -> Result<Recipe> {
         .fetch_one(&mut *tx)
         .await?;
     set_items(&mut tx, user, id, &r.items).await?;
+    set_steps(&mut tx, id, &steps).await?;
     let recipe = get_in(&mut tx, user, id).await?;
     tx.commit().await?;
     Ok(recipe)
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Result<Recipe> {
+    let steps = p.steps.as_deref().map(check_steps).transpose()?;
     let mut tx = pool.begin().await?;
     let cur = get_in(&mut tx, user, id).await?;
     sqlx::query("UPDATE recipes SET name = $3, description = $4, portions = $5, default_slot = $6 WHERE user_id = $1 AND id = $2")
@@ -295,6 +367,9 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Resu
         .await?;
     if let Some(items) = &p.items {
         set_items(&mut tx, user, id, items).await?;
+    }
+    if let Some(steps) = &steps {
+        set_steps(&mut tx, id, steps).await?;
     }
     let recipe = get_in(&mut tx, user, id).await?;
     tx.commit().await?;

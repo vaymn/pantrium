@@ -27,7 +27,7 @@ cd frontend && npm run build              # type-check + build to frontend/dist
 - `crates/server`: `lib.rs::app` = axum API under `/api`, remote MCP under `/mcp`, and the built SPA (`PANTRIUM_STATIC_DIR`) with an `index.html` fallback; testable without a socket (`tower::oneshot`). Every data handler takes an `AuthUser` extractor (`auth.rs`): session cookie (browser) or `Authorization: Bearer pnt_…` API token; `/mcp` accepts tokens only and passes `McpUser` to the tools through request extensions. Errors map to 401/404/422/500 with `{"error": ...}`.
 - `crates/mcp`: MCP tools built on `rmcp` (official SDK): `#[tool_router]` methods on `Pantrium`. Two transports: stdio binary (fixed `PANTRIUM_DEFAULT_USER`) and `http_service()` (stateless Streamable HTTP, mounted by the server). Each tool takes `ctx: RequestContext<RoleServer>` and resolves its user with `self.uid(&ctx)`, never a global. Domain errors become tool errors (`is_error`) so the agent can fix its call. Server `instructions` explain the estimation conventions to the agent. Must call into `pantrium-core`, never duplicate logic.
 - `migrations/`: sqlx SQL migrations (`pantrium_core::MIGRATOR`). Macros are `DOUBLE PRECISION`; kcal rounded to the unit and grams to 0.1 on write. Add a new numbered migration for every schema change (`0002_auth.sql` onwards); never edit an applied one.
-- `frontend/`: Vue 3 + Vite + TypeScript with **Nuxt UI v4** (Vue/Vite mode, no Nuxt, `router: false`) on Tailwind v4, theme = Nuxt UI's "Mint" preset (teal/olive, pill buttons and fields, Nunito, Iconoir icons; JS half in `vite.config.ts`, CSS half in `src/main.css`). Use Nuxt UI components (UButton, UCard, UFormField + UInput/USelect, UTabs, UTable…) rather than hand-made ones; forms open in `components/Sheet.vue` (a UModal, footer buttons submit `#sheet-form`). Colour mode is Nuxt UI's (`useColorMode` store: auto/light/dark). Charts stay hand-written SVG (`BarChart.vue`, `WeekChart.vue`) drawn at their real pixel width, coloured through the tokens in `main.css` (`--prot`/`--carb`/`--fat` validated per theme with the dataviz palette validator; re-validate if changed). Icons must exist in `@iconify-json/iconoir` (bundled offline). Node ≥ 22.12 is required. `src/api.ts` is the typed client (mirror any API change there).
+- `frontend/`: Vue 3 + Vite + TypeScript with **Nuxt UI v4** (Vue/Vite mode, no Nuxt, `router: false`) on Tailwind v4, theme = Nuxt UI's "Mint" preset (teal/olive, pill buttons and fields, Nunito, Iconoir icons; JS half in `vite.config.ts`, CSS half in `src/main.css`). Use Nuxt UI components (UButton, UCard, UFormField + UInput/USelect, UTabs, UTable…) rather than hand-made ones; forms open in `components/Sheet.vue` (a UModal; its `actions` slot passes `form`, a per-sheet id from `useId()`, for footer submit buttons: two sheets can be open at once). Views: `App.vue` tabs Jour / Calendrier / Historique / Recettes (no router; History, Recipes and Calendar are lazy-loaded); the day view reloads on `watch([day, view])`. UTabs are re-keyed on `fonts.ts` `fontsReady` so the active pill is measured with the web font. Colour mode is Nuxt UI's (`useColorMode` store: auto/light/dark). Charts stay hand-written SVG (`BarChart.vue`, `WeekChart.vue`) drawn at their real pixel width, coloured through the tokens in `main.css` (`--prot`/`--carb`/`--fat` validated per theme with the dataviz palette validator; re-validate if changed). Icons must exist in `@iconify-json/iconoir` (bundled offline). Node ≥ 22.12 is required. `src/api.ts` is the typed client (mirror any API change there).
 - `deploy/`: release build and `install.sh` for the Debian 13 LXC (PostgreSQL, systemd, Caddy HTTPS, nightly `pg_dump`); docs in `docs/deploy.md`.
 - Auth data: `users.password_hash` (argon2), `sessions` and `api_tokens` store only SHA-256 of the secrets.
 
@@ -44,7 +44,9 @@ Stack:
 
 ## Deployment
 
-Target is an **LXC container on Proxmox** (not Docker). Plan for: a single statically-linkable Rust binary run as a systemd service, the Vue build served as static files (by the Rust server or a reverse proxy), PostgreSQL installed in the same container or a sibling one, configuration via environment variables (e.g. `DATABASE_URL`).
+Target is an **LXC container on Proxmox** (Debian 13, not Docker): `pantrium-server` as a systemd service on 127.0.0.1:8080 serving API + MCP + SPA, PostgreSQL in the same container, Caddy in front (HTTPS, `tls internal` on the closed LAN), nightly `pg_dump`. Everything is scripted (`deploy/build-release.sh`, `deploy/install.sh`, tested by `deploy/test/install-test.sh` in a systemd container and in CI) and documented in `docs/deploy.md`.
+
+**Status: ready but not yet deployed.** The first install in the real Proxmox LXC has never been run (Claude has no access; the user creates the container and either runs `docs/deploy.md` or gives SSH access). The production database will start empty.
 
 ## Product decisions
 
@@ -52,7 +54,8 @@ Target is an **LXC container on Proxmox** (not Docker). Plan for: a single stati
 - Single user today, but **multi-user ready**: every row belongs to a `user_id`; all queries must filter on it.
 - Entries carry a free-text `note` (the agent's estimation assumption) instead of the artifact's `source` badge.
 - No data import from the artifact.
-- Roadmap = GitHub milestones M1 to M5 on `vaymn/pantrium`, with features as issues and tasks as sub-issues.
+- The MCP endpoint is for the **local network only**: no OAuth / claude.ai connector. Bearer API tokens stay (they survive password changes, revoke them if leaked).
+- UI: Nuxt UI component library with the Mint preset (user's choice, replacing an earlier hand-made look). Prefer library components over custom ones.
 
 ## Domain model (inherited from the artifact)
 
@@ -73,3 +76,34 @@ Business rules:
 - Day view: kcal remaining/over, per-macro progress (over when >105 %), meals grouped by slot, 7-day bar chart with goal line and average of logged days.
 
 Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, unique names per user) and **recipes** (ingredients in grams; totals computed on read, never stored). `recipes::cook` turns a recipe (× scale) into a batch dish linked by `dishes.recipe_id`.
+
+## Workflow with the user
+
+- The user writes in French; answer in French. Commits, code and comments in English.
+- **Tickets first**: for a new batch of work, write GitHub issues (in a milestone) with behaviour, data/API changes and acceptance criteria, let the user validate, then implement.
+- **Branches**: `main` = released, `develop` = integration. Each ticket gets a branch from `develop` (`feat/<name>`, plain branches in the main checkout, no worktrees) and a PR **into `develop`**. Close issues by hand after merging into `develop` (GitHub only auto-closes on `main`). Releases are a PR `develop` → `main`, merged when the user asks; then fast-forward `develop` to `main`.
+- **Every PR gets a review by a subagent** (general-purpose agent reading the diff via explicit refs), then **fix everything it finds** (tests that could pass vacuously included) before reporting. Verify suggested fixes: one review proposed a migration fix that a test proved wrong.
+- Before calling UI work done: run `./e2e/run.sh` and **look at the screenshots** the tests write to `e2e/results/` (desktop, mobile dark). Several real bugs were only visible there.
+- CI (GitHub Actions): `CI` (fmt, clippy -D warnings, Rust tests on PostgreSQL, frontend build), `E2E` (Playwright on every PR), `Install test` (when `deploy/` or `migrations/` change). Wait for green before merging.
+- Don't merge or deploy without the user's go-ahead.
+
+## Dev machine notes
+
+- Toolchains are user-local: Rust via rustup (`source ~/.cargo/env`), Node in `~/.local/node` (`export PATH="$HOME/.local/node/bin:$PATH"`, must be ≥ 22.12). No sudo.
+- Dev PostgreSQL runs in Docker (`docker compose up -d`, container publishing :5432). The e2e runner finds it by that port.
+- The dev server for the user runs on `0.0.0.0:8080` (reachable on the LAN at http://192.168.1.15:8080), started in the background with `.env` loaded; dev user `default`. Restart it after backend or frontend changes: `pkill -x pantrium-server` (never `pkill -f`, it kills your own shell), rebuild, relaunch with `nohup`.
+- Disk is tight (~9 GB free): the Playwright image (`mcr.microsoft.com/playwright:v1.49.1-noble`, ~2 GB) is pulled by `e2e/run.sh`; remove it when done. `target/` stays small thanks to the slim dev profile in `Cargo.toml`.
+- The dev database contains test data (30 days of generated meals, sample dishes/recipes, a `seed` token).
+
+## Current state and next steps
+
+Done and released on `main`: M1–M6 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"), plus the install test and e2e suite.
+
+**Next: milestone M7 · Gestion des recettes** (issues written and validated, not started). Suggested order, each on its own branch from `develop`:
+1. #89 ordered recipe steps (`recipe_steps` table, migration `0005`, existing descriptions split into steps, free text renamed "Remarques").
+2. #92 adjustable portions in the recipe view (frontend only, shared with "Je cuisine").
+3. #93 duplicate a recipe (`POST /recipes/{id}/duplicate`, MCP `duplicate_recipe`).
+4. #90 ingredients used per step (optional partial quantity).
+5. #91 cooking mode (full screen, one step at a time, wake lock, ends with "Je cuisine").
+6. #94 MCP `import_recipe` (one transaction, reuse existing ingredients by normalised name, `dry_run`).
+Rejected for now: per-step durations, cooking history, tags/search, suggestions.

@@ -30,7 +30,8 @@ Prepared dishes: when the user eats something they cooked in advance or make oft
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
 create it with create_dish (kind batch, the number of portions, macros for the whole batch with macros_for = total). \
 Recipes: ingredients store macros per 100 g (check list_ingredients before creating one, names are unique); \
-a recipe lists ingredients with grams and its macros are computed. When the user cooks a recipe, use cook_recipe \
+a recipe lists ingredients with grams and its macros are computed; its method goes in `steps` (one instruction \
+per step, in order) and `description` holds remarks only (tips, storage, variants). When the user cooks a recipe, use cook_recipe \
 (it creates the batch dish) rather than create_dish.";
 
 /// Authenticated user of an HTTP request. The HTTP layer validates the bearer token and puts
@@ -391,7 +392,9 @@ impl Pantrium {
         )
     }
 
-    #[tool(description = "List recipes with their ingredients, total and per-portion macros.")]
+    #[tool(
+        description = "List recipes with their ingredients, steps, total and per-portion macros."
+    )]
     async fn list_recipes(
         &self,
         ctx: RequestContext<RoleServer>,
@@ -400,7 +403,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Create a recipe from existing ingredients (grams each) and the number of portions it makes."
+        description = "Create a recipe from existing ingredients (grams each), the number of portions it makes and its ordered steps."
     )]
     async fn create_recipe(
         &self,
@@ -411,7 +414,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Change some fields of a recipe; `items` replaces the whole ingredient list."
+        description = "Change some fields of a recipe; `items` and `steps` each replace the whole list."
     )]
     async fn update_recipe(
         &self,
