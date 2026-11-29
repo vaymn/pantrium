@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+// Prepared dishes. Two modes:
+// - day view (`manage` false): a quick list to eat from, three dishes tall and scrolling beyond,
+//   stock shown read-only, a link to the Plats tab;
+// - Plats tab (`manage` true): every dish, stock adjustable, create / edit.
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type Dish } from '../api'
 import { fmt, fmt1, fmtPortions } from '../format'
 
-defineProps<{ dishes: Dish[] }>()
+const props = defineProps<{ dishes: Dish[]; manage?: boolean }>()
 // `eat` opens the add-meal form with the dish preselected (the user checks the slot, then saves).
-const emit = defineEmits<{ changed: []; open: [dish: Dish | null]; eat: [dish: Dish] }>()
+const emit = defineEmits<{ changed: []; open: [dish: Dish | null]; eat: [dish: Dish]; manage: [] }>()
 
 const busy = ref<string | null>(null)
 const error = ref('')
@@ -26,30 +30,63 @@ async function act(d: Dish, action: () => Promise<unknown>) {
 
 // Relative change applied server-side under lock: a stale list cannot undo portions eaten meanwhile.
 const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, delta))
+const stock = (d: Dish) => `${fmtPortions(d.portions_left ?? 0)}/${fmtPortions(d.portions ?? 0)}`
+
+// Day view: the list is as tall as its first three dishes (rows differ in height between phone and
+// desktop layouts, so it is measured), and scrolls beyond.
+const list = ref<HTMLElement | null>(null)
+const maxHeight = ref<string | undefined>(undefined)
+function measure() {
+  const el = list.value
+  if (props.manage || !el) return void (maxHeight.value = undefined)
+  const rows = el.querySelectorAll<HTMLElement>('.dishrow')
+  if (rows.length <= 3) return void (maxHeight.value = undefined)
+  const third = rows[2]!
+  // Plus a peek of the fourth row: on phones the scrollbar only shows while scrolling, so the cut
+  // row is what tells that there is more.
+  maxHeight.value = `${third.offsetTop + third.offsetHeight - el.offsetTop + 28}px`
+}
+let ro: ResizeObserver | null = null
+onMounted(() => {
+  measure()
+  ro = new ResizeObserver(() => measure())
+  if (list.value) ro.observe(list.value)
+})
+onBeforeUnmount(() => ro?.disconnect())
+watch(
+  () => [props.dishes, props.manage],
+  () => nextTick(measure),
+)
 </script>
 
 <template>
   <UCard class="dishes">
     <template #header>
       <div class="flex items-center justify-between">
-        <h2 class="font-bold text-highlighted">Mes plats</h2>
-        <UButton variant="ghost" size="sm" icon="i-iconoir-plus" @click="emit('open', null)">Nouveau</UButton>
+        <h2 class="font-bold text-highlighted">{{ manage ? 'Plats' : 'Mes plats' }}</h2>
+        <UButton v-if="manage" variant="ghost" size="sm" icon="i-iconoir-plus" @click="emit('open', null)">Nouveau</UButton>
+        <UButton v-else variant="ghost" size="sm" trailing-icon="i-iconoir-nav-arrow-right" @click="emit('manage')">Gérer</UButton>
       </div>
     </template>
     <p v-if="!dishes.length" class="text-sm text-muted">Aucun plat. Crée un meal prep (ex. une soupe en 6 portions) ou un plat que tu refais souvent.</p>
-    <div v-for="d in dishes" :key="d.id" class="dishrow" :class="{ out: !d.available }">
-      <button type="button" class="info" @click="emit('open', d)">
-        <b class="text-highlighted">{{ d.name }}</b>
-        <span class="text-sm text-muted num">{{ fmt(d.kcal) }} kcal · P {{ fmt1(d.protein) }} · G {{ fmt1(d.carbs) }} · L {{ fmt1(d.fat) }} / portion</span>
-      </button>
-      <div class="flex items-center justify-between gap-2">
-        <UFieldGroup v-if="d.kind === 'batch'" size="sm">
-          <UButton color="neutral" variant="soft" icon="i-iconoir-minus" :disabled="busy === d.id" :aria-label="`Une portion de moins pour ${d.name}`" @click="adjust(d, -1)" />
-          <UButton color="neutral" variant="soft" class="num min-w-14 justify-center" tabindex="-1">{{ fmtPortions(d.portions_left ?? 0) }}/{{ fmtPortions(d.portions ?? 0) }}</UButton>
-          <UButton color="neutral" variant="soft" icon="i-iconoir-plus" :disabled="busy === d.id" :aria-label="`Une portion de plus pour ${d.name}`" @click="adjust(d, 1)" />
-        </UFieldGroup>
-        <UBadge v-else color="neutral" variant="soft">récurrent</UBadge>
-        <UButton size="sm" :disabled="!d.available || busy === d.id" @click="emit('eat', d)">Manger</UButton>
+    <div ref="list" class="dishlist" :class="{ scroll: !!maxHeight }" :style="maxHeight ? { maxHeight } : undefined" :tabindex="maxHeight ? 0 : undefined" :aria-label="maxHeight ? 'Mes plats (défile)' : undefined">
+      <div v-for="d in dishes" :key="d.id" class="dishrow" :class="{ out: !d.available }">
+        <button type="button" class="info" @click="emit('open', d)">
+          <b class="text-highlighted">{{ d.name }}</b>
+          <span class="text-sm text-muted num">{{ fmt(d.kcal) }} kcal · P {{ fmt1(d.protein) }} · G {{ fmt1(d.carbs) }} · L {{ fmt1(d.fat) }} / portion</span>
+        </button>
+        <div class="flex items-center justify-between gap-2">
+          <template v-if="d.kind === 'batch'">
+            <UFieldGroup v-if="manage" size="sm">
+              <UButton color="neutral" variant="soft" icon="i-iconoir-minus" :disabled="busy === d.id" :aria-label="`Une portion de moins pour ${d.name}`" @click="adjust(d, -1)" />
+              <UButton color="neutral" variant="soft" class="num min-w-14 justify-center" tabindex="-1">{{ stock(d) }}</UButton>
+              <UButton color="neutral" variant="soft" icon="i-iconoir-plus" :disabled="busy === d.id" :aria-label="`Une portion de plus pour ${d.name}`" @click="adjust(d, 1)" />
+            </UFieldGroup>
+            <UBadge v-else color="neutral" variant="soft" class="num" :aria-label="`${stock(d)} portions restantes`">{{ stock(d) }}</UBadge>
+          </template>
+          <UBadge v-else color="neutral" variant="soft">récurrent</UBadge>
+          <UButton size="sm" :disabled="!d.available || busy === d.id" @click="emit('eat', d)">Manger</UButton>
+        </div>
       </div>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />

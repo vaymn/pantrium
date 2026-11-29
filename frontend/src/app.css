@@ -35,6 +35,9 @@ body { -webkit-tap-highlight-color: transparent; }
 /* Dish rows. */
 .dishrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--ui-border); }
 .dishrow:first-child { border-top: 0; }
+/* Day view: three dishes tall (measured), scrolling beyond. */
+.dishlist.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 4px; }
+.dishlist.scroll { mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
 .dishrow.out { opacity: .6; }
 .dishrow .info { text-align: left; min-width: 0; display: flex; flex-direction: column; }
 @media (max-width: 420px) { .dishrow { grid-template-columns: 1fr; } }
