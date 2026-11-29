@@ -236,8 +236,10 @@ function remove() {
                 placeholder="tout"
                 :title="`Vide : toute la quantité de la recette (${fmtQty(recipeQty.get(l.ingredient_id) ?? 0, unitOf(l.ingredient_id))})`"
                 :aria-label="`Quantité de ${ingName(l.ingredient_id)} à l'étape ${n + 1}`"
-              />
-              <span class="text-xs text-muted">{{ unitLabel(unitOf(l.ingredient_id)) }}</span>
+              >
+                <!-- Unit inside the field (as in the ingredient list): fields line up whatever the unit. -->
+                <template #trailing><span class="text-xs text-muted">{{ unitLabel(unitOf(l.ingredient_id)) }}</span></template>
+              </UInput>
               <UButton color="neutral" variant="ghost" size="xs" icon="i-iconoir-xmark" :aria-label="`Retirer ${ingName(l.ingredient_id)} de l'étape ${n + 1}`" @click="s.items.splice(k, 1)" />
             </div>
             <!-- Re-created after each pick (key): an uncontrolled select kept the picked id, which

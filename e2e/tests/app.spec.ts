@@ -94,6 +94,9 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByText('les quantités des étapes dépassent celle de la recette (300 g)')).toBeVisible()
   await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('100')
+  // Step quantity fields line up whatever their unit (g, pièce(s)).
+  const lefts = await page.locator('.linkrow input').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
+  expect(new Set(lefts).size, `step quantity fields at ${lefts}`).toBe(1)
   await page.screenshot({ path: info.outputPath('recipe-editor.png'), fullPage: true })
   await page.getByRole('button', { name: 'Enregistrer' }).click()
 
