@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::error::{invalid, Result};
-use crate::ingredients::{self, normalize_name, Ingredient, NewIngredient};
+use crate::ingredients::{self, normalize_name, Ingredient, NewIngredient, Unit};
 use crate::model::Slot;
 use crate::recipes::{self, ItemInput, NewRecipe, Recipe, StepDetail, StepInput, StepItemInput};
 
@@ -26,9 +26,9 @@ pub struct ImportRecipe {
     /// Remarks, free text (tips, storage, variants, source); the method goes in `steps`.
     #[serde(default)]
     pub description: String,
-    /// Ingredients in order, quantities in grams.
+    /// Ingredients in order, each with its quantity in its unit (grams or pieces).
     pub ingredients: Vec<ImportIngredient>,
-    /// Method, in order. A step is a string, or `{ text, ingredients: [{ name, grams? }] }` naming
+    /// Method, in order. A step is a string, or `{ text, ingredients: [{ name, quantity? }] }` naming
     /// ingredients of this import that the step uses.
     #[serde(default)]
     pub steps: Vec<ImportStep>,
@@ -43,18 +43,22 @@ pub struct ImportIngredient {
     /// Ingredient name, matched to the user's ingredients ignoring case and accents; reuse the
     /// user's naming when list_ingredients shows a match.
     pub name: String,
-    /// Quantity in grams (convert pieces, spoons, cups… to grams).
-    pub grams: f64,
-    /// Energy per 100 g, in kcal. Needed only for a new ingredient (ignored when it exists).
+    /// "g" (default): weighed, quantity in grams (convert spoons, cups… to grams). "piece":
+    /// counted (eggs, onions, garlic cloves), quantity in pieces. For an existing ingredient it
+    /// must be the unit it already has (see list_ingredients).
+    #[serde(default)]
+    pub unit: Unit,
+    /// Quantity in the unit: grams, or number of pieces.
+    pub quantity: f64,
+    /// Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new
+    /// ingredient (ignored when it exists).
     pub kcal: Option<f64>,
-    /// Protein per 100 g, in grams. Needed only for a new ingredient.
+    /// Protein in grams, per 100 g or per piece. Needed only for a new ingredient.
     pub protein: Option<f64>,
-    /// Carbohydrates per 100 g, in grams. Needed only for a new ingredient.
+    /// Carbohydrates in grams, per 100 g or per piece. Needed only for a new ingredient.
     pub carbs: Option<f64>,
-    /// Fat per 100 g, in grams. Needed only for a new ingredient.
+    /// Fat in grams, per 100 g or per piece. Needed only for a new ingredient.
     pub fat: Option<f64>,
-    /// Weight of one piece in grams for a new ingredient counted in pieces (e.g. 60 for an egg).
-    pub piece_g: Option<f64>,
 }
 
 #[derive(Debug, Clone, JsonSchema)]
@@ -79,8 +83,9 @@ pub struct ImportStepDetail {
 pub struct ImportStepIngredient {
     /// Name as given in `ingredients`.
     pub name: String,
-    /// Grams used in this step when the ingredient is split over several steps; omit otherwise.
-    pub grams: Option<f64>,
+    /// Quantity used in this step (in the ingredient's unit) when it is split over several steps;
+    /// omit otherwise.
+    pub quantity: Option<f64>,
 }
 
 // Hand-written so a malformed object step reports its real error (see recipes::StepInput).
@@ -130,13 +135,24 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
         }
         if ids.contains_key(&key) {
             return invalid(format!(
-                "ingredient {}: \"{}\" is already listed; give each ingredient once with its total grams",
+                "ingredient {}: \"{}\" is already listed; give each ingredient once with its total quantity",
                 n + 1,
                 i.name.trim()
             ));
         }
         let id = match known.get(&key) {
             Some(existing) => {
+                if existing.unit != i.unit {
+                    let (has, give) = match existing.unit {
+                        Unit::G => ("by weight", "unit \"g\" and grams"),
+                        Unit::Piece => ("by piece", "unit \"piece\" and a number of pieces"),
+                    };
+                    return invalid(format!(
+                        "\"{}\" already exists as \"{}\", counted {has}: give {give}",
+                        i.name.trim(),
+                        existing.name
+                    ));
+                }
                 reused.push(Reused {
                     given: i.name.trim().to_string(),
                     ingredient: existing.clone(),
@@ -148,17 +164,17 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                     (i.kcal, i.protein, i.carbs, i.fat)
                 else {
                     return invalid(format!(
-                        "\"{}\" is a new ingredient: give its kcal, protein, carbs and fat per 100 g",
+                        "\"{}\" is a new ingredient: give its kcal, protein, carbs and fat (per 100 g, or per piece with unit \"piece\")",
                         i.name.trim()
                     ));
                 };
                 let new = NewIngredient {
                     name: i.name.clone(),
+                    unit: i.unit,
                     kcal,
                     protein,
                     carbs,
                     fat,
-                    piece_g: i.piece_g,
                 };
                 let ing = ingredients::insert(&mut *tx, user, new)
                     .await
@@ -171,7 +187,7 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
         ids.insert(key, id);
         items.push(ItemInput {
             ingredient_id: id,
-            grams: i.grams,
+            quantity: i.quantity,
         });
     }
     let steps = r
@@ -188,7 +204,7 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                     .map(|si| match ids.get(&normalize_name(&si.name)) {
                         Some(id) => Ok(StepItemInput {
                             ingredient_id: *id,
-                            grams: si.grams,
+                            quantity: si.quantity,
                         }),
                         None => invalid(format!(
                             "step {}: \"{}\" is not in the ingredients",

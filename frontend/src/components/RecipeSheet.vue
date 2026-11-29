@@ -2,7 +2,7 @@
 import Sheet from './Sheet.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { api, type Ingredient, type Recipe, type Slot } from '../api'
-import { SLOTS, r0, r1 } from '../format'
+import { SLOTS, fmtQty, r0, r1, unitLabel } from '../format'
 import { num } from '../numbers'
 
 // `created`: an ingredient just created from this editor; it is added to the recipe.
@@ -16,15 +16,15 @@ const f = reactive({
   portions: (rec?.portions ?? 4) as number | '',
   default_slot: (rec?.default_slot ?? '') as Slot | '',
 })
-const items = ref((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, grams: i.grams as number | '' })))
+const items = ref((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, quantity: i.quantity as number | '' })))
 // Steps carry a stable key so moving one keeps its textarea (and focus) attached.
 let stepKey = 0
-type StepLink = { ingredient_id: string; grams: number | '' }
+type StepLink = { ingredient_id: string; quantity: number | '' }
 const steps = ref(
   (rec?.steps ?? []).map((s) => ({
     key: stepKey++,
     text: s.text,
-    items: s.items.map((i): StepLink => ({ ingredient_id: i.ingredient_id, grams: i.grams ?? '' })),
+    items: s.items.map((i): StepLink => ({ ingredient_id: i.ingredient_id, quantity: i.quantity ?? '' })),
   })),
 )
 const stepsEl = ref<HTMLElement | null>(null)
@@ -72,23 +72,24 @@ const confirmDelete = ref(false)
 
 const byId = computed(() => new Map(props.ingredients.map((i) => [i.id, i])))
 const ingName = (id: string) => byId.value.get(id)?.name ?? '?'
+const unitOf = (id: string) => byId.value.get(id)?.unit ?? 'g'
 
-// Step ingredients come from the recipe's own list: grams per ingredient in the recipe as edited.
-const recipeGrams = computed(() => {
+// Step ingredients come from the recipe's own list: quantity of each ingredient in the recipe as edited.
+const recipeQty = computed(() => {
   const m = new Map<string, number>()
-  for (const it of items.value) if (it.ingredient_id) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + (num(it.grams) > 0 ? num(it.grams) : 0))
+  for (const it of items.value) if (it.ingredient_id) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + (num(it.quantity) > 0 ? num(it.quantity) : 0))
   return m
 })
 const linkChoices = (s: { items: StepLink[] }): { value: string; label: string }[] =>
-  [...recipeGrams.value.keys()].filter((id) => !s.items.some((l) => l.ingredient_id === id)).map((id) => ({ value: id, label: ingName(id) }))
-const linkIngredient = (s: { items: StepLink[] }, id: string) => id && s.items.push({ ingredient_id: id, grams: '' })
+  [...recipeQty.value.keys()].filter((id) => !s.items.some((l) => l.ingredient_id === id)).map((id) => ({ value: id, label: ingName(id) }))
+const linkIngredient = (s: { items: StepLink[] }, id: string) => id && s.items.push({ ingredient_id: id, quantity: '' })
 // Recipe ingredients that no step mentions (shown once steps start listing ingredients).
 const unused = computed(() =>
-  steps.value.some((s) => s.items.length) ? [...recipeGrams.value.keys()].filter((id) => !steps.value.some((s) => s.items.some((l) => l.ingredient_id === id))) : [],
+  steps.value.some((s) => s.items.length) ? [...recipeQty.value.keys()].filter((id) => !steps.value.some((s) => s.items.some((l) => l.ingredient_id === id))) : [],
 )
 // Links to an ingredient no longer in the recipe are kept while editing (putting it back restores
 // them), shown as such, and left out when saving.
-const inRecipe = (id: string) => recipeGrams.value.has(id)
+const inRecipe = (id: string) => recipeQty.value.has(id)
 const linkNotice = computed(() => {
   const gone = new Map<string, number[]>()
   steps.value.forEach((s, n) => s.items.forEach((l) => inRecipe(l.ingredient_id) || gone.set(l.ingredient_id, [...(gone.get(l.ingredient_id) ?? []), n + 1])))
@@ -97,27 +98,22 @@ const linkNotice = computed(() => {
     : ''
 })
 
-// Live totals from the ingredients' macros per 100 g (the server computes the same).
+// Live totals from the ingredients' macros per 100 g or per piece (the server computes the same).
 const total = computed(() =>
   items.value.reduce(
     (t, it) => {
       const ing = byId.value.get(it.ingredient_id)
-      const g = num(it.grams)
-      if (!ing || !(g > 0)) return t
-      const k = g / 100
+      const q = num(it.quantity)
+      if (!ing || !(q > 0)) return t
+      const k = ing.unit === 'piece' ? q : q / 100
       return { kcal: t.kcal + ing.kcal * k, protein: t.protein + ing.protein * k, carbs: t.carbs + ing.carbs * k, fat: t.fat + ing.fat * k }
     },
     { kcal: 0, protein: 0, carbs: 0, fat: 0 },
   ),
 )
 const portions = computed(() => num(f.portions))
-const pieces = (it: { ingredient_id: string; grams: number | '' }) => {
-  const p = byId.value.get(it.ingredient_id)?.piece_g
-  const g = num(it.grams)
-  return p && g > 0 ? `≈ ${r1(g / p).toLocaleString('fr-FR')} pièce(s)` : ''
-}
 
-const addItem = () => items.value.push({ ingredient_id: props.ingredients[0]?.id ?? '', grams: '' })
+const addItem = () => items.value.push({ ingredient_id: props.ingredients[0]?.id ?? '', quantity: '' })
 
 watch(
   () => props.created,
@@ -125,8 +121,8 @@ watch(
     if (!ing) return
     // Fill the last line if it has no quantity yet, otherwise add a line.
     const last = items.value[items.value.length - 1]
-    if (last && String(last.grams).trim() === '') last.ingredient_id = ing.id
-    else items.value.push({ ingredient_id: ing.id, grams: '' })
+    if (last && String(last.quantity).trim() === '') last.ingredient_id = ing.id
+    else items.value.push({ ingredient_id: ing.id, quantity: '' })
   },
 )
 
@@ -147,21 +143,21 @@ function save() {
   if (!f.name.trim()) return void (error.value = 'Donne un nom à la recette.')
   const p = portions.value
   if (!(p > 0) || (p * 2) % 1 !== 0) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
-  const list = items.value.map((it) => ({ ingredient_id: it.ingredient_id, grams: num(it.grams) }))
-  if (list.some((it) => !it.ingredient_id || !(it.grams > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
+  const list = items.value.map((it) => ({ ingredient_id: it.ingredient_id, quantity: num(it.quantity) }))
+  if (list.some((it) => !it.ingredient_id || !(it.quantity > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
   const stepList = steps.value
     .filter((s) => s.text.trim())
-    .map((s) => ({ text: s.text.trim(), items: s.items.filter((l) => inRecipe(l.ingredient_id)).map((l) => ({ ingredient_id: l.ingredient_id, grams: String(l.grams).trim() === '' ? null : num(l.grams) })) }))
+    .map((s) => ({ text: s.text.trim(), items: s.items.filter((l) => inRecipe(l.ingredient_id)).map((l) => ({ ingredient_id: l.ingredient_id, quantity: String(l.quantity).trim() === '' ? null : num(l.quantity) })) }))
   if (stepList.some((s) => [...s.text].length > 1000)) return void (error.value = 'Une étape fait au plus 1 000 caractères.')
   // Partial quantities: each > 0, and together at most the recipe's quantity (same rule as the server).
   const parts = new Map<string, number>()
   for (const l of stepList.flatMap((s) => s.items)) {
-    if (l.grams === null) continue
-    if (!(l.grams > 0)) return void (error.value = `Quantité d'étape invalide pour ${ingName(l.ingredient_id)}.`)
-    parts.set(l.ingredient_id, (parts.get(l.ingredient_id) ?? 0) + l.grams)
+    if (l.quantity === null) continue
+    if (!(l.quantity > 0)) return void (error.value = `Quantité d'étape invalide pour ${ingName(l.ingredient_id)}.`)
+    parts.set(l.ingredient_id, (parts.get(l.ingredient_id) ?? 0) + l.quantity)
   }
-  const over = [...parts].find(([id, g]) => g > (recipeGrams.value.get(id) ?? 0) + 1e-9)
-  if (over) return void (error.value = `${ingName(over[0])} : les quantités des étapes dépassent celle de la recette (${r0(recipeGrams.value.get(over[0]) ?? 0)} g).`)
+  const over = [...parts].find(([id, g]) => g > (recipeQty.value.get(id) ?? 0) + 1e-9)
+  if (over) return void (error.value = `${ingName(over[0])} : les quantités des étapes dépassent celle de la recette (${fmtQty(recipeQty.value.get(over[0]) ?? 0, unitOf(over[0]))}).`)
   if (stepList.length > 100) return void (error.value = '100 étapes au plus.')
   const body = { name: f.name, description: f.description, portions: p, default_slot: f.default_slot || null, items: list, steps: stepList }
   run(() => (rec ? api.updateRecipe(rec.id, body) : api.createRecipe(body)))
@@ -188,14 +184,22 @@ function remove() {
 
     <UFormField label="Ingrédients">
       <div class="flex flex-col gap-2">
-        <p v-if="!ingredients.length" class="text-sm text-muted">Crée d'abord tes ingrédients (macros pour 100 g).</p>
+        <p v-if="!ingredients.length" class="text-sm text-muted">Crée d'abord tes ingrédients (macros pour 100 g ou par pièce).</p>
         <div v-for="(it, n) in items" :key="n" class="flex flex-col gap-1">
           <div class="itemrow">
             <USelect v-model="it.ingredient_id" :items="ingredientItems" :aria-label="`Ingrédient ${n + 1}`" class="w-full" />
-            <UInput v-model="it.grams" type="number" inputmode="decimal" min="0" placeholder="g" :aria-label="`Quantité en grammes de l'ingrédient ${n + 1}`" />
+            <UInput
+              v-model="it.quantity"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              :step="unitOf(it.ingredient_id) === 'piece' ? 0.5 : 1"
+              :aria-label="`Quantité de l'ingrédient ${n + 1}`"
+            >
+              <template #trailing><span class="text-xs text-muted">{{ unitLabel(unitOf(it.ingredient_id)) }}</span></template>
+            </UInput>
             <UButton color="neutral" variant="ghost" icon="i-iconoir-xmark" :aria-label="`Retirer l'ingrédient ${n + 1}`" @click="items.splice(n, 1)" />
           </div>
-          <span v-if="pieces(it)" class="text-xs text-muted num">{{ pieces(it) }}</span>
         </div>
         <div class="flex flex-wrap gap-2">
           <UButton variant="soft" icon="i-iconoir-plus" :disabled="!ingredients.length" @click="addItem">Ingrédient</UButton>
@@ -216,8 +220,18 @@ function remove() {
             <UTextarea v-model="s.text" autoresize :rows="1" :aria-label="`Étape ${n + 1}`" class="w-full" @keydown="stepKeydown($event, n)" />
             <div v-for="(l, k) in s.items" :key="l.ingredient_id" class="linkrow" :class="{ 'opacity-50': !inRecipe(l.ingredient_id) }">
               <span class="truncate text-sm" :class="{ 'line-through': !inRecipe(l.ingredient_id) }">{{ ingName(l.ingredient_id) }}</span>
-              <UInput v-model="l.grams" type="number" inputmode="decimal" min="0" size="sm" :placeholder="`tout (${r0(recipeGrams.get(l.ingredient_id) ?? 0)})`" :aria-label="`Grammes de ${ingName(l.ingredient_id)} à l'étape ${n + 1}`" />
-              <span class="text-xs text-muted">g</span>
+              <UInput
+                v-model="l.quantity"
+                type="number"
+                inputmode="decimal"
+                min="0"
+                :step="unitOf(l.ingredient_id) === 'piece' ? 0.5 : 1"
+                size="sm"
+                placeholder="tout"
+                :title="`Vide : toute la quantité de la recette (${fmtQty(recipeQty.get(l.ingredient_id) ?? 0, unitOf(l.ingredient_id))})`"
+                :aria-label="`Quantité de ${ingName(l.ingredient_id)} à l'étape ${n + 1}`"
+              />
+              <span class="text-xs text-muted">{{ unitLabel(unitOf(l.ingredient_id)) }}</span>
               <UButton color="neutral" variant="ghost" size="xs" icon="i-iconoir-xmark" :aria-label="`Retirer ${ingName(l.ingredient_id)} de l'étape ${n + 1}`" @click="s.items.splice(k, 1)" />
             </div>
             <USelect

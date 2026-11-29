@@ -36,19 +36,20 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   const id = uid()
   await page.getByRole('tab', { name: 'Recettes' }).click()
 
+  // Lentils by weight (per 100 g), onions by piece (per onion).
   for (const [name, kcal, p, c, f, piece] of [
     [`Lentilles ${id}`, '340', '24', '50', '1.5', ''],
-    [`Oignon ${id}`, '40', '1.1', '9', '0.1', '110'],
+    [`Oignon ${id}`, '44', '1.21', '9.9', '0.11', 'yes'],
   ]) {
     await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
     await page.getByLabel('Nom', { exact: true }).fill(name)
+    if (piece) await choose(page, 'Compté', 'À la pièce : valeurs par pièce')
     await page.getByLabel('kcal', { exact: true }).fill(kcal)
     await page.getByLabel('Protéines g', { exact: true }).fill(p)
     await page.getByLabel('Glucides g', { exact: true }).fill(c)
     await page.getByLabel('Lipides g', { exact: true }).fill(f)
-    if (piece) await page.getByLabel("Poids d'une pièce (g), facultatif").fill(piece)
     await page.getByRole('button', { name: 'Enregistrer' }).click()
-    await expect(page.locator('.ingrow', { hasText: name })).toBeVisible()
+    await expect(page.locator('.ingrow', { hasText: name })).toContainText(piece ? '/ pièce' : '/ 100 g')
   }
 
   const recipe = `Dahl ${id}`
@@ -59,38 +60,38 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await choose(page, 'Moment habituel', 'Dîner')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
   await choose(page, 'Ingrédient 1', `Lentilles ${id}`)
-  await page.getByLabel("Quantité en grammes de l'ingrédient 1").fill('300')
+  await page.getByLabel("Quantité de l'ingrédient 1").fill('300')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
   await choose(page, 'Ingrédient 2', `Oignon ${id}`)
-  await page.getByLabel("Quantité en grammes de l'ingrédient 2").fill('220')
-  // 300 g lentils + 220 g onion = 1108 kcal, 277 per portion.
+  await page.getByLabel("Quantité de l'ingrédient 2").fill('2')
+  // 300 g lentils (1020 kcal) + 2 onions (88 kcal) = 1108 kcal, 277 per portion.
   await expect(page.getByText('Par portion : 277 kcal')).toBeVisible()
 
   // Steps list the recipe ingredients they use, the lentils split over two steps.
   await page.getByRole('button', { name: 'Étape', exact: true }).click()
   await page.getByLabel('Étape 1', { exact: true }).fill('Rincer et cuire les lentilles')
   await choose(page, "Ajouter un ingrédient à l'étape 1", `Lentilles ${id}`)
-  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 1`).fill('200')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 1`).fill('200')
   await expect(page.getByText(`Pas encore utilisé dans une étape : Oignon ${id}`)).toBeVisible()
   await page.getByRole('button', { name: 'Étape', exact: true }).click()
   await page.getByLabel('Étape 2', { exact: true }).fill('Ajouter l\'oignon et le reste')
   await choose(page, "Ajouter un ingrédient à l'étape 2", `Oignon ${id}`)
   await choose(page, "Ajouter un ingrédient à l'étape 2", `Lentilles ${id}`)
-  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('100')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('100')
   await expect(page.getByText('Pas encore utilisé dans une étape')).toHaveCount(0)
   // Taking the onion out of the recipe flags its link in step 2; putting it back restores it.
   await page.getByRole('button', { name: "Retirer l'ingrédient 2" }).click()
   await expect(page.getByText(`Oignon ${id} n'est plus dans la recette : retiré de l'étape 2 à l'enregistrement.`)).toBeVisible()
-  await expect(page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`)).toHaveValue('100')
+  await expect(page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`)).toHaveValue('100')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
   await choose(page, 'Ingrédient 2', `Oignon ${id}`)
-  await page.getByLabel("Quantité en grammes de l'ingrédient 2").fill('220')
+  await page.getByLabel("Quantité de l'ingrédient 2").fill('2')
   await expect(page.getByText("n'est plus dans la recette")).toHaveCount(0)
   // Partial quantities over the recipe's are refused at save.
-  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('101')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('101')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByText('les quantités des étapes dépassent celle de la recette (300 g)')).toBeVisible()
-  await page.getByLabel(`Grammes de Lentilles ${id} à l'étape 2`).fill('100')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('100')
   await page.screenshot({ path: info.outputPath('recipe-editor.png'), fullPage: true })
   await page.getByRole('button', { name: 'Enregistrer' }).click()
 
@@ -99,14 +100,14 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await card.getByRole('button', { name: 'Je cuisine' }).click()
   // The recipe card shows quantities for any number of portions: 4 → 6 is × 1.5.
   const detail = page.getByRole('dialog', { name: recipe })
-  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}300 g`, `Oignon ${id}2 pièces (220 g)`])
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}300 g`, `Oignon ${id}2 pièces`])
   // Half-portion steps: four clicks from 4 to 6.
   for (let n = 0; n < 4; n++) await detail.getByRole('button', { name: 'Plus de portions' }).click()
   await expect(detail.getByLabel('Portions', { exact: true })).toHaveValue('6')
-  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces (330 g)`])
+  await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces`])
   await expect(detail).toContainText('Total : 1662 kcal')
   // Step ingredients follow the portions too: 200 g → 300 g, the whole onion 220 g → 330 g.
-  await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Oignon ${id} 3 pièces (330 g) · Lentilles ${id} 150 g`])
+  await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Oignon ${id} 3 pièces · Lentilles ${id} 150 g`])
   await detail.getByRole('button', { name: /Revenir à 4/ }).click()
   await expect(detail.locator('.qtyrow').first()).toContainText('300 g')
   // An invalid count disables cooking and says why.
@@ -323,7 +324,7 @@ test('cooking mode: ingredients, one step at a time, resume, then cook', async (
     data: {
       name,
       portions: 2,
-      items: [{ ingredient_id: ing.id, grams: 200 }],
+      items: [{ ingredient_id: ing.id, quantity: 200 }],
       steps: ['Rincer le riz', { text: 'Cuire le riz', items: [{ ingredient_id: ing.id }] }, 'Sauter le tout'],
     },
   })

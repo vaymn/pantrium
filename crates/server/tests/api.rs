@@ -345,9 +345,9 @@ async fn login_is_throttled(pool: PgPool) {
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn recipe_flow(pool: PgPool) {
     let t = app(pool).await;
-    let (st, oeuf) = call(&t, "POST", "/ingredients", Some(json!({ "name": "Œuf", "kcal": 145, "protein": 12.5, "carbs": 0.7, "fat": 10, "piece_g": 60 }))).await;
+    let (st, oeuf) = call(&t, "POST", "/ingredients", Some(json!({ "name": "Œuf", "unit": "piece", "kcal": 87, "protein": 7.5, "carbs": 0.42, "fat": 6 }))).await;
     assert_eq!(st, StatusCode::CREATED);
-    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "grams": 180 }], "steps": ["Battre", "Cuire"] });
+    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "quantity": 3 }], "steps": ["Battre", "Cuire"] });
     let (st, recipe) = call(&t, "POST", "/recipes", Some(r)).await;
     assert_eq!(st, StatusCode::CREATED, "{recipe}");
     assert_eq!(recipe["total"]["kcal"], 261.0);
