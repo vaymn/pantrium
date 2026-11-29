@@ -76,7 +76,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
           <details v-if="r.steps.length || r.description" class="steps mt-2">
             <summary class="cursor-pointer text-sm font-semibold text-primary">{{ r.steps.length ? `${r.steps.length} étape${r.steps.length > 1 ? 's' : ''}` : 'Remarques' }}</summary>
             <ol v-if="r.steps.length" class="mt-2 flex list-decimal flex-col gap-1 ps-6 text-sm">
-              <li v-for="(s, n) in r.steps" :key="n" class="whitespace-pre-line">{{ s }}</li>
+              <li v-for="(s, n) in r.steps" :key="n" class="whitespace-pre-line">{{ s.text }}</li>
             </ol>
             <p v-if="r.description" class="mt-2 whitespace-pre-line text-sm text-muted"><b v-if="r.steps.length">Remarques : </b>{{ r.description }}</p>
           </details>
