@@ -4,7 +4,8 @@
 use chrono::NaiveDate;
 use chrono_tz::Tz;
 use pantrium_core::{
-    activities, dishes, goals, import, ingredients, meals, profile, recipes, summary, Error,
+    activities, dishes, goals, import, ingredients, meals, profile, recipes, summary, weights,
+    Error,
 };
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -20,6 +21,24 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WeightRange {
+    /// First day, YYYY-MM-DD; defaults to 30 days before `to`.
+    #[serde(default)]
+    from: Option<chrono::NaiveDate>,
+    /// Last day (inclusive), YYYY-MM-DD; defaults to today.
+    #[serde(default)]
+    to: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WeightDay {
+    /// Day of the weigh-in to delete, YYYY-MM-DD.
+    day: chrono::NaiveDate,
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +61,10 @@ The daily goal grows with activity: half the burned kcal, capped at 400, mostly 
 Goals come from an onboarding questionnaire (get_profile): estimate_goals recomputes a proposal (e.g. when the weight \
 changed); show it to the user and only once they explicitly agree save it with apply_goals (answers + goals, keeps the \
 sport/bonus setting consistent; prefer it to set_goals for a proposal). Never change goals on your own. \
+Weigh-ins: log_weight when the user gives their weight (one per day, the last replaces it); the goals' weight follows \
+the 7-day trend. get_expenditure_estimate compares the expenditure observed from weight change and logged meals \
+(after 14 days) with the questionnaire's estimate and may propose a new personal adjustment: explain it, and apply it \
+(apply_goals with the proposal's `answers` and the kcal/macros of its `estimate`) only if the user agrees. \
 Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
@@ -551,6 +574,66 @@ impl Pantrium {
                 &self.pool,
                 self.uid(&ctx)?,
                 p,
+                pantrium_core::clock::today(self.tz),
+            )
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Log a weigh-in in kg (day defaults to today; a second one the same day replaces it). The goals' body weight then follows the 7-day trend."
+    )]
+    async fn log_weight(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(w): Parameters<weights::NewWeight>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            weights::log(
+                &self.pool,
+                self.uid(&ctx)?,
+                pantrium_core::clock::today(self.tz),
+                w,
+            )
+            .await,
+        )
+    }
+
+    #[tool(description = "List weigh-ins with their 7-day trend (default: the last 30 days).")]
+    async fn list_weights(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(q): Parameters<WeightRange>,
+    ) -> Result<CallToolResult, McpError> {
+        let to = q.to.unwrap_or_else(|| pantrium_core::clock::today(self.tz));
+        let from = q.from.unwrap_or(to - chrono::Duration::days(29));
+        reply(weights::list(&self.pool, self.uid(&ctx)?, from, to).await)
+    }
+
+    #[tool(description = "Delete the weigh-in of a day.")]
+    async fn delete_weight(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(q): Parameters<WeightDay>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            weights::delete(&self.pool, self.uid(&ctx)?, q.day)
+                .await
+                .map(|()| serde_json::json!({ "deleted": q.day })),
+        )
+    }
+
+    #[tool(
+        description = "Expenditure observed over the last 28 days (average intake − weight trend × 7700) vs the questionnaire's estimate, what data is missing if not enough yet, whether to redo the questionnaire (weight moved 2 kg), and a proposed personal adjustment with its goals. Saves nothing."
+    )]
+    async fn get_expenditure_estimate(
+        &self,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            weights::expenditure(
+                &self.pool,
+                self.uid(&ctx)?,
                 pantrium_core::clock::today(self.tz),
             )
             .await,

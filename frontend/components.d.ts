@@ -53,5 +53,7 @@ declare module 'vue' {
     UTabs: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Tabs.vue')['default']
     UTextarea: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Textarea.vue')['default']
     WeekChart: typeof import('./src/components/WeekChart.vue')['default']
+    WeightChart: typeof import('./src/components/WeightChart.vue')['default']
+    WeightSheet: typeof import('./src/components/WeightSheet.vue')['default']
   }
 }
