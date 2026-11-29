@@ -6,7 +6,7 @@ import Sheet from './Sheet.vue'
 import { forgetCooking } from '../cooking'
 import { computed, ref, watch } from 'vue'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
-import { fmtPortions, fmtQty, r0, r1 } from '../format'
+import { fmt, fmt1, fmtPortions, fmtQty } from '../format'
 
 const props = defineProps<{ recipe: Recipe; ingredients: Ingredient[] }>()
 const emit = defineEmits<{ close: []; edit: []; cooked: [dish: Dish]; duplicated: [copy: Recipe] }>()
@@ -87,8 +87,8 @@ async function cook() {
     </UFormField>
 
     <p class="text-sm text-muted num">
-      Total : {{ r0(total.kcal) }} kcal · P {{ r1(total.protein) }} · G {{ r1(total.carbs) }} · L {{ r1(total.fat) }} g<br />
-      Par portion : {{ r0(recipe.per_portion.kcal) }} kcal · P {{ r1(recipe.per_portion.protein) }} · G {{ r1(recipe.per_portion.carbs) }} · L {{ r1(recipe.per_portion.fat) }} g
+      Total : {{ fmt(total.kcal) }} kcal · P {{ fmt1(total.protein) }} · G {{ fmt1(total.carbs) }} · L {{ fmt1(total.fat) }} g<br />
+      Par portion : {{ fmt(recipe.per_portion.kcal) }} kcal · P {{ fmt1(recipe.per_portion.protein) }} · G {{ fmt1(recipe.per_portion.carbs) }} · L {{ fmt1(recipe.per_portion.fat) }} g
     </p>
 
     <section>

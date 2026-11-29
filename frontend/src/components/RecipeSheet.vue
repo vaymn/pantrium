@@ -2,7 +2,7 @@
 import Sheet from './Sheet.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { api, type Ingredient, type Recipe, type Slot } from '../api'
-import { SLOTS, fmtQty, r0, r1, unitLabel } from '../format'
+import { fmt, fmt1, fmtQty, SLOTS, unitLabel } from '../format'
 import { num } from '../numbers'
 
 // Quantities converted from grams can be long decimals: edit them to the hundredth.
@@ -215,8 +215,8 @@ function remove() {
     </UFormField>
 
     <p class="text-sm text-muted num">
-      Total : {{ r0(total.kcal) }} kcal · P {{ r1(total.protein) }} · G {{ r1(total.carbs) }} · L {{ r1(total.fat) }} g
-      <template v-if="portions > 0"><br />Par portion : {{ r0(total.kcal / portions) }} kcal · P {{ r1(total.protein / portions) }} · G {{ r1(total.carbs / portions) }} · L {{ r1(total.fat / portions) }} g</template>
+      Total : {{ fmt(total.kcal) }} kcal · P {{ fmt1(total.protein) }} · G {{ fmt1(total.carbs) }} · L {{ fmt1(total.fat) }} g
+      <template v-if="portions > 0"><br />Par portion : {{ fmt(total.kcal / portions) }} kcal · P {{ fmt1(total.protein / portions) }} · G {{ fmt1(total.carbs / portions) }} · L {{ fmt1(total.fat / portions) }} g</template>
     </p>
     <UFormField label="Étapes">
       <div ref="stepsEl" class="flex flex-col gap-2">
@@ -240,8 +240,11 @@ function remove() {
               <span class="text-xs text-muted">{{ unitLabel(unitOf(l.ingredient_id)) }}</span>
               <UButton color="neutral" variant="ghost" size="xs" icon="i-iconoir-xmark" :aria-label="`Retirer ${ingName(l.ingredient_id)} de l'étape ${n + 1}`" @click="s.items.splice(k, 1)" />
             </div>
+            <!-- Re-created after each pick (key): an uncontrolled select kept the picked id, which
+                 then showed raw once that ingredient left the choices. -->
             <USelect
               v-if="linkChoices(s).length"
+              :key="`${s.key}-${s.items.length}`"
               :model-value="undefined"
               :items="linkChoices(s)"
               size="sm"

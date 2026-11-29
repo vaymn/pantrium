@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
-import { addDays, parse, r0, r1 } from '../format'
+import { addDays, fmt, parse, r0, r1 } from '../format'
 import BarChart from './BarChart.vue'
-import { fontsReady } from '../fonts'
 import type { TableColumn, TabsItem } from '@nuxt/ui'
 
 const g = (v: number) => r1(v).toLocaleString('fr-FR')
@@ -50,7 +49,7 @@ const tiles = computed(() => [
   { label: 'Moyenne', value: r0(stats.value.kcal).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
   { label: "Écart à l'objectif", value: (stats.value.gap > 0 ? '+' : '') + r0(stats.value.gap).toLocaleString('fr-FR'), unit: 'kcal / jour noté' },
   { label: 'Jours notés', value: `${logged.value.length} / ${days.value.length}`, unit: '' },
-  { label: 'Activité', value: String(r0(stats.value.burned)), unit: 'kcal dépensées / jour' },
+  { label: 'Activité', value: fmt(stats.value.burned), unit: 'kcal dépensées / jour' },
   { label: 'Protéines', value: `${g(stats.value.protein)} g`, unit: '/ jour noté' },
   { label: 'Glucides', value: `${g(stats.value.carbs)} g`, unit: '/ jour noté' },
   { label: 'Lipides', value: `${g(stats.value.fat)} g`, unit: '/ jour noté' },
@@ -58,12 +57,12 @@ const tiles = computed(() => [
 const rows = computed(() => [...days.value].reverse())
 const columns: TableColumn<DayTotal>[] = [
   { accessorKey: 'day', header: 'Jour', cell: ({ row }) => short(row.original.day) },
-  { accessorKey: 'kcal', header: 'kcal', cell: ({ row }) => r0(row.original.kcal) },
-  { accessorKey: 'goal_kcal', header: 'Objectif', cell: ({ row }) => r0(row.original.goal_kcal) },
+  { accessorKey: 'kcal', header: 'kcal', cell: ({ row }) => fmt(row.original.kcal) },
+  { accessorKey: 'goal_kcal', header: 'Objectif', cell: ({ row }) => fmt(row.original.goal_kcal) },
   { accessorKey: 'protein', header: 'Prot. g', cell: ({ row }) => g(row.original.protein) },
   { accessorKey: 'carbs', header: 'Gluc. g', cell: ({ row }) => g(row.original.carbs) },
   { accessorKey: 'fat', header: 'Lip. g', cell: ({ row }) => g(row.original.fat) },
-  { accessorKey: 'burned', header: 'Activité', cell: ({ row }) => r0(row.original.burned) },
+  { accessorKey: 'burned', header: 'Activité', cell: ({ row }) => fmt(row.original.burned) },
 ]
 const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
 </script>
@@ -71,7 +70,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 <template>
   <section class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-3">
-      <UTabs :key="fontsReady ? 'fonts' : 'fallback'" v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ trigger: 'grow-0 px-4' }" />
+      <UTabs v-model="spanTab" :items="spans" :content="false" variant="pill" size="md" aria-label="Période" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
       <UButton variant="ghost" :icon="showTable ? 'i-iconoir-stats-report' : 'i-iconoir-table'" @click="showTable = !showTable">{{ showTable ? 'Graphiques' : 'Tableau' }}</UButton>
     </div>
     <UAlert v-if="error" color="error" variant="soft" :title="error" />

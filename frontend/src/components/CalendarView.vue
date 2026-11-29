@@ -4,7 +4,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
-import { iso, parse, r0, r1 } from '../format'
+import { fmt1, iso, parse, r0 } from '../format'
 
 const props = defineProps<{ today: string; revision: number }>()
 const emit = defineEmits<{ open: [day: string] }>()
@@ -165,7 +165,8 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
       </div>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
         <span v-for="s in (['under', 'target', 'over'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
-        <span><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
+        <!-- Macro bars are only drawn in the cells on wider screens. -->
+        <span class="cal-legend-macros hidden sm:inline"><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
       </div>
     </UCard>
 
@@ -176,7 +177,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
       </div>
       <template v-if="detail.total">
         <p v-if="detail.total.kcal > 0" class="mt-1 num"><b class="text-lg text-highlighted">{{ fmt(detail.total.kcal) }}</b> <span class="text-muted">/ {{ fmt(detail.total.goal_kcal) }} kcal</span></p>
-        <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ r1(detail.total.protein) }} g · G {{ r1(detail.total.carbs) }} g · L {{ r1(detail.total.fat) }} g</p>
+        <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ fmt1(detail.total.protein) }} g · G {{ fmt1(detail.total.carbs) }} g · L {{ fmt1(detail.total.fat) }} g</p>
         <p v-if="detail.total.activity_count" class="text-sm text-muted num">{{ detail.total.activity_count }} activité(s), {{ fmt(detail.total.burned) }} kcal dépensées</p>
       </template>
       <UButton class="mt-3" block variant="soft" icon="i-iconoir-calendar" @click="emit('open', detail.day)">Ouvrir la journée</UButton>

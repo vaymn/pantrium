@@ -694,7 +694,7 @@ async fn ingredients_by_piece(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert_eq!(d.description, "1.5 pièces Œuf, 100 g Riz");
+    assert_eq!(d.description, "1,5 pièces Œuf, 100 g Riz");
 
     // Quantities are whole numbers, of grams or of pieces, in the list and in the steps.
     for bad in [

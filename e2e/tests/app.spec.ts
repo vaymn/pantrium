@@ -72,6 +72,8 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByLabel('Étape 1', { exact: true }).fill('Rincer et cuire les lentilles')
   await choose(page, "Ajouter un ingrédient à l'étape 1", `Lentilles ${id}`)
   await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 1`).fill('200')
+  // After a pick, the select shows its label again, not the ingredient's id.
+  await expect(page.getByLabel("Ajouter un ingrédient à l'étape 1")).toHaveText('+ ingrédient utilisé')
   await expect(page.getByText(`Pas encore utilisé dans une étape : Oignon ${id}`)).toBeVisible()
   await page.getByRole('button', { name: 'Étape', exact: true }).click()
   await page.getByLabel('Étape 2', { exact: true }).fill('Ajouter l\'oignon et le reste')
@@ -97,6 +99,9 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
 
   const card = page.locator('.recipe', { hasText: recipe })
   await expect(card).toContainText('277 kcal')
+  // French decimal comma everywhere.
+  await expect(card).toContainText('P 18,6')
+  await expect(card).not.toContainText('18.6')
   await card.getByRole('button', { name: 'Je cuisine' }).click()
   // The recipe card shows quantities for any number of portions: 4 → 6 is × 1.5.
   const detail = page.getByRole('dialog', { name: recipe })
@@ -105,7 +110,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   for (let n = 0; n < 4; n++) await detail.getByRole('button', { name: 'Plus de portions' }).click()
   await expect(detail.getByLabel('Portions', { exact: true })).toHaveValue('6')
   await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces`])
-  await expect(detail).toContainText('Total : 1662 kcal')
+  await expect(detail).toContainText(/Total : 1\s662 kcal/)
   // Step ingredients follow the portions too: 200 g → 300 g, the whole onion 220 g → 330 g.
   await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Oignon ${id} 3 pièces · Lentilles ${id} 150 g`])
   await detail.getByRole('button', { name: /Revenir à 4/ }).click()
@@ -123,7 +128,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
     el.form!.requestSubmit()
     el.form!.requestSubmit()
   })
-  await expect(page.getByText(`${recipe} : 6 portions ajoutées`)).toBeVisible()
+  await expect(page.getByText(`${recipe} : 6 portions ajoutées`).first()).toBeVisible()
   await page.screenshot({ path: info.outputPath('recipes-tab.png'), fullPage: true })
 
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
@@ -220,6 +225,10 @@ test('an ingredient created from the recipe editor is saved and added to the rec
 
 test('calendar: month grid, day summary, open a day', async ({ page }, info) => {
   await login(page)
+  // The P / G / L legend only where the cells draw macro bars (not on phones).
+  await page.getByRole('tab', { name: 'Calendrier' }).click()
+  await expect(page.locator('.cal-legend-macros')).toBeVisible({ visible: !info.project.name.startsWith('mobile') })
+  await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   // Everything date-related comes from the browser (Europe/Paris), in one call: the test runner
   // may be in another time zone, and separate clocks could straddle midnight.
   const { today, month, longDay } = await page.evaluate(() => {
@@ -382,11 +391,30 @@ test('cooking mode: ingredients, one step at a time, resume, then cook', async (
   await expect(mode.getByText('panne simulée')).toBeVisible()
   await page.unroute('**/api/recipes/*/cook')
   await mode.getByRole('button', { name: 'Je cuisine 4 portions' }).click()
-  await expect(page.getByText(`${name} : 4 portions ajoutées`)).toBeVisible()
+  await expect(page.getByText(`${name} : 4 portions ajoutées`).first()).toBeVisible()
   // Cooked: the next cooking mode starts over.
   await page.locator('.recipe', { hasText: name }).getByRole('button', { name: 'Je cuisine' }).click()
   await detail.getByRole('button', { name: 'Cuisiner pas à pas' }).click()
   await expect(mode).toContainText('Ingrédients')
   await expect(mode.getByRole('checkbox')).not.toBeChecked()
   expect(errors.filter((m) => !m.includes('panne simulée'))).toEqual([])
+})
+
+test('tabs: the active pill covers its label, after a reload too', async ({ page }) => {
+  await login(page)
+  // Measured right after a reload (fonts loading), where the old indicator went wrong.
+  await page.reload()
+  for (const name of ['Calendrier', 'Historique', 'Recettes', 'Jour']) {
+    await page.getByRole('tab', { name, exact: true }).click()
+    const tab = page.getByRole('tab', { name, exact: true })
+    await expect(tab).toHaveAttribute('data-state', 'active')
+    // The pill is the tab's own background, so it spans the whole label.
+    const bg = await tab.evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(bg, `${name} pill`).not.toBe('rgba(0, 0, 0, 0)')
+    const fits = await tab.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    expect(fits, `${name} label fits`).toBe(true)
+  }
+  // Inactive tabs have no pill.
+  const cal = page.getByRole('tab', { name: 'Calendrier', exact: true })
+  expect(await cal.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
 })

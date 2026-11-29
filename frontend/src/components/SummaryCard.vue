@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DaySummary } from '../api'
-import { fmt, r0 } from '../format'
+import { fmt } from '../format'
 
 const props = defineProps<{ s: DaySummary }>()
 const over = computed(() => props.s.remaining_kcal < 0)
@@ -24,14 +24,14 @@ const macros = computed(() =>
       </div>
       <div class="text-sm text-muted num text-right">
         <b :class="over ? 'text-error' : 'text-highlighted'">{{ fmt(s.totals.kcal) }}</b> / {{ fmt(s.base_goals.kcal) }} kcal
-        <UBadge v-if="s.bonus.kcal > 0" variant="soft" size="sm" class="ml-1">+{{ r0(s.bonus.kcal) }} activité</UBadge>
+        <UBadge v-if="s.bonus.kcal > 0" variant="soft" size="sm" class="ml-1">+{{ fmt(s.bonus.kcal) }} activité</UBadge>
       </div>
     </div>
     <UProgress class="mt-3" :model-value="pct" :color="over ? 'error' : 'primary'" aria-label="Calories consommées" />
     <div class="mt-5 grid grid-cols-3 gap-3">
       <div v-for="m in macros" :key="m.label">
         <div class="text-sm text-muted"><span class="macro-dot" :style="{ background: `var(${m.color})` }" />{{ m.label }}</div>
-        <div class="num"><b class="text-lg text-highlighted">{{ r0(m.v) }}</b><span class="text-sm text-muted"> / {{ r0(m.goal) }} g</span></div>
+        <div class="num"><b class="text-lg text-highlighted">{{ fmt(m.v) }}</b><span class="text-sm text-muted"> / {{ fmt(m.goal) }} g</span></div>
         <div class="bar mt-1"><i :style="{ width: m.width + '%', background: m.over ? 'var(--over)' : `var(${m.color})` }" /></div>
       </div>
     </div>
