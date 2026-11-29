@@ -267,3 +267,57 @@ async fn recipe_tools(pool: PgPool) {
     assert!(err, "{msg}");
     c.cancel().await.unwrap();
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn import_recipe_tool(pool: PgPool) {
+    let c = connect(pool).await;
+    let (err, riz) = call(
+        &c,
+        "create_ingredient",
+        json!({ "name": "Riz basmati cru", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 }),
+    )
+    .await;
+    assert!(!err, "{riz}");
+    let recipe = |dry_run: bool| {
+        json!({
+            "name": "Riz aux œufs",
+            "portions": 2,
+            "ingredients": [
+                { "name": "riz basmati CRU", "grams": 150 },
+                { "name": "Œuf", "grams": 120, "kcal": 145, "protein": 12.5, "carbs": 0.7, "fat": 10, "piece_g": 60 }
+            ],
+            "steps": ["Cuire le riz", { "text": "Ajouter les œufs battus", "ingredients": [{ "name": "oeuf" }] }],
+            "dry_run": dry_run
+        })
+    };
+    let (err, dry) = call(&c, "import_recipe", recipe(true)).await;
+    assert!(!err, "{dry}");
+    assert_eq!(
+        (
+            dry["dry_run"].as_bool(),
+            dry["created"].as_array().unwrap().len()
+        ),
+        (Some(true), 1)
+    );
+    let (_, list) = call(&c, "list_recipes", json!({})).await;
+    assert_eq!(list, json!([]));
+
+    let (err, r) = call(&c, "import_recipe", recipe(false)).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["reused"][0]["ingredient"]["id"], riz["id"]);
+    assert_eq!(r["created"][0]["name"], "Œuf");
+    assert_eq!(r["recipe"]["steps"][1]["items"][0]["ingredient"], "Œuf");
+    let (_, list) = call(&c, "list_recipes", json!({})).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // A new ingredient without macros fails, and tells which one.
+    let (err, msg) = call(
+        &c,
+        "import_recipe",
+        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Safran", "grams": 1 }] }),
+    )
+    .await;
+    assert!(err);
+    assert!(msg.to_string().contains("Safran"), "{msg}");
+    c.cancel().await.unwrap();
+}
