@@ -579,6 +579,13 @@ test('urls: every view can be opened directly, back and forward follow', async (
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hier')
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hier')
+  // Back while adding a meal closes the form: the meal cannot land on another day.
+  const yesterday = page.url()
+  await page.getByRole('button', { name: 'Ajouter un repas' }).click()
+  await expect(page.getByRole('dialog', { name: 'Ajouter un repas' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('dialog', { name: 'Ajouter un repas' })).toBeHidden()
+  await expect(page).toHaveURL(yesterday)
   await page.getByRole('button', { name: 'Jour suivant' }).click()
   await expect(page).toHaveURL(/\/jour$/)
 
@@ -591,6 +598,7 @@ test('urls: every view can be opened directly, back and forward follow', async (
   await expect(sheet).toBeVisible()
   await expect(page).toHaveTitle(`${name} · Recettes · Pantrium`)
   await page.screenshot({ path: info.outputPath('url-recipe.png') })
+  await page.goto('/plats')
   await page.goto('/recettes')
   await page.locator('.recipe', { hasText: name }).click()
   await expect(page).toHaveURL(new RegExp(`/recettes/${recipe.id}$`))
@@ -601,6 +609,19 @@ test('urls: every view can be opened directly, back and forward follow', async (
   await page.locator('.recipe', { hasText: name }).click()
   await sheet.getByRole('button', { name: 'Fermer' }).click()
   await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/recettes$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/plats$/)
+
+  // Back with an editor open closes the editor and stays put (nothing typed is lost elsewhere).
+  // (In-app navigation: a back across a full page load reloads the page, out of the router's hands.)
+  await vue.getByRole('tab', { name: 'Recettes' }).click()
+  await expect(page).toHaveURL(/\/recettes$/)
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Nouvelle recette' })
+  await expect(editor).toBeVisible()
+  await page.goBack()
+  await expect(editor).toBeHidden()
   await expect(page).toHaveURL(/\/recettes$/)
 
   // Invalid or inaccessible URLs land on the parent view, without an error.
@@ -615,8 +636,8 @@ test('urls: every view can be opened directly, back and forward follow', async (
   ] as const) {
     await page.goto(url)
     await expect(page, url).toHaveURL(parent)
+    await expect(page.getByRole('alert'), url).toHaveCount(0)
   }
-  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('urls: a page opened logged out comes back after login', async ({ page }) => {

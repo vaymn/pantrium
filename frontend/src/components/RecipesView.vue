@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
@@ -47,8 +47,18 @@ watch([loaded, () => route.fullPath], () => {
   if (loaded.value && route.name === 'recipe' && !detail.value) router.replace('/recettes')
 })
 watchEffect(() => {
-  if (detail.value) document.title = `${detail.value.name} · Recettes · Pantrium`
+  if (route.name === 'recipe') document.title = `${detail.value ? `${detail.value.name} · ` : ''}Recettes · Pantrium`
 })
+// Leaving Recettes (back / forward) while an editor is open closes the editor instead: the view
+// would unmount and drop what was typed. Moves inside Recettes keep the view, and the editor.
+const RECIPE_ROUTES = ['recipes', 'ingredients', 'recipe']
+const removeGuard = router.beforeEach((to) => {
+  if (RECIPE_ROUTES.includes(String(to.name)) || (recipeOpen.value === undefined && ingredientOpen.value === undefined)) return true
+  if (ingredientOpen.value !== undefined) ingredientOpen.value = undefined
+  else recipeOpen.value = undefined
+  return false
+})
+onBeforeUnmount(removeGuard)
 // Last ingredient created from the recipe editor, handed to it so it lands in the recipe.
 const created = ref<Ingredient | null>(null)
 
