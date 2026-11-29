@@ -159,9 +159,10 @@ pub enum Condition {
     EatingDisorder,
 }
 
-/// The questionnaire's answers.
+/// The questionnaire's answers. Also stored as JSONB (`profiles.answers`): no
+/// `deny_unknown_fields`, and any field added later needs `#[serde(default)]`, so rows saved by an
+/// older version still decode.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Answers {
     pub sex: Sex,
     /// Year of birth (adults only).
@@ -257,6 +258,9 @@ fn round_to(v: f64, step: f64) -> f64 {
 
 /// Proposed goals for these answers, as of `today` (for the age).
 pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
+    if !(1900..=today.year()).contains(&a.birth_year) {
+        return Err(Error::Validation("année de naissance invalide".into()));
+    }
     let age = today.year() - a.birth_year;
     if age < 18 {
         return Err(Error::Validation(
@@ -276,6 +280,17 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     for s in &a.sports {
         check("séances par semaine", s.sessions_per_week, 0.0, 14.0)?;
         check("minutes par séance", s.minutes, 0.0, 300.0)?;
+    }
+    // Sport in the goal turns the per-session bonus off: only with some sport to put there.
+    if !a.logs_sport
+        && !a
+            .sports
+            .iter()
+            .any(|s| s.sessions_per_week > 0.0 && s.minutes > 0.0)
+    {
+        return Err(Error::Validation(
+            "indique ton sport habituel, ou choisis « je note mes séances »".into(),
+        ));
     }
     let has = |c| a.conditions.contains(&c);
     let agef = age as f64;
@@ -327,6 +342,7 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
 
     // Aim.
     let mut aim = a.aim;
+    let sex_floor = by_sex(a.sex, (1500.0, 1200.0));
     if aim == Aim::Lose {
         let reason = if bmi < 18.5 {
             Some("IMC inférieur à 18,5 : pas d'objectif de perte de poids, maintien proposé.")
@@ -334,6 +350,8 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
             Some("Grossesse ou allaitement : pas d'objectif de perte de poids, maintien proposé.")
         } else if has(Condition::EatingDisorder) {
             Some("Antécédent de trouble alimentaire : pas d'objectif de perte de poids, maintien proposé.")
+        } else if maintenance <= sex_floor {
+            Some("Dépense estimée sous le plancher conseillé : pas de déficit proposé, maintien. Plus d'activité aide à perdre du poids.")
         } else {
             None
         };
@@ -347,7 +365,7 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     } else {
         check("rythme (kg / semaine)", a.pace_kg_week, 0.0, 1.0)?
     };
-    let floor = by_sex(a.sex, (1500.0, 1200.0)).min(maintenance);
+    let floor = sex_floor;
     let (raw, floor_applied) = match aim {
         Aim::Maintain => (maintenance, false),
         Aim::Lose => {
@@ -387,6 +405,11 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     }
     let fat = round_to(fat, 5.0);
     let carbs = round_to(((kcal - 4.0 * protein - 9.0 * fat) / 4.0).max(0.0), 5.0);
+    if carbs < MIN_CARBS {
+        warnings.push(format!(
+            "Glucides sous {MIN_CARBS} g par jour avec cet objectif : un objectif moins bas est préférable."
+        ));
+    }
 
     // Warnings.
     let lean = matches!(a.body, Body::VeryLean | Body::Lean) && a.body_fat_pct.is_none();
@@ -797,6 +820,43 @@ mod tests {
             ..base()
         };
         assert_eq!(estimate(&k, today()).unwrap().protein, 65.0);
+        // Sport in the goal needs some sport.
+        assert!(estimate(
+            &Answers {
+                logs_sport: false,
+                ..base()
+            },
+            today()
+        )
+        .is_err());
+        // Absurd birth years are rejected, not overflowed.
+        assert!(estimate(
+            &Answers {
+                birth_year: i32::MIN,
+                ..base()
+            },
+            today()
+        )
+        .is_err());
+        assert!(estimate(
+            &Answers {
+                birth_year: 3000,
+                ..base()
+            },
+            today()
+        )
+        .is_err());
+        // Maintenance under the floor: no deficit, maintain.
+        let small = Answers {
+            sex: Sex::Female,
+            birth_year: 1946,
+            height_cm: 145.0,
+            weight_kg: 45.0,
+            aim: Aim::Lose,
+            pace_kg_week: 0.5,
+            ..base()
+        };
+        assert_eq!(estimate(&small, today()).unwrap().aim, Aim::Maintain);
         // BMI ≥ 35 warns.
         let big = Answers {
             weight_kg: 120.0,
@@ -807,6 +867,13 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.contains("35")));
+    }
+
+    #[test]
+    fn stored_answers_with_unknown_fields_still_decode() {
+        let mut v = serde_json::to_value(base()).unwrap();
+        v["from_a_later_version"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<Answers>(v).is_ok());
     }
 
     #[test]
@@ -830,11 +897,8 @@ mod tests {
         ] {
             let e = estimate(&a, today()).unwrap();
             let total = 4.0 * e.protein + 4.0 * e.carbs + 9.0 * e.fat;
-            assert!(
-                (total - e.kcal).abs() <= 0.02 * e.kcal,
-                "{total} vs {}",
-                e.kcal
-            );
+            // Each macro is rounded to 5 g: at most ±10 kcal off.
+            assert!((total - e.kcal).abs() <= 10.0, "{total} vs {}", e.kcal);
             assert!(e.carbs >= MIN_CARBS);
         }
     }

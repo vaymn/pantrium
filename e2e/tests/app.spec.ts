@@ -653,7 +653,8 @@ test('onboarding: questionnaire, explained proposal, compared and saved', async 
   await login(page)
   const before = await (await page.request.get('/api/goals')).json()
   const profile = await (await page.request.get('/api/profile')).json()
-  // Offered on the day view while never answered nor put off.
+  // Offered on the day view while never answered nor put off (on a fresh test database, the
+  // first project's run; later runs find it answered).
   if (!profile.answers && !profile.dismissed) {
     await expect(page.getByText('Calcule tes objectifs')).toBeVisible()
   }
@@ -665,7 +666,9 @@ test('onboarding: questionnaire, explained proposal, compared and saved', async 
   await page.getByRole('button', { name: 'Suivant' }).click()
   await expect(page.getByText('Indique ton année de naissance.')).toBeVisible()
   await page.getByText('Homme', { exact: true }).click()
-  await page.getByLabel('Année de naissance').fill('1991')
+  // 35 years old whatever the year the suite runs (the expected numbers depend on the age).
+  const born = String(new Date().getFullYear() - 35)
+  await page.getByLabel('Année de naissance').fill(born)
   await page.getByLabel('Taille (cm)').fill('178')
   await page.getByLabel('Poids (kg)').fill('80')
   await page.getByRole('button', { name: 'Suivant' }).click()
@@ -713,7 +716,9 @@ test('onboarding: questionnaire, explained proposal, compared and saved', async 
   // A new pass is prefilled.
   await page.goto('/objectifs/questionnaire')
   await expect(page.getByRole('heading', { name: 'Refaire le questionnaire' })).toBeVisible()
-  await expect(page.getByLabel('Année de naissance')).toHaveValue('1991')
+  await expect(page.getByLabel('Année de naissance')).toHaveValue(born)
   await page.getByRole('button', { name: 'Annuler' }).click()
   await expect(page).toHaveURL(/\/jour$/)
+  // Leave the weight as it was for any later test.
+  await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
 })

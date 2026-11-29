@@ -99,7 +99,10 @@ const aimItems = [
 const paceItems = computed(() =>
   (a.aim === 'gain' ? [0.1, 0.25, 0.4] : [0.25, 0.5, 0.75, 1]).map((v) => ({ value: v, label: `${fmt1(v)} kg / semaine` })),
 )
-watch(() => a.aim, (aim) => (a.pace_kg_week = aim === 'gain' ? 0.25 : 0.5))
+// A pace that does not fit the new aim goes back to its default; a saved one is kept.
+watch(() => a.aim, (aim) => {
+  if (!paceItems.value.some((p) => p.value === a.pace_kg_week)) a.pace_kg_week = aim === 'gain' ? 0.25 : 0.5
+})
 const conditionItems = [
   { value: 'pregnant', label: 'Enceinte ou allaitante' },
   { value: 'diabetes', label: 'Diabète traité' },
@@ -146,6 +149,7 @@ function stepOf(msg: string) {
 }
 
 const estimate = ref<Estimate | null>(null)
+let latest = 0
 // The goals to save: the proposal, editable.
 const f = reactive({ kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '' })
 const busy = ref(false)
@@ -157,8 +161,11 @@ async function compute() {
     return false
   }
   busy.value = true
+  const req = ++latest
   try {
     const e = await api.estimate(ans)
+    // A newer computation (adjustment clicked again) wins.
+    if (req !== latest) return false
     estimate.value = e
     Object.assign(f, { kcal: e.kcal, protein: e.protein, carbs: e.carbs, fat: e.fat })
     error.value = ''
@@ -177,8 +184,11 @@ async function next() {
     const ans = answers()
     if (typeof ans === 'string' && stepOf(ans) === 0) return void (error.value = ans)
   }
-  if (step.value === 3 && !a.logs_sport && a.sports.some((s) => !valid(num(s.sessions_per_week)) || !valid(num(s.minutes))))
-    return void (error.value = 'Indique le nombre de séances et leur durée.')
+  if (step.value === 3 && !a.logs_sport) {
+    if (!a.sports.length) return void (error.value = 'Ajoute ton sport habituel, ou choisis « Je note mes séances ».')
+    if (a.sports.some((s) => !(num(s.sessions_per_week) > 0) || !(num(s.minutes) > 0)))
+      return void (error.value = 'Indique le nombre de séances et leur durée.')
+  }
   if (step.value === steps.length - 2 && !(await compute())) return
   step.value++
 }
@@ -195,6 +205,15 @@ function addSport() {
   a.sports.push({ kind: 'running', sessions_per_week: 2, minutes: 45 })
 }
 
+// Fat is 30 % of kcal unless moved to keep 130 g of carbs or 0.8 g per kg.
+const fatNote = computed(() => {
+  const e = estimate.value
+  if (!e) return ''
+  const share = Math.round((e.fat * 9 * 100) / e.kcal)
+  return Math.abs(share - 30) <= 1
+    ? '30 % des kcal en lipides, le reste en glucides'
+    : `${share} % des kcal en lipides (ajusté pour garder assez de glucides ou de lipides), le reste en glucides`
+})
 const workLabel = computed(() => workItems.find((w) => w.value === a.work)?.label ?? '')
 const rows = computed(() => {
   const c = current.value
@@ -344,7 +363,7 @@ async function later() {
               <small>≈ {{ fmt1(Math.abs(estimate.pace_kg_week)) }} kg / semaine</small>
             </li>
             <li><span>Protéines</span><b>{{ fmt(estimate.protein) }} g</b><small>sur un poids de référence de {{ fmt1(estimate.reference_weight_kg) }} kg</small></li>
-            <li><span>Lipides, glucides</span><b>{{ fmt(estimate.fat) }} g, {{ fmt(estimate.carbs) }} g</b><small>30 % des kcal en lipides, le reste en glucides</small></li>
+            <li><span>Lipides, glucides</span><b>{{ fmt(estimate.fat) }} g, {{ fmt(estimate.carbs) }} g</b><small>{{ fatNote }}</small></li>
           </ol>
           <UAlert v-for="w in estimate.warnings" :key="w" color="warning" variant="soft" icon="i-iconoir-warning-triangle" :title="w" />
 

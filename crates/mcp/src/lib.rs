@@ -40,7 +40,8 @@ Updates take the entry id plus a `changes` object with only the fields to change
 The daily goal grows with activity: half the burned kcal, capped at 400, mostly as carbs \
 (unless goals.sport_in_goal: the user's usual sport is then already in the goal and logged activities add nothing). \
 Goals come from an onboarding questionnaire (get_profile): estimate_goals recomputes a proposal (e.g. when the weight \
-changed); show it to the user and only call set_goals once they explicitly agree. Never change goals on your own. \
+changed); show it to the user and only once they explicitly agree save it with apply_goals (answers + goals, keeps the \
+sport/bonus setting consistent; prefer it to set_goals for a proposal). Never change goals on your own. \
 Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
@@ -535,6 +536,25 @@ impl Pantrium {
         }
         .await;
         reply(res)
+    }
+
+    #[tool(
+        description = "Save onboarding answers and the goals the user accepted (from estimate_goals, possibly edited), in one go: this also sets the weight and whether usual sport is in the goal (which turns the activity bonus off). Only with the user's explicit agreement."
+    )]
+    async fn apply_goals(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(p): Parameters<profile::Apply>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            profile::apply(
+                &self.pool,
+                self.uid(&ctx)?,
+                p,
+                pantrium_core::clock::today(self.tz),
+            )
+            .await,
+        )
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]
