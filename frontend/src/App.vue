@@ -17,8 +17,7 @@ import SummaryCard from './components/SummaryCard.vue'
 import WeekChart from './components/WeekChart.vue'
 import { fr } from '@nuxt/ui/locale'
 import type { TabsItem } from '@nuxt/ui'
-import { SLOTS, addDays, parse, r0, r1, today } from './format'
-import { fontsReady } from './fonts'
+import { addDays, fmt, fmt1, parse, SLOTS, today } from './format'
 
 // `now` is today's date, kept current so the view follows midnight.
 const now = ref(today())
@@ -158,7 +157,9 @@ function onSaved() {
     <main v-if="user === null" class="page"><LoginView @logged="onLogged" /></main>
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
-        <UTabs :key="fontsReady ? 'fonts' : 'fallback'" v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{ trigger: 'grow-0 px-3' }" />
+        <!-- The active tab carries its own pill: the library's indicator is positioned from a JS
+             measure of the labels, which went wrong while the web font loaded or after a reload. -->
+        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
         <div class="flex items-center gap-2">
           <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="adding = 'goals'">Objectifs</UButton>
           <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
@@ -192,16 +193,16 @@ function onSaved() {
                 <template #header>
                   <div class="flex items-baseline justify-between">
                     <h2 class="font-bold text-highlighted">{{ g.label }}</h2>
-                    <span class="text-sm text-muted num">{{ r0(g.kcal) }} kcal</span>
+                    <span class="text-sm text-muted num">{{ fmt(g.kcal) }} kcal</span>
                   </div>
                 </template>
                 <button v-for="m in g.meals" :key="m.id" type="button" class="meal" @click="editing = { kind: 'meal', item: m }">
                   <span class="name">{{ m.name }}</span>
-                  <span class="kc num">{{ r0(m.kcal) }} kcal</span>
+                  <span class="kc num">{{ fmt(m.kcal) }} kcal</span>
                   <span class="mac num">
-                    <span class="p">P <b>{{ r1(m.protein) }}</b> g</span>
-                    <span class="g">G <b>{{ r1(m.carbs) }}</b> g</span>
-                    <span class="l">L <b>{{ r1(m.fat) }}</b> g</span>
+                    <span class="p">P <b>{{ fmt1(m.protein) }}</b> g</span>
+                    <span class="g">G <b>{{ fmt1(m.carbs) }}</b> g</span>
+                    <span class="l">L <b>{{ fmt1(m.fat) }}</b> g</span>
                   </span>
                   <span v-if="m.note" class="note">{{ m.note }}</span>
                 </button>
@@ -215,13 +216,13 @@ function onSaved() {
                 <template #header>
                   <div class="flex items-baseline justify-between">
                     <h2 class="font-bold text-highlighted">Activité</h2>
-                    <span v-if="summary.bonus.kcal > 0" class="text-sm text-muted num">bonus +{{ r0(summary.bonus.kcal) }} kcal{{ summary.bonus.kcal >= 400 ? ' (plafond)' : '' }}</span>
+                    <span v-if="summary.bonus.kcal > 0" class="text-sm text-muted num">bonus +{{ fmt(summary.bonus.kcal) }} kcal{{ summary.bonus.kcal >= 400 ? ' (plafond)' : '' }}</span>
                   </div>
                 </template>
                 <button v-for="a in summary.activities" :key="a.id" type="button" class="meal act" @click="editing = { kind: 'activity', item: a }">
                   <span class="name">{{ a.name }}</span>
-                  <span class="kc num">−{{ r0(a.kcal) }} kcal</span>
-                  <span v-if="a.minutes" class="mac num">{{ r0(a.minutes) }} min</span>
+                  <span class="kc num">−{{ fmt(a.kcal) }} kcal</span>
+                  <span v-if="a.minutes" class="mac num">{{ fmt(a.minutes) }} min</span>
                   <span v-if="a.note" class="note">{{ a.note }}</span>
                 </button>
               </UCard>

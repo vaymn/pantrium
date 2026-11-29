@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { api, type Dish } from '../api'
-import { fmtPortions, r0, r1 } from '../format'
+import { fmt, fmt1, fmtPortions } from '../format'
 
 defineProps<{ dishes: Dish[] }>()
 // `eat` opens the add-meal form with the dish preselected (the user checks the slot, then saves).
@@ -40,7 +40,7 @@ const adjust = (d: Dish, delta: number) => act(d, () => api.adjustStock(d.id, de
     <div v-for="d in dishes" :key="d.id" class="dishrow" :class="{ out: !d.available }">
       <button type="button" class="info" @click="emit('open', d)">
         <b class="text-highlighted">{{ d.name }}</b>
-        <span class="text-sm text-muted num">{{ r0(d.kcal) }} kcal · P {{ r1(d.protein) }} · G {{ r1(d.carbs) }} · L {{ r1(d.fat) }} / portion</span>
+        <span class="text-sm text-muted num">{{ fmt(d.kcal) }} kcal · P {{ fmt1(d.protein) }} · G {{ fmt1(d.carbs) }} · L {{ fmt1(d.fat) }} / portion</span>
       </button>
       <div class="flex items-center justify-between gap-2">
         <UFieldGroup v-if="d.kind === 'batch'" size="sm">
