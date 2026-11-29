@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use chrono_tz::Tz;
 use pantrium_core::{
-    activities, dishes, goals, import, ingredients, meals, recipes, summary, Error,
+    activities, dishes, goals, import, ingredients, meals, profile, recipes, summary, Error,
 };
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -21,12 +21,27 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EstimateGoals {
+    /// Answers to use instead of the saved ones.
+    #[serde(default)]
+    answers: Option<profile::Answers>,
+    /// Current body weight in kg, replacing the saved one (e.g. after a weigh-in).
+    #[serde(default)]
+    weight_kg: Option<f64>,
+}
+
 const INSTRUCTIONS: &str = "Pantrium: calorie and macro tracking. You estimate kcal/protein/carbs/fat \
 for meals and the extra kcal burned by activities (lower end of the range, on top of a normal day), \
 then log them. Always put your estimation assumption in `note` (e.g. 'portion ~350 g'). \
 Days are YYYY-MM-DD in the user's time zone; when omitted, today is used. \
 Updates take the entry id plus a `changes` object with only the fields to change; unknown fields are rejected. \
-The daily goal grows with activity: half the burned kcal, capped at 400, mostly as carbs. \
+The daily goal grows with activity: half the burned kcal, capped at 400, mostly as carbs \
+(unless goals.sport_in_goal: the user's usual sport is then already in the goal and logged activities add nothing). \
+Goals come from an onboarding questionnaire (get_profile): estimate_goals recomputes a proposal (e.g. when the weight \
+changed); show it to the user and only once they explicitly agree save it with apply_goals (answers + goals, keeps the \
+sport/bonus setting consistent; prefer it to set_goals for a proposal). Never change goals on your own. \
 Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \
@@ -480,6 +495,66 @@ impl Pantrium {
         Parameters(c): Parameters<recipes::CookRecipe>,
     ) -> Result<CallToolResult, McpError> {
         reply(recipes::cook(&self.pool, self.uid(&ctx)?, c).await)
+    }
+
+    #[tool(
+        description = "Get the user's onboarding answers (sex, birth year, height, weight, body shape, work, sport, aim, pace, personal adjustment), or null if never answered."
+    )]
+    async fn get_profile(
+        &self,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(profile::get(&self.pool, self.uid(&ctx)?).await)
+    }
+
+    #[tool(
+        description = "Propose daily goals from onboarding answers, with every step (resting expenditure, activity level, sport, adjustment, aim, macros) and warnings. Saves nothing: without `answers`, uses the saved ones, optionally with a new `weight_kg`. Show the proposal and let the user decide; change goals only with their explicit agreement."
+    )]
+    async fn estimate_goals(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(p): Parameters<EstimateGoals>,
+    ) -> Result<CallToolResult, McpError> {
+        let uid = self.uid(&ctx)?;
+        let res = async {
+            let mut a = match p.answers {
+                Some(a) => a,
+                None => profile::get(&self.pool, uid)
+                    .await?
+                    .answers
+                    .ok_or_else(|| {
+                        Error::Validation(
+                            "no saved answers: the user has not filled in the questionnaire yet"
+                                .into(),
+                        )
+                    })?,
+            };
+            if let Some(w) = p.weight_kg {
+                a.weight_kg = w;
+            }
+            profile::estimate(&a, pantrium_core::clock::today(self.tz))
+        }
+        .await;
+        reply(res)
+    }
+
+    #[tool(
+        description = "Save onboarding answers and the goals the user accepted (from estimate_goals, possibly edited), in one go: this also sets the weight and whether usual sport is in the goal (which turns the activity bonus off). Only with the user's explicit agreement."
+    )]
+    async fn apply_goals(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(p): Parameters<profile::Apply>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(
+            profile::apply(
+                &self.pool,
+                self.uid(&ctx)?,
+                p,
+                pantrium_core::clock::today(self.tz),
+            )
+            .await,
+        )
     }
 
     #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]

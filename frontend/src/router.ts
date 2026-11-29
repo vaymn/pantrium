@@ -28,6 +28,7 @@ export const router = createRouter({
     { path: '/recettes/ingredients', name: 'ingredients', component: Empty },
     { path: '/recettes/:id', name: 'recipe', component: Empty },
     { path: '/plats', name: 'dishes', component: Empty },
+    { path: '/objectifs/questionnaire', name: 'onboarding', component: Empty },
     { path: '/:rest(.*)*', redirect: '/jour' },
   ],
 })
