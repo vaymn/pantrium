@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Read-only recipe card: quantities and macros for a chosen number of portions (nothing is saved),
 // steps, remarks; "Je cuisine" cooks that many portions.
+import CookingMode from './CookingMode.vue'
 import Sheet from './Sheet.vue'
-import { computed, ref } from 'vue'
+import { forgetCooking } from '../cooking'
+import { computed, ref, watch } from 'vue'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmtPortions, fmtQty, r0, r1 } from '../format'
 
@@ -21,6 +23,11 @@ const whole = computed(() => {
   return m
 })
 const pieceG = computed(() => new Map(props.ingredients.map((i) => [i.id, i.piece_g])))
+// Display quantity for the chosen portions; grams null = the recipe's whole quantity.
+const qty = (id: string, grams: number | null) => fmtQty((grams ?? whole.value.get(id) ?? 0) * factor.value, pieceG.value.get(id))
+const cooking = ref(false)
+// An invalid portion count closes the cooking mode (it does not come back by itself).
+watch(valid, (v) => v || (cooking.value = false))
 const total = computed(() => {
   const t = props.recipe.total
   const k = factor.value
@@ -54,7 +61,9 @@ async function cook() {
   error.value = ''
   try {
     const p = portions.value as number
-    emit('cooked', await api.cookRecipe(props.recipe.id, { scale: p / props.recipe.portions, portions: p }))
+    const dish = await api.cookRecipe(props.recipe.id, { scale: p / props.recipe.portions, portions: p })
+    forgetCooking(props.recipe.id)
+    emit('cooked', dish)
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
   } finally {
@@ -88,7 +97,7 @@ async function cook() {
       <ul class="flex flex-col text-sm">
         <li v-for="(it, n) in recipe.items" :key="n" class="qtyrow">
           <span>{{ it.ingredient }}</span>
-          <span class="num text-right font-semibold">{{ fmtQty(it.grams * factor, pieceG.get(it.ingredient_id)) }}</span>
+          <span class="num text-right font-semibold">{{ qty(it.ingredient_id, it.grams) }}</span>
         </li>
       </ul>
     </section>
@@ -98,7 +107,7 @@ async function cook() {
       <ol class="flex list-decimal flex-col gap-1 ps-6 text-sm">
         <li v-for="(s, n) in recipe.steps" :key="n">
           <span class="whitespace-pre-line">{{ s.text }}</span>
-          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${fmtQty((i.grams ?? whole.get(i.ingredient_id) ?? 0) * factor, pieceG.get(i.ingredient_id))}`).join(' · ') }}</span>
+          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${qty(i.ingredient_id, i.grams)}`).join(' · ') }}</span>
         </li>
       </ol>
     </section>
@@ -108,6 +117,18 @@ async function cook() {
       <p class="whitespace-pre-line text-sm text-muted">{{ recipe.description }}</p>
     </section>
 
+    <UButton v-if="recipe.steps.length" variant="soft" size="lg" icon="i-iconoir-play" class="self-start" :disabled="!valid" @click="cooking = true">Cuisiner pas à pas</UButton>
+    <CookingMode
+      v-if="cooking"
+      :recipe="recipe"
+      :portions="portions as number"
+      :qty="qty"
+      :can-cook="recipe.items.length > 0"
+      :busy="busy"
+      :error="error"
+      @close="cooking = false"
+      @cook="cook"
+    />
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
     <template #actions="{ form }">
       <UButton color="neutral" variant="ghost" icon="i-iconoir-copy" :loading="copying" :disabled="busy" @click="duplicate">Dupliquer</UButton>
