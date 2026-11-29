@@ -98,11 +98,19 @@ meals() { psql_app 'SELECT count(*) FROM meals'; }
 step "pantrium-update: same version does nothing"
 out=$(x 'pantrium-update --file /root/release.tar.gz' </dev/null)
 [[ "$out" == *"Déjà à jour"* ]] || fail "same version: $out"
-x 'test ! -d /opt/pantrium.prev' || fail "same version touched the installation"
 
-step "pantrium-update --force: dump, previous version kept"
-x "$run_app create-token moi before-upgrade'" >/dev/null
+step "pantrium-update: a failed dump cancels the upgrade"
+x 'chmod 000 /var/backups/pantrium'
+if x 'pantrium-update --force --file /root/release.tar.gz' </dev/null; then fail "upgrade went on without a dump"; fi
+x 'chmod 700 /var/backups/pantrium'
+x 'test ! -d /opt/pantrium.prev' || fail "failed dump left a previous version behind"
+x 'systemctl is-active --quiet pantrium' || fail "failed dump stopped pantrium"
+
+step "pantrium-update: upgrade to another version (no VERSION file yet = install before 0.9.0)"
+# Same binaries labelled as an older install: the previous version must come back on rollback.
+x 'rm /opt/pantrium/VERSION'
 x 'pantrium-update --force --file /root/release.tar.gz' </dev/null
+x 'test ! -f /opt/pantrium.prev/VERSION' || fail "previous version is not the VERSION-less install"
 x 'ls /var/backups/pantrium/pre-update-*.dump' >/dev/null || fail "no pre-update dump"
 x 'test -f /opt/pantrium.prev/DUMP' || fail "previous version not kept"
 [ "$(login_code)" = 200 ] || fail "login after forced upgrade"
@@ -114,7 +122,9 @@ x 'pantrium-update --rollback --yes' </dev/null
 [ "$(meals)" = 0 ] || fail "rollback did not restore the pre-update dump"
 x 'test ! -d /opt/pantrium.prev' || fail "previous version still there after rollback"
 [ "$(login_code)" = 200 ] || fail "login after rollback"
-[ "$(x 'cat /opt/pantrium/VERSION')" = "v$version" ] || [ "$(x 'cat /opt/pantrium/VERSION')" = "$version" ] || fail "version after rollback"
+x 'test ! -f /opt/pantrium/VERSION' || fail "rollback did not restore the previous installation"
+x 'test ! -d /opt/pantrium/units' || fail "saved units left in /opt/pantrium"
+x 'cp /root/rel/VERSION /opt/pantrium/VERSION'   # back to a labelled install for the next step
 
 step "broken release: automatic rollback"
 psql_app "INSERT INTO meals (user_id, day, slot, name, kcal, protein, carbs, fat) SELECT id, CURRENT_DATE, 'lunch', 'kept', 100, 1, 1, 1 FROM users" >/dev/null
