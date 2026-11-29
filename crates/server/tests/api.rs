@@ -573,3 +573,111 @@ async fn onboarding_estimate_apply_and_no_double_counting(pool: PgPool) {
         true
     );
 }
+
+/// Weigh-ins: one per day, 7-day trend, goal weight follows the trend; after 14+ days with meals,
+/// the observed expenditure and a proposed adjustment (never applied by itself).
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn weights_trend_and_observed_expenditure(pool: PgPool) {
+    use chrono::Datelike;
+    let app = app(pool).await;
+    let today = pantrium_core::clock::today(chrono_tz::Europe::Paris);
+    let day = |n: i64| (today - chrono::Duration::days(n)).to_string();
+
+    // Not enough data yet.
+    let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
+    assert_eq!(
+        (e["ready"].clone(), e["observed"].clone()),
+        (json!(false), Value::Null)
+    );
+    assert!(e["missing"].as_str().unwrap().contains("14"));
+
+    // Questionnaire: seated man, maintain.
+    let answers = json!({ "sex": "male", "birth_year": today.year() - 35, "height_cm": 178, "weight_kg": 80,
+        "body": "unknown", "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain" });
+    let (_, est) = call(&app, "POST", "/profile/estimate", Some(answers.clone())).await;
+    let apply = json!({ "answers": answers, "kcal": est["kcal"], "protein": est["protein"], "carbs": est["carbs"], "fat": est["fat"] });
+    assert_eq!(
+        call(&app, "POST", "/profile/apply", Some(apply)).await.0,
+        StatusCode::OK
+    );
+
+    // 21 days eating 3000 kcal while losing 0.5 kg a week: observed ≈ 3000 + 0.5 / 7 × 7700 = 3550.
+    for n in (0..21).rev() {
+        let kg = 80.0 - (20 - n) as f64 * 0.5 / 7.0;
+        let (st, w) = call(
+            &app,
+            "POST",
+            "/weights",
+            Some(json!({ "day": day(n), "kg": kg })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{w}");
+        let meal = json!({ "day": day(n), "slot": "lunch", "name": "Repas", "kcal": 3000, "protein": 150, "carbs": 350, "fat": 100 });
+        assert_eq!(
+            call(&app, "POST", "/meals", Some(meal)).await.0,
+            StatusCode::CREATED
+        );
+    }
+    // A second weigh-in the same day replaces the first.
+    call(
+        &app,
+        "POST",
+        "/weights",
+        Some(json!({ "kg": 78.6, "note": "le soir" })),
+    )
+    .await;
+    let (_, list) = call(
+        &app,
+        "GET",
+        &format!("/weights?from={}&to={}", day(6), day(0)),
+        None,
+    )
+    .await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 7);
+    assert_eq!(
+        (list[6]["kg"].clone(), list[6]["note"].clone()),
+        (json!(78.6), json!("le soir"))
+    );
+    // The goal weight follows the trend (mean of the last 7 days), not the last weigh-in.
+    let trend = list[6]["trend"].as_f64().unwrap();
+    assert!(trend > 78.6 && trend < 79.2, "{trend}");
+    assert_eq!(
+        call(&app, "GET", "/goals", None).await.1["weight_kg"],
+        trend
+    );
+
+    let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
+    assert_eq!(e["ready"], true, "{e}");
+    let observed = e["observed"].as_f64().unwrap();
+    assert!((observed - 3550.0).abs() < 80.0, "{e}");
+    assert!(e["slope_kg_week"].as_f64().unwrap() < -0.4, "{e}");
+    // Far above the questionnaire's ~2400: one +5 % step proposed, nothing applied.
+    assert!(e["gap"].as_f64().unwrap() > 100.0, "{e}");
+    assert_eq!(e["proposal"]["adjust_pct"], 5, "{e}");
+    assert_eq!(
+        call(&app, "GET", "/profile", None).await.1["answers"]["adjust_pct"],
+        0
+    );
+    // Trend 1.x kg below the questionnaire's 80 kg: no recalculation suggested yet.
+    assert_eq!(e["recalc_suggested"], false);
+
+    assert_eq!(
+        call(&app, "DELETE", &format!("/weights/{}", day(0)), None)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&app, "DELETE", &format!("/weights/{}", day(0)), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, "POST", "/weights", Some(json!({ "kg": 5 })))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}

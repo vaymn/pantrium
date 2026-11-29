@@ -122,3 +122,11 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .calc li > b { justify-self: end; color: var(--ui-text-highlighted); }
 .calc li > small { grid-column: 1 / -1; color: var(--ui-text-muted); }
 .goalcmp { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 7.5rem; gap: 8px 12px; align-items: center; }
+
+/* Weight chart: weigh-ins as light dots, the trend as the line that matters. */
+.wpoint { fill: var(--ui-text-dimmed); }
+.wtrend { stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.wdot { display: inline-block; width: 7px; height: 7px; border-radius: 9999px; background: var(--ui-text-dimmed); }
+.wline { display: inline-block; width: 14px; height: 2.5px; border-radius: 2px; background: var(--accent); }
+.weightgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 960px) { .weightgrid { grid-template-columns: 3fr 2fr; } }

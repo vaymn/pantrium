@@ -9,7 +9,10 @@ const metric = sessionRef('kcal')
 import { computed, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type DayTotal } from '../api'
+import { api, type DayTotal, type Expenditure, type WeightPoint } from '../api'
+import { useToast } from '@nuxt/ui/composables/useToast'
+import WeightChart from './WeightChart.vue'
+import WeightSheet from './WeightSheet.vue'
 import { addDays, fmt, fmt1, parse } from '../format'
 import BarChart from './BarChart.vue'
 import type { TableColumn, TabsItem } from '@nuxt/ui'
@@ -45,6 +48,56 @@ async function load() {
   }
 }
 watch([span, () => props.today, () => props.revision], load, { immediate: true })
+
+// Weight (#124): weigh-ins of the period with their trend, and the expenditure they reveal.
+const from = computed(() => addDays(props.today, -(span.value - 1)))
+const weights = ref<WeightPoint[]>([])
+const exp = ref<Expenditure | null>(null)
+const weighing = ref(false)
+const toast = useToast()
+let latestW = 0
+async function loadWeights() {
+  const req = ++latestW
+  try {
+    const [w, e] = await Promise.all([api.weights(from.value, props.today), api.expenditure()])
+    if (req !== latestW) return
+    weights.value = w
+    exp.value = e
+  } catch {
+    // The rest of the history stays usable; the weight card just stays empty.
+  }
+}
+watch([span, () => props.today, () => props.revision], loadWeights, { immediate: true })
+function weighed() {
+  weighing.value = false
+  loadWeights()
+}
+const signed = (v: number) => (v > 0 ? '+' : '') + fmt(v)
+// Apply the proposed personal adjustment (with the trend weight): only on the user's click.
+const applying = ref(false)
+async function applyProposal() {
+  const p = exp.value?.proposal
+  if (!p) return
+  applying.value = true
+  try {
+    const { answers } = await api.profile()
+    if (!answers) throw new Error('Remplis d\'abord le questionnaire.')
+    const e = p.estimate
+    await api.applyProfile({
+      answers: { ...answers, adjust_pct: p.adjust_pct, weight_kg: exp.value?.trend_kg ?? answers.weight_kg },
+      kcal: e.kcal,
+      protein: e.protein,
+      carbs: e.carbs,
+      fat: e.fat,
+    })
+    toast.add({ title: `Objectif ajusté : ${fmt(e.kcal)} kcal`, icon: 'i-iconoir-check-circle', color: 'success' })
+    await Promise.all([load(), loadWeights()])
+  } catch (e) {
+    toast.add({ title: e instanceof Error ? e.message : 'Échec, réessaie.', color: 'error', icon: 'i-iconoir-warning-circle' })
+  } finally {
+    applying.value = false
+  }
+}
 
 // Averages over days with at least one meal logged (empty days are missing data, not fasting).
 const logged = computed(() => days.value.filter((d) => d.kcal > 0))
@@ -129,5 +182,54 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
     <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
       <UTable :data="rows" :columns="columns" class="num" />
     </UCard>
+
+    <div class="weightgrid">
+      <UCard>
+        <WeightChart v-if="weights.length" :points="weights" :from="from" :to="today" />
+        <template v-else>
+          <p class="font-bold text-highlighted">Poids</p>
+          <p class="mt-1 text-sm text-muted">Aucune pesée sur la période.</p>
+        </template>
+        <UButton class="mt-3" variant="soft" icon="i-iconoir-plus" @click="weighing = true">Noter mon poids</UButton>
+      </UCard>
+
+      <UCard v-if="exp" class="expenditure">
+        <p class="font-bold text-highlighted">Dépense réelle</p>
+        <template v-if="exp.ready">
+          <p class="mt-1 text-2xl font-extrabold text-highlighted num">{{ fmt(exp.observed!) }} <span class="text-base font-semibold">kcal / jour</span></p>
+          <p class="text-sm text-muted num">
+            D'après {{ exp.weigh_ins }} pesées et {{ exp.logged_days }} jours de repas notés : {{ fmt(exp.intake!) }} kcal mangées en moyenne,
+            poids {{ exp.slope_kg_week! > 0 ? '+' : '' }}{{ fmt1(exp.slope_kg_week!) }} kg / semaine.
+          </p>
+          <p v-if="exp.expected !== null" class="mt-2 text-sm num">
+            Estimation du questionnaire : <b>{{ fmt(exp.expected) }} kcal</b> (écart {{ signed(exp.gap!) }} kcal / jour).
+          </p>
+          <UAlert
+            v-if="exp.proposal"
+            class="mt-3"
+            color="primary"
+            variant="soft"
+            icon="i-iconoir-light-bulb"
+            :title="`Ajuster ton objectif à ${fmt(exp.proposal.estimate.kcal)} kcal ?`"
+            :description="`Ajustement personnel ${exp.proposal.adjust_pct > 0 ? '+' : ''}${exp.proposal.adjust_pct} % (un pas de 5 % à la fois, pour lisser). Rien ne change sans ton accord.`"
+            :actions="[{ label: 'Appliquer', loading: applying, onClick: applyProposal }]"
+          />
+          <p v-else-if="exp.expected !== null" class="mt-2 text-sm text-muted">L'estimation colle à ce que tu dépenses vraiment : rien à ajuster.</p>
+          <p v-else class="mt-2 text-sm text-muted">Remplis le questionnaire pour comparer avec l'estimation.</p>
+        </template>
+        <p v-else class="mt-1 text-sm text-muted">{{ exp.missing }}</p>
+        <UAlert
+          v-if="exp.recalc_suggested"
+          class="mt-3"
+          color="neutral"
+          variant="soft"
+          icon="i-iconoir-refresh"
+          :title="`Ton poids a changé de ${fmt1(Math.abs((exp.trend_kg ?? 0) - (exp.profile_weight_kg ?? 0)))} kg depuis le questionnaire.`"
+          :actions="[{ label: 'Le refaire', to: '/objectifs/questionnaire' }]"
+        />
+      </UCard>
+    </div>
+
+    <WeightSheet v-if="weighing" :day="today" :kg="exp?.trend_kg" @close="weighing = false" @saved="weighed" />
   </section>
 </template>

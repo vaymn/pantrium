@@ -166,7 +166,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
 test('history: periods, tooltip and table', async ({ page }, info) => {
   await login(page)
   await page.getByRole('tab', { name: 'Historique' }).click()
-  await expect(page.locator('.chart').first()).toContainText('Calories')
+  await expect(page.locator('.chart:not(.wchart)').first()).toContainText('Calories')
   // Four tiles, activity as a period total; macro averages on one line below.
   const tiles = page.locator('.tiles > *')
   await expect(tiles).toHaveCount(4)
@@ -174,24 +174,24 @@ test('history: periods, tooltip and table', async ({ page }, info) => {
   // Visible letters P/G/L carry the full name for screen readers (sr-only, so present in the text).
   await expect(page.locator('.macro-avg')).toContainText(/Pprotéines [\d\s,]+ g ·\s+Gglucides [\d\s,]+ g ·\s+Llipides [\d\s,]+ g par jour noté/)
   if (info.project.name === 'desktop') {
-    await expect(page.locator('.chart')).toHaveCount(4)
+    await expect(page.locator('.chart:not(.wchart)')).toHaveCount(4)
     await expect(page.getByRole('tab', { name: 'Lipides' })).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Mesure' })).toHaveCount(0)
   } else {
     // Phones: one chart, the metric picked with pills, kept when coming back to the tab.
-    await expect(page.locator('.chart')).toHaveCount(1)
+    await expect(page.locator('.chart:not(.wchart)')).toHaveCount(1)
     await expect(page.getByRole('group', { name: 'Mesure' })).toBeVisible()
     await page.getByRole('tab', { name: 'Lipides' }).click()
-    await expect(page.locator('.chart')).toHaveCount(1)
-    await expect(page.locator('.chart')).toContainText('Lipides')
+    await expect(page.locator('.chart:not(.wchart)')).toHaveCount(1)
+    await expect(page.locator('.chart:not(.wchart)')).toContainText('Lipides')
     await page.getByRole('tab', { name: 'Jour', exact: true }).click()
     await page.getByRole('tab', { name: 'Historique' }).click()
-    await expect(page.locator('.chart')).toContainText('Lipides')
+    await expect(page.locator('.chart:not(.wchart)')).toContainText('Lipides')
     await page.getByRole('tab', { name: 'Calories' }).click()
   }
   await page.getByRole('tab', { name: '30 jours' }).click()
-  await page.locator('.chart .hit').last().focus()
-  await expect(page.locator('.tooltip').first()).toContainText('objectif')
+  await page.locator('.chart:not(.wchart) .hit').last().focus()
+  await expect(page.locator('.chart:not(.wchart) .tooltip').first()).toContainText('objectif')
   await page.screenshot({ path: info.outputPath('history.png'), fullPage: true })
   await page.getByRole('button', { name: 'Tableau' }).click()
   await expect(page.locator('table tbody tr')).toHaveCount(30)
@@ -721,4 +721,36 @@ test('onboarding: questionnaire, explained proposal, compared and saved', async 
   await expect(page).toHaveURL(/\/jour$/)
   // Leave the weight as it was for any later test.
   await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
+})
+
+test('weights: weigh-in from the day view, trend chart and real expenditure in History', async ({ page }, info) => {
+  await login(page)
+  await page.getByRole('button', { name: 'Noter mon poids' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Noter mon poids' })
+  await sheet.getByLabel('Poids (kg)').fill('81.4')
+  await sheet.getByLabel('Note').fill('le matin')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toBeHidden()
+
+  // Three weeks of weigh-ins (idempotent: one per day) for a trend.
+  const today = new Date()
+  for (let n = 1; n <= 20; n++) {
+    const d = new Date(today.getTime() - n * 86400000)
+    const day = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+    expect((await page.request.post('/api/weights', { data: { day, kg: 81.4 + n * 0.07 + (n % 2 ? 0.4 : -0.4) } })).ok()).toBeTruthy()
+  }
+
+  await page.goto('/historique?periode=30')
+  const chart = page.locator('figure', { hasText: 'Poids' })
+  await expect(chart.locator('circle')).toHaveCount(21)
+  await expect(chart.locator('.wtrend')).toHaveAttribute('d', /^M.+L/)
+  // Today's weigh-in, with its note, reachable by keyboard.
+  await chart.locator('.hit').last().focus()
+  await expect(chart.locator('.tooltip')).toContainText('81,4 kg')
+  await expect(chart.locator('.tooltip')).toContainText('le matin')
+  // Real expenditure: either computed, or what is missing (meals logged on too few days here).
+  const card = page.locator('.expenditure')
+  await expect(card).toContainText('Dépense réelle')
+  await expect(card).toContainText(/kcal \/ jour|Repas notés|pesées/)
+  await page.screenshot({ path: info.outputPath('weights.png'), fullPage: true })
 })
