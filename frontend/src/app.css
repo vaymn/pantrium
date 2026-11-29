@@ -36,7 +36,11 @@ body { -webkit-tap-highlight-color: transparent; }
 .dishrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--ui-border); }
 .dishrow:first-child { border-top: 0; }
 /* Day view: three dishes tall (measured), scrolling beyond. */
-.dishlist.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 4px; }
+.dishlist.scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 10px; scrollbar-width: thin; scrollbar-color: var(--ui-border-accented) transparent; }
+/* Thin, themed scrollbar (WebKit/Blink without scrollbar-width support). */
+.dishlist.scroll::-webkit-scrollbar { width: 4px; }
+.dishlist.scroll::-webkit-scrollbar-track { background: transparent; }
+.dishlist.scroll::-webkit-scrollbar-thumb { background: var(--ui-border-accented); border-radius: 99px; }
 .dishlist.scroll.more { mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
 .dishlist.scroll:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; border-radius: 8px; }
 .dishrow.out { opacity: .6; }
