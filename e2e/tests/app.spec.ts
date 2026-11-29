@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { choose, login, uid } from './helpers'
+import { choose, login, password, uid, user } from './helpers'
 
 test('wrong password is refused', async ({ page }) => {
   await page.goto('/')
@@ -533,4 +533,118 @@ test('dishes: three on the day view, managed in the Plats tab', async ({ page },
   await page.getByRole('tab', { name: 'Jour', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("Aujourd'hui")
   await expect(page.locator('.area-week .dishrow', { hasText: `Plat 1 ${id}` })).toContainText('3/4')
+})
+
+test('urls: every view can be opened directly, back and forward follow', async ({ page }, info) => {
+  await login(page)
+  const vue = page.getByRole('group', { name: 'Vue' })
+  const active = (name: string) => expect(vue.getByRole('tab', { name, exact: true })).toHaveAttribute('data-state', 'active')
+
+  // Tabs change the URL; back / forward follow.
+  await expect(page).toHaveURL(/\/jour$/)
+  await vue.getByRole('tab', { name: 'Calendrier' }).click()
+  await expect(page).toHaveURL(/\/calendrier$/)
+  await vue.getByRole('tab', { name: 'Historique' }).click()
+  await page.getByRole('tab', { name: '30 jours' }).click()
+  await expect(page).toHaveURL(/\/historique\?periode=30$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/historique$/)
+  await expect(page.getByRole('tab', { name: '7 jours' })).toHaveAttribute('data-state', 'active')
+  await page.goBack()
+  await active('Calendrier')
+  await page.goForward()
+  await active('Historique')
+
+  // Direct openings, after a reload too.
+  await page.goto('/calendrier/2026-03')
+  await active('Calendrier')
+  await expect(page.getByText('Mars 2026')).toBeVisible()
+  await page.getByRole('button', { name: 'Mois précédent' }).click()
+  await expect(page).toHaveURL(/\/calendrier\/2026-02$/)
+  await page.reload()
+  await expect(page.getByText('Février 2026')).toBeVisible()
+  await expect(page).toHaveTitle('Calendrier · Pantrium')
+
+  await page.goto('/historique?periode=30')
+  await expect(page.getByRole('tab', { name: '30 jours' })).toHaveAttribute('data-state', 'active')
+  await page.goto('/plats')
+  await active('Plats')
+  await page.goto('/recettes/ingredients')
+  await expect(page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' })).toHaveAttribute('data-state', 'active')
+
+  // A day: arrows change the URL, today has none.
+  await page.goto('/jour')
+  await page.getByRole('button', { name: 'Jour précédent' }).click()
+  await expect(page).toHaveURL(/\/jour\/\d{4}-\d{2}-\d{2}$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hier')
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hier')
+  // Back while adding a meal closes the form: the meal cannot land on another day.
+  const yesterday = page.url()
+  await page.getByRole('button', { name: 'Ajouter un repas' }).click()
+  await expect(page.getByRole('dialog', { name: 'Ajouter un repas' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('dialog', { name: 'Ajouter un repas' })).toBeHidden()
+  await expect(page).toHaveURL(yesterday)
+  await page.getByRole('button', { name: 'Jour suivant' }).click()
+  await expect(page).toHaveURL(/\/jour$/)
+
+  // A recipe card: open directly, back closes it, the title names it.
+  const id = uid()
+  const name = `Lien ${id}`
+  const recipe = await (await page.request.post('/api/recipes', { data: { name, portions: 2, items: [] } })).json()
+  await page.goto(`/recettes/${recipe.id}`)
+  const sheet = page.getByRole('dialog', { name })
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveTitle(`${name} · Recettes · Pantrium`)
+  await page.screenshot({ path: info.outputPath('url-recipe.png') })
+  await page.goto('/plats')
+  await page.goto('/recettes')
+  await page.locator('.recipe', { hasText: name }).click()
+  await expect(page).toHaveURL(new RegExp(`/recettes/${recipe.id}$`))
+  await page.goBack()
+  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/recettes$/)
+  // Closing with the button goes back too: "back" then leaves Recettes rather than reopening it.
+  await page.locator('.recipe', { hasText: name }).click()
+  await sheet.getByRole('button', { name: 'Fermer' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/recettes$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/plats$/)
+
+  // Back with an editor open closes the editor and stays put (nothing typed is lost elsewhere).
+  // (In-app navigation: a back across a full page load reloads the page, out of the router's hands.)
+  await vue.getByRole('tab', { name: 'Recettes' }).click()
+  await expect(page).toHaveURL(/\/recettes$/)
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Nouvelle recette' })
+  await expect(editor).toBeVisible()
+  await page.goBack()
+  await expect(editor).toBeHidden()
+  await expect(page).toHaveURL(/\/recettes$/)
+
+  // Invalid or inaccessible URLs land on the parent view, without an error.
+  await page.request.delete(`/api/recipes/${recipe.id}`)
+  for (const [url, parent] of [
+    [`/recettes/${recipe.id}`, /\/recettes$/],
+    ['/recettes/pas-un-id', /\/recettes$/],
+    ['/calendrier/2026-13', /\/calendrier$/],
+    ['/jour/2026-02-30', /\/jour$/],
+    ['/jour/2999-01-01', /\/jour$/],
+    ['/nimporte/quoi', /\/jour$/],
+  ] as const) {
+    await page.goto(url)
+    await expect(page, url).toHaveURL(parent)
+    await expect(page.getByRole('alert'), url).toHaveCount(0)
+  }
+})
+
+test('urls: a page opened logged out comes back after login', async ({ page }) => {
+  await page.goto('/historique?periode=30')
+  await page.getByLabel('Nom', { exact: true }).fill(user)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page.getByRole('tab', { name: '30 jours' })).toHaveAttribute('data-state', 'active')
+  await expect(page).toHaveURL(/\/historique\?periode=30$/)
 })

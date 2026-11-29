@@ -425,3 +425,58 @@ async fn recipe_flow(pool: PgPool) {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+/// The SPA owns every non-API path (bookmarkable views); an unknown API path stays a JSON 404.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn spa_routes_serve_the_index_and_unknown_api_paths_are_json_404(pool: PgPool) {
+    let dir = std::env::temp_dir().join(format!("pantrium-spa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        "<!doctype html><title>spa-index</title>",
+    )
+    .unwrap();
+    let router = build_app(state(pool), Some(dir.to_str().unwrap()));
+    let get = |uri: &str| {
+        let router = router.clone();
+        let uri = uri.to_string();
+        async move {
+            let res = router
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header("host", "localhost")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = res.status();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (status, String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+    for uri in [
+        "/",
+        "/jour",
+        "/jour/2026-11-29",
+        "/calendrier/2026-11",
+        "/historique?periode=30",
+        "/recettes/ingredients",
+        "/recettes/0b8f",
+        "/plats",
+        "/nimporte/quoi",
+    ] {
+        let (status, body) = get(uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(body.contains("spa-index"), "{uri}: {body}");
+    }
+    for uri in ["/api/nope", "/api/recipes/x/y/z"] {
+        let (status, body) = get(uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        let json: Value =
+            serde_json::from_str(&body).unwrap_or_else(|_| panic!("{uri}: not JSON: {body}"));
+        assert!(json["error"].is_string(), "{uri}: {body}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

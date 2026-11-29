@@ -2,6 +2,7 @@
 // Month grid (Monday first). Each day shows intake vs that day's adjusted goal, macros and activity.
 // Desktop: a click opens the day. Phone: a click selects the day and its detail shows below the grid.
 import { useMediaQuery } from '@vueuse/core'
+import { useRoute, useRouter } from 'vue-router'
 import { computed, ref, watch } from 'vue'
 import { api, type DayTotal } from '../api'
 import { fmt, fmt1, iso, parse } from '../format'
@@ -10,7 +11,13 @@ const props = defineProps<{ today: string; revision: number }>()
 const emit = defineEmits<{ open: [day: string] }>()
 
 const wide = useMediaQuery('(min-width: 640px)')
-const month = ref(props.today.slice(0, 7)) // YYYY-MM
+// YYYY-MM from the URL (/calendrier/2026-11); /calendrier is the current month, across midnight too.
+const route = useRoute()
+const router = useRouter()
+const month = computed({
+  get: () => (route.params.month ? String(route.params.month) : props.today.slice(0, 7)),
+  set: (m: string) => void router.push(m === props.today.slice(0, 7) ? '/calendrier' : `/calendrier/${m}`),
+})
 const days = ref<DayTotal[]>([])
 const error = ref('')
 const selected = ref<string | null>(null)
@@ -44,10 +51,6 @@ watch([month, () => props.revision], load, { immediate: true })
 watch(month, () => (selected.value = null))
 // Selection only exists on phones.
 watch(wide, () => (selected.value = null))
-// Follow midnight into a new month when the user was on the current one.
-watch(() => props.today, (t, old) => {
-  if (month.value === old.slice(0, 7)) month.value = t.slice(0, 7)
-})
 
 type State = 'empty' | 'future' | 'under' | 'target' | 'over'
 interface Cell { day: string; date: number; total: DayTotal | null; state: State }

@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [
     vue(),
     ui({
-      router: false,
+      router: true,
       ui: {
         colors: { primary: 'teal', neutral: 'olive' },
         icons: {
