@@ -80,11 +80,10 @@ async function applyProposal() {
   if (!p) return
   applying.value = true
   try {
-    const { answers } = await api.profile()
-    if (!answers) throw new Error('Remplis d\'abord le questionnaire.')
+    // The proposal carries the answers it was computed from (adjustment, trend weight).
     const e = p.estimate
     await api.applyProfile({
-      answers: { ...answers, adjust_pct: p.adjust_pct, weight_kg: exp.value?.trend_kg ?? answers.weight_kg },
+      answers: p.answers,
       kcal: e.kcal,
       protein: e.protein,
       carbs: e.carbs,

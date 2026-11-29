@@ -64,7 +64,7 @@ sport/bonus setting consistent; prefer it to set_goals for a proposal). Never ch
 Weigh-ins: log_weight when the user gives their weight (one per day, the last replaces it); the goals' weight follows \
 the 7-day trend. get_expenditure_estimate compares the expenditure observed from weight change and logged meals \
 (after 14 days) with the questionnaire's estimate and may propose a new personal adjustment: explain it, and apply it \
-(apply_goals with that adjust_pct and the proposal's goals) only if the user agrees. \
+(apply_goals with the proposal's `answers` and the kcal/macros of its `estimate`) only if the user agrees. \
 Use day_summary to tell the user what is left for the day. \
 Prepared dishes: when the user eats something they cooked in advance or make often, check list_dishes \
 and use eat_dish (it logs the meal and counts the portion down) instead of log_meal. When they cook a batch, \

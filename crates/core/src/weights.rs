@@ -64,10 +64,11 @@ pub const PROPOSE_GAP_KCAL: f64 = 100.0;
 pub const RECALC_KG: f64 = 2.0;
 
 fn check_kg(kg: f64) -> Result<f64> {
-    if kg.is_finite() && (20.0..=400.0).contains(&kg) {
+    // Same range as the questionnaire (the goals' weight follows the trend).
+    if kg.is_finite() && (30.0..=300.0).contains(&kg) {
         Ok((kg * 10.0).round() / 10.0)
     } else {
-        Err(Error::Validation("poids : entre 20 et 400 kg".into()))
+        Err(Error::Validation("poids : entre 30 et 300 kg".into()))
     }
 }
 
@@ -106,7 +107,12 @@ pub fn slope(ws: &[Weight]) -> Option<f64> {
 
 pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Result<Weight> {
     let kg = check_kg(w.kg)?;
-    let day = w.day.unwrap_or(day);
+    // `day` is today: no weigh-in in the future (it would become the latest trend).
+    let today = day;
+    let day = w.day.unwrap_or(today);
+    if day > today {
+        return Err(Error::Validation("pas de pesée dans le futur".into()));
+    }
     let saved: Weight = sqlx::query_as(
         "INSERT INTO weights (user_id, day, kg, note) VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id, day) DO UPDATE SET kg = $3, note = $4
@@ -192,7 +198,9 @@ async fn sync_goal_weight(pool: &PgPool, user: Uuid) -> Result<()> {
 pub struct Proposal {
     /// Personal adjustment to apply, in % (one 5 % step from the current one).
     pub adjust_pct: i32,
-    /// The questionnaire's result with that adjustment and the current trend weight.
+    /// The answers to save: the current ones with that adjustment and the trend weight.
+    pub answers: profile::Answers,
+    /// The questionnaire's result for these answers (the goals to save).
     pub estimate: profile::Estimate,
 }
 
@@ -215,9 +223,10 @@ pub struct Expenditure {
     pub slope_kg_week: Option<f64>,
     /// Observed expenditure: intake − change × 7 700, in kcal/day.
     pub observed: Option<f64>,
-    /// Average activity bonus over the span, in kcal/day (included in what the goal allowed).
-    pub bonus: f64,
-    /// Expected expenditure: the questionnaire's maintenance (trend weight) + the average bonus.
+    /// Average kcal of the logged activities on logged days. Counted in the expected expenditure
+    /// when the usual sport is not already in the goal.
+    pub sport: f64,
+    /// Expected expenditure: the questionnaire's maintenance (trend weight) + logged sport.
     pub expected: Option<f64>,
     /// observed − expected, in kcal/day.
     pub gap: Option<f64>,
@@ -252,7 +261,7 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
         intake: None,
         slope_kg_week: None,
         observed: None,
-        bonus: 0.0,
+        sport: 0.0,
         expected: None,
         gap: None,
         trend_kg,
@@ -266,7 +275,7 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     };
     e.span_days = (to - from).num_days();
     let days = summary::range(pool, user, from, to).await?;
-    let base = goals::get(pool, user).await?;
+    let sport_in_goal = goals::get(pool, user).await?.sport_in_goal;
     let logged: Vec<_> = days.iter().filter(|d| d.kcal > 0.0).collect();
     e.logged_days = logged.len();
     let needed_logged = ((e.span_days + 1) as f64 * MIN_LOGGED_SHARE).ceil() as usize;
@@ -294,9 +303,9 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     let intake = logged.iter().map(|d| d.kcal).sum::<f64>() / logged.len() as f64;
     let slope = slope(&ws).unwrap_or(0.0);
     let observed = intake - slope * KCAL_PER_KG;
-    // The bonus is what the goal allowed on top of the base on logged days.
-    e.bonus =
-        (logged.iter().map(|d| d.goal_kcal - base.kcal).sum::<f64>() / logged.len() as f64).round();
+    // Logged sessions spend their whole (estimated) kcal; the questionnaire's maintenance leaves
+    // sport out unless the user's usual sport is in the goal.
+    e.sport = (logged.iter().map(|d| d.burned).sum::<f64>() / logged.len() as f64).round();
     e.intake = Some(intake.round());
     e.slope_kg_week = Some((slope * 7.0 * 100.0).round() / 100.0);
     e.observed = Some(observed.round());
@@ -306,27 +315,32 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     if let Some(t) = trend_kg {
         current.weight_kg = t;
     }
-    let est = profile::estimate(&current, today)?;
-    let expected = est.maintenance + e.bonus;
+    // Answers the questionnaire would now refuse (e.g. a weight out of its range): the observed
+    // expenditure stays, without comparison.
+    let Ok(est) = profile::estimate(&current, today) else {
+        return Ok(e);
+    };
+    let expected = est.maintenance + if sport_in_goal { 0.0 } else { e.sport };
     let gap = observed - expected;
     e.expected = Some(expected.round());
     e.gap = Some(gap.round());
-    if gap.abs() > PROPOSE_GAP_KCAL {
-        // One 5 % step towards what the observation says, within −20 … +20 %.
-        let step = if gap > 0.0 { 5 } else { -5 };
-        let adjust = (current.adjust_pct + step).clamp(-20, 20);
+    // One 5 % step of the personal adjustment, within −20 … +20 %, when the gap is worth it:
+    // over 100 kcal/day and over half a step (so a step does not overshoot).
+    let unadjusted = est.maintenance / (1.0 + current.adjust_pct as f64 / 100.0);
+    if gap.abs() > PROPOSE_GAP_KCAL.max(0.05 * unadjusted / 2.0) {
+        let adjust = (current.adjust_pct + if gap > 0.0 { 5 } else { -5 }).clamp(-20, 20);
         if adjust != current.adjust_pct {
-            let proposed = profile::estimate(
-                &profile::Answers {
-                    adjust_pct: adjust,
-                    ..current
-                },
-                today,
-            )?;
-            e.proposal = Some(Proposal {
+            let answers = profile::Answers {
                 adjust_pct: adjust,
-                estimate: proposed,
-            });
+                ..current
+            };
+            if let Ok(estimate) = profile::estimate(&answers, today) {
+                e.proposal = Some(Proposal {
+                    adjust_pct: adjust,
+                    answers,
+                    estimate,
+                });
+            }
         }
     }
     Ok(e)
