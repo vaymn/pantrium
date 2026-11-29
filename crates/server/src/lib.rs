@@ -28,6 +28,9 @@ pub struct AppState {
     pub tz: chrono_tz::Tz,
     /// Mark the session cookie `Secure` (true behind HTTPS).
     pub secure_cookie: bool,
+    /// Behind a reverse proxy: take the client IP from `X-Forwarded-For`. Otherwise the header
+    /// is ignored (anyone could forge it) and the TCP peer address is used.
+    pub trust_proxy: bool,
     /// Hosts accepted by the MCP endpoint (DNS rebinding protection), e.g. the public domain.
     pub allowed_hosts: Vec<String>,
     pub login_limiter: std::sync::Arc<limit::LoginLimiter>,

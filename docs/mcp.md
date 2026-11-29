@@ -4,7 +4,7 @@ Le serveur MCP (`pantrium-mcp`) est l'interface principale : l'agent estime les 
 dépenses, puis les enregistre. Il note son hypothèse d'estimation dans `note`.
 
 Deux transports :
-- **HTTP distant** (recommandé) : `https://<domaine>/mcp`, servi par `pantrium-server`, authentifié par un
+- **HTTP distant** (recommandé) : `http://<domaine>/mcp`, servi par `pantrium-server`, authentifié par un
   token d'API (`Authorization: Bearer pnt_…`). Le token détermine l'utilisateur.
 - **stdio** (local) : le binaire `pantrium-mcp`, qui se connecte directement à la base et agit pour
   `PANTRIUM_DEFAULT_USER`.
@@ -20,7 +20,7 @@ Un token n'expire pas et reste valide après un changement de mot de passe : le 
 Claude Code :
 
 ```sh
-claude mcp add --transport http pantrium https://pantrium.maison.lan/mcp \
+claude mcp add --transport http pantrium http://pantrium.maison.lan/mcp \
   --header "Authorization: Bearer pnt_…"
 ```
 

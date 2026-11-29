@@ -1,15 +1,16 @@
 //! Authentication: browser session cookie, or `Authorization: Bearer pnt_...` API token.
 
 use axum::{
-    extract::{FromRequestParts, Path, Request, State},
+    extract::{ConnectInfo, FromRequestParts, Path, Request, State},
     http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    Json,
+    Extension, Json,
 };
 use pantrium_core::auth::{self, ApiToken, User};
 use pantrium_mcp::McpUser;
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use uuid::Uuid;
 
 use crate::{ApiError, AppState};
@@ -26,14 +27,21 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-/// Client IP for throttling. Behind Caddy (the server listens on localhost), the proxy sets
-/// `X-Forwarded-For` to the real client address; its last entry is the one Caddy added.
-fn client_ip(headers: &HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.rsplit(',').next())
-        .map(|ip| ip.trim().to_string())
+/// Client IP for throttling: the TCP peer address, or, behind a trusted reverse proxy, the last
+/// `X-Forwarded-For` entry (the one the proxy added). Without a proxy the header is ignored:
+/// a client could send a new one with each attempt.
+fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
+    let forwarded = || {
+        headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(|ip| ip.trim().to_string())
+    };
+    trust_proxy
+        .then(forwarded)
+        .flatten()
+        .or_else(|| peer.map(|p| p.ip().to_string()))
         .unwrap_or_else(|| "direct".into())
 }
 
@@ -101,10 +109,16 @@ pub struct Login {
 
 pub async fn login(
     State(s): State<AppState>,
+    // Set by `into_make_service_with_connect_info`; absent in tests (oneshot).
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(l): Json<Login>,
 ) -> Result<Response, ApiError> {
-    let ip = client_ip(&headers);
+    let ip = client_ip(
+        &headers,
+        peer.map(|Extension(ConnectInfo(p))| p),
+        s.trust_proxy,
+    );
     s.login_limiter
         .check(&ip, &l.name)
         .map_err(ApiError::TooManyAttempts)?;
