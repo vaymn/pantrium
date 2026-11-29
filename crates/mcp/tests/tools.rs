@@ -136,6 +136,25 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
         .contains("grams"));
     assert_eq!(patch["note"]["type"], json!(["string", "null"]));
 
+    // Ingredients say what their macros are for, and their unit is an enum.
+    let ing = tools
+        .iter()
+        .find(|t| t.name == "create_ingredient")
+        .unwrap();
+    let schema = serde_json::to_value(&ing.input_schema).unwrap();
+    assert!(schema["properties"]["kcal"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("per piece"));
+    let units: Vec<&str> = schema["$defs"]["Unit"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["const"].as_str().unwrap())
+        .collect();
+    assert_eq!(units, ["g", "piece"]);
+    assert_eq!(schema["properties"]["unit"]["default"], "g");
+
     let log = tools.iter().find(|t| t.name == "log_activity").unwrap();
     let props = serde_json::to_value(&log.input_schema).unwrap()["properties"].clone();
     assert!(props["minutes"]["description"]

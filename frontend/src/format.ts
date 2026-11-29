@@ -26,11 +26,11 @@ export function slotNow(): Slot {
 export const fmtPortions = (n: number) => (Math.round(n * 2) / 2).toLocaleString('fr-FR')
 
 /** A quantity in an ingredient's unit, for display: grams to the unit, pieces to the half (below
- *  half a piece, to the hundredth). Non-breaking spaces: it never wraps inside itself. */
+ *  half a piece, to the tenth). Non-breaking spaces: it never wraps inside itself. */
 export function fmtQty(q: number, unit: Unit): string {
   if (unit === 'g') return `${r0(q).toLocaleString('fr-FR')}\u00a0g`
-  const half = Math.round(q * 2) / 2
-  const p = half > 0 ? half : Math.round(q * 100) / 100
+  // To the half from half a piece; below, to the tenth (at least 0.1, never "0 pièce").
+  const p = q >= 0.5 ? Math.round(q * 2) / 2 : Math.max(0.1, Math.round(q * 10) / 10)
   return `${p.toLocaleString('fr-FR')}\u00a0pièce${p > 1 ? 's' : ''}`
 }
 

@@ -260,8 +260,12 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
             );
         }
     }
-    // Every stored macro must fit the (possibly new) unit, changed or not.
-    let pick = |f: &str, v: Option<f64>, d: f64| check_macro(f, v.unwrap_or(d), unit);
+    // Values sent are checked; stored ones too when the unit changes (they must fit the new one).
+    let pick = |f: &str, v: Option<f64>, d: f64| match v {
+        Some(v) => check_macro(f, v, unit),
+        None if unit != cur.unit => check_macro(f, d, unit),
+        None => Ok(d),
+    };
     let q = format!(
         "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
