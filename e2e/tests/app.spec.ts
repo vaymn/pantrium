@@ -174,7 +174,7 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   test.skip(info.project.name === 'desktop', 'only meaningful on a phone-width viewport')
   await login(page)
   // Wait for each tab's own content before measuring.
-  const ready = { Jour: '.layout', Historique: '.chart svg', Recettes: '.recipes-grid' }
+  const ready = { Jour: '.layout', Historique: '.chart svg', Recettes: '.recipes-grid', Plats: '.dishes' }
   for (const [tab, selector] of Object.entries(ready)) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
     await expect(page.locator(selector).first()).toBeVisible()
@@ -182,6 +182,11 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `${tab} overflows` })
       .toBeLessThanOrEqual(0)
   }
+  // A narrow phone (360 px): the five tabs and the menu still fit.
+  await page.setViewportSize({ width: 360, height: 740 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: '360 px overflows' }).toBeLessThanOrEqual(0)
+  await expect(page.getByRole('button', { name: 'Compte et accès MCP' })).toBeInViewport()
+  await page.screenshot({ path: info.outputPath('tabs-360.png') })
   await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeInViewport()
 })
@@ -431,4 +436,55 @@ test('tabs: the active pill covers its label, after a reload too', async ({ page
   // Inactive tabs have no pill.
   const cal = page.getByRole('tab', { name: 'Calendrier', exact: true })
   expect(await cal.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+})
+
+test('dishes: three on the day view, managed in the Plats tab', async ({ page }, info) => {
+  await login(page)
+  const id = uid()
+  // Five batch dishes, so the day list has to scroll.
+  for (let n = 1; n <= 5; n++) {
+    const r = await page.request.post('/api/dishes', {
+      data: { kind: 'batch', name: `Plat ${n} ${id}`, portions: 4, macros_for: 'portion', kcal: 400, protein: 20, carbs: 40, fat: 15 },
+    })
+    expect(r.ok()).toBeTruthy()
+  }
+  await page.reload()
+  const day = page.locator('.area-week .dishes')
+  await expect(day.locator('.dishrow', { hasText: `Plat 1 ${id}` })).toBeAttached()
+
+  // Above the week chart.
+  const order = await page.locator('.area-week').evaluate((el) => [...el.children].map((c) => c.classList.contains('dishes') ? 'dishes' : c.classList.contains('week') ? 'week' : '?'))
+  expect(order.indexOf('dishes')).toBeLessThan(order.indexOf('week'))
+
+  // Three rows visible, the rest scrolls inside the list (not the page).
+  const box = await day.locator('.dishlist').evaluate((el) => {
+    const rows = [...el.querySelectorAll('.dishrow')]
+    const top = el.getBoundingClientRect().top
+    const bottom = el.getBoundingClientRect().bottom
+    const inside = rows.filter((r) => r.getBoundingClientRect().bottom <= bottom + 1 && r.getBoundingClientRect().top >= top - 1).length
+    return { rows: rows.length, inside, scrolls: el.scrollHeight > el.clientHeight }
+  })
+  expect(box.rows).toBeGreaterThanOrEqual(5)
+  expect(box.inside).toBe(3)
+  expect(box.scrolls).toBe(true)
+
+  // No stock buttons on the day view; the stock is shown read-only.
+  await expect(day.getByRole('button', { name: /Une portion de (moins|plus)/ })).toHaveCount(0)
+  await expect(day.locator('.dishrow', { hasText: `Plat 1 ${id}` })).toContainText('4/4')
+  await page.screenshot({ path: info.outputPath('day-dishes.png'), fullPage: true })
+
+  // "Gérer" opens the Plats tab: stock adjustable there, dishes created there.
+  await day.getByRole('button', { name: 'Gérer' }).click()
+  await expect(page.getByRole('tab', { name: 'Plats' })).toHaveAttribute('data-state', 'active')
+  const row = page.locator('.dishrow', { hasText: `Plat 1 ${id}` })
+  await row.getByRole('button', { name: `Une portion de moins pour Plat 1 ${id}` }).click()
+  await expect(row).toContainText('3/4')
+  await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.screenshot({ path: info.outputPath('dishes-tab.png'), fullPage: true })
+
+  // Back on the day view, the stock change shows there too.
+  await page.getByRole('tab', { name: 'Jour', exact: true }).click()
+  await expect(page.locator('.area-week .dishrow', { hasText: `Plat 1 ${id}` })).toContainText('3/4')
 })

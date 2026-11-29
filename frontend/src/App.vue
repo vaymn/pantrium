@@ -32,12 +32,13 @@ const editing = ref<Editing | null>(null)
 const dishes = ref<Dish[]>([])
 // undefined = closed, null = new dish
 const dishOpen = ref<Dish | null | undefined>(undefined)
-const view = ref<'day' | 'calendar' | 'history' | 'recipes'>('day')
+const view = ref<'day' | 'calendar' | 'history' | 'recipes' | 'dishes'>('day')
 const tabs: TabsItem[] = [
-  { label: 'Jour', value: 'day' },
-  { label: 'Calendrier', value: 'calendar' },
-  { label: 'Historique', value: 'history' },
-  { label: 'Recettes', value: 'recipes' },
+  { label: 'Jour', value: 'day', icon: 'i-iconoir-sun-light' },
+  { label: 'Calendrier', value: 'calendar', icon: 'i-iconoir-calendar' },
+  { label: 'Historique', value: 'history', icon: 'i-iconoir-graph-up' },
+  { label: 'Recettes', value: 'recipes', icon: 'i-iconoir-book' },
+  { label: 'Plats', value: 'dishes', icon: 'i-iconoir-cutlery' },
 ]
 // Bumped after every save so the history view reloads too.
 const revision = ref(0)
@@ -88,7 +89,7 @@ async function load() {
 
 // Reload on a new day or when coming back to the day view (entries may have been added meanwhile,
 // e.g. by the agent). One watcher, so openDay changing both triggers a single load.
-watch([day, view], () => view.value === 'day' && load())
+watch([day, view], () => (view.value === 'day' || view.value === 'dishes') && load())
 // Logged out (or session expired): drop everything shown for the previous user.
 function signedOut() {
   user.value = null
@@ -158,8 +159,15 @@ function onSaved() {
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
         <!-- The active tab carries its own pill: the library's indicator is positioned from a JS
-             measure of the labels, which went wrong while the web font loaded or after a reload. -->
-        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
+             measure of the labels, which went wrong while the web font loaded or after a reload.
+             Phones: five tabs do not fit with their labels, so inactive tabs show their icon only
+             (the label stays for screen readers). -->
+        <UTabs v-model="view" :items="tabs" :content="false" size="md" variant="pill" aria-label="Vue" :ui="{
+            indicator: 'hidden',
+            trigger: 'grow-0 px-3 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted',
+            label: 'max-sm:group-data-[state=inactive]:sr-only',
+          }"
+        />
         <div class="flex items-center gap-2">
           <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="adding = 'goals'">Objectifs</UButton>
           <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
@@ -169,6 +177,10 @@ function onSaved() {
       <HistoryView v-if="view === 'history'" :today="now" :revision="revision" />
       <RecipesView v-else-if="view === 'recipes'" @cooked="load" />
       <CalendarView v-else-if="view === 'calendar'" :today="now" :revision="revision" @open="openDay" />
+      <section v-else-if="view === 'dishes'" class="mx-auto flex w-full max-w-2xl flex-col gap-4">
+        <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+        <DishList manage :dishes="dishes" @changed="load" @open="(d) => (dishOpen = d)" @eat="eatDish" />
+      </section>
 
       <template v-else>
         <div class="flex items-center justify-between gap-2 mx-auto w-full max-w-lg">
@@ -230,8 +242,8 @@ function onSaved() {
           </div>
 
           <div class="area-week col">
+            <DishList :dishes="dishes" @changed="load" @open="(d) => (dishOpen = d)" @eat="eatDish" @manage="view = 'dishes'" />
             <WeekChart :days="week" :selected="day" />
-            <DishList :dishes="dishes" @changed="load" @open="(d) => (dishOpen = d)" @eat="eatDish" />
           </div>
         </div>
         <div v-else-if="!error" class="flex justify-center py-10"><UIcon name="i-iconoir-refresh" class="size-6 animate-spin text-muted" /></div>
