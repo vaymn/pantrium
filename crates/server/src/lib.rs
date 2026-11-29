@@ -88,7 +88,12 @@ type ApiResult<T> = Result<Json<T>, ApiError>;
 pub fn app(state: AppState, static_dir: Option<&str>) -> Router {
     let mcp = pantrium_mcp::http_service(state.pool.clone(), state.tz, state.allowed_hosts.clone());
     let mut app = Router::new()
-        .nest("/api", router(state.clone()))
+        // Own fallback: an unknown API path is a JSON 404, never the SPA's index.
+        .nest(
+            "/api",
+            router(state.clone())
+                .fallback(|| async { ApiError::Core(Error::NotFound).into_response() }),
+        )
         .nest_service(
             "/mcp",
             Router::new()
