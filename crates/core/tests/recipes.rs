@@ -15,7 +15,7 @@ fn ing(name: &str, kcal: f64, p: f64, c: f64, f: f64) -> NewIngredient {
         protein: p,
         carbs: c,
         fat: f,
-        piece_g: None,
+        unit: Default::default(),
     }
 }
 
@@ -35,11 +35,11 @@ async fn chili(pool: &PgPool, u: Uuid) -> recipes::Recipe {
         items: vec![
             ItemInput {
                 ingredient_id: beef.id,
-                grams: 500.0,
+                quantity: 500.0,
             },
             ItemInput {
                 ingredient_id: rice.id,
-                grams: 300.0,
+                quantity: 300.0,
             },
         ],
     };
@@ -102,7 +102,7 @@ async fn recipe_macros_are_computed(pool: PgPool) {
 
     // items replaces the whole list.
     let p = serde_json::from_value(
-        serde_json::json!({ "items": [{ "ingredient_id": beef, "grams": 100 }] }),
+        serde_json::json!({ "items": [{ "ingredient_id": beef, "quantity": 100 }] }),
     )
     .unwrap();
     let r2 = recipes::update(&pool, u, r.id, p).await.unwrap();
@@ -124,7 +124,7 @@ async fn foreign_ingredients_are_rejected(pool: PgPool) {
         steps: vec![],
         items: vec![ItemInput {
             ingredient_id: theirs.id,
-            grams: 100.0,
+            quantity: 100.0,
         }],
     };
     assert!(matches!(
@@ -410,11 +410,11 @@ async fn duplicate_makes_an_independent_copy(pool: PgPool) {
     assert_eq!(
         c.items
             .iter()
-            .map(|i| (i.ingredient_id, i.grams))
+            .map(|i| (i.ingredient_id, i.quantity))
             .collect::<Vec<_>>(),
         r.items
             .iter()
-            .map(|i| (i.ingredient_id, i.grams))
+            .map(|i| (i.ingredient_id, i.quantity))
             .collect::<Vec<_>>()
     );
     assert_eq!(c.total.kcal, r.total.kcal);
@@ -474,9 +474,9 @@ async fn step_ingredients(pool: PgPool) {
             text: text.into(),
             items: items
                 .into_iter()
-                .map(|(ingredient_id, grams)| StepItemInput {
+                .map(|(ingredient_id, quantity)| StepItemInput {
                     ingredient_id,
-                    grams,
+                    quantity,
                 })
                 .collect(),
         })
@@ -503,7 +503,10 @@ async fn step_ingredients(pool: PgPool) {
     .unwrap();
     assert_eq!(r.steps[0].items.len(), 1);
     assert_eq!(
-        (r.steps[0].items[0].ingredient_id, r.steps[0].items[0].grams),
+        (
+            r.steps[0].items[0].ingredient_id,
+            r.steps[0].items[0].quantity
+        ),
         (beef, Some(250.0))
     );
     assert_eq!(r.steps[0].items[0].ingredient, "Bœuf haché 5 %");
@@ -512,7 +515,7 @@ async fn step_ingredients(pool: PgPool) {
         r.steps[2]
             .items
             .iter()
-            .map(|i| (i.ingredient_id, i.grams))
+            .map(|i| (i.ingredient_id, i.quantity))
             .collect::<Vec<_>>(),
         [(beef, Some(250.0)), (rice, None)]
     );
@@ -568,7 +571,7 @@ async fn step_ingredients(pool: PgPool) {
         RecipePatch {
             items: Some(vec![ItemInput {
                 ingredient_id: beef,
-                grams: 240.0,
+                quantity: 240.0,
             }]),
             ..Default::default()
         },
@@ -576,7 +579,7 @@ async fn step_ingredients(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(texts(&r.steps).len(), 3);
-    assert_eq!(r.steps[0].items[0].grams, None);
+    assert_eq!(r.steps[0].items[0].quantity, None);
     assert_eq!(r.steps[2].items.len(), 1);
     assert_eq!(r.steps[2].items[0].ingredient_id, beef);
     let r = recipes::update(
@@ -594,14 +597,14 @@ async fn step_ingredients(pool: PgPool) {
         RecipePatch {
             items: Some(vec![ItemInput {
                 ingredient_id: beef,
-                grams: 200.0,
+                quantity: 200.0,
             }]),
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert_eq!(r.steps[0].items[0].grams, Some(100.0));
+    assert_eq!(r.steps[0].items[0].quantity, Some(100.0));
     // The copy was not touched.
     assert_eq!(
         recipes::get(&pool, u, copy.id).await.unwrap().steps[2]
@@ -609,4 +612,233 @@ async fn step_ingredients(pool: PgPool) {
             .len(),
         2
     );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn ingredients_by_piece(pool: PgPool) {
+    use pantrium_core::ingredients::Unit;
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let egg = ingredients::create(
+        &pool,
+        u,
+        NewIngredient {
+            unit: Unit::Piece,
+            ..ing("Œuf", 87.0, 7.5, 0.4, 6.0)
+        },
+    )
+    .await
+    .unwrap();
+    // Per piece, limits are wider than per 100 g (a 120 g protein value is fine for a whole piece).
+    ingredients::create(
+        &pool,
+        u,
+        NewIngredient {
+            unit: Unit::Piece,
+            ..ing("Rôti", 1500.0, 120.0, 0.0, 90.0)
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        ingredients::create(
+            &pool,
+            u,
+            NewIngredient {
+                unit: Unit::Piece,
+                ..ing("Trop", 2001.0, 0.0, 0.0, 0.0)
+            }
+        )
+        .await,
+        Err(Error::Validation(_))
+    ));
+    let rice = ingredients::create(&pool, u, ing("Riz", 350.0, 7.0, 78.0, 1.0))
+        .await
+        .unwrap();
+    let r = recipes::create(
+        &pool,
+        u,
+        NewRecipe {
+            name: "Riz aux œufs".into(),
+            description: String::new(),
+            portions: 2.0,
+            default_slot: None,
+            steps: vec![],
+            items: vec![
+                ItemInput {
+                    ingredient_id: egg.id,
+                    quantity: 3.0,
+                },
+                ItemInput {
+                    ingredient_id: rice.id,
+                    quantity: 200.0,
+                },
+            ],
+        },
+    )
+    .await
+    .unwrap();
+    // 3 eggs × 87 + 200 g rice × 3.5 = 261 + 700.
+    assert_eq!(r.total.kcal, 961.0);
+    assert_eq!((r.items[0].unit, r.items[0].quantity), (Unit::Piece, 3.0));
+    assert_eq!(r.items[1].unit, Unit::G);
+
+    // The dish description uses each unit.
+    let d = recipes::cook(
+        &pool,
+        u,
+        CookRecipe {
+            recipe_id: r.id,
+            scale: 0.5,
+            portions: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.description, "1.5 pièces Œuf, 100 g Riz");
+
+    // Step quantities over the recipe's are refused, in the ingredient's unit.
+    let over = serde_json::from_value(serde_json::json!({
+        "steps": [{ "text": "Battre", "items": [{ "ingredient_id": egg.id, "quantity": 4 }] }]
+    }))
+    .unwrap();
+    match recipes::update(&pool, u, r.id, over).await {
+        Err(Error::Validation(m)) => assert!(m.contains("recipe's 3 pièces"), "{m}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+
+    // A value above the limits (possible after migration 0007) does not block other changes.
+    sqlx::query("UPDATE ingredients SET kcal = 2500 WHERE id = $1")
+        .bind(egg.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let renamed = ingredients::update(
+        &pool,
+        u,
+        egg.id,
+        serde_json::from_str(r#"{"name": "Gros œuf"}"#).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((renamed.name.as_str(), renamed.kcal), ("Gros œuf", 2500.0));
+    assert!(matches!(
+        ingredients::update(
+            &pool,
+            u,
+            egg.id,
+            serde_json::from_str(r#"{"kcal": 2500}"#).unwrap()
+        )
+        .await,
+        Err(Error::Validation(_))
+    ));
+    sqlx::query("UPDATE ingredients SET kcal = 87 WHERE id = $1")
+        .bind(egg.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The unit of an ingredient in use cannot change; an unused one can.
+    let to_g = serde_json::from_str(r#"{"unit": "g", "kcal": 145}"#).unwrap();
+    match ingredients::update(&pool, u, egg.id, to_g).await {
+        Err(Error::Validation(m)) => assert!(m.contains("unit cannot change"), "{m}"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    let free = ingredients::create(&pool, u, ing("Citron", 29.0, 1.1, 9.3, 0.3))
+        .await
+        .unwrap();
+    let to_piece = serde_json::from_str(r#"{"unit": "piece", "kcal": 17}"#).unwrap();
+    let c = ingredients::update(&pool, u, free.id, to_piece)
+        .await
+        .unwrap();
+    assert_eq!((c.unit, c.kcal), (Unit::Piece, 17.0));
+    // Switching to grams while keeping macros above the per-100 g limits is refused.
+    let back = serde_json::from_str(r#"{"unit": "g"}"#).unwrap();
+    let roast = ingredients::list(&pool, u)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|i| i.name == "Rôti")
+        .unwrap();
+    assert!(matches!(
+        ingredients::update(&pool, u, roast.id, back).await,
+        Err(Error::Validation(_))
+    ));
+}
+
+/// Migration 0007: ingredients with a piece weight become counted by piece, recipes keep their kcal.
+#[sqlx::test(migrations = false)]
+async fn migration_converts_piece_weights(pool: PgPool) {
+    use pantrium_core::ingredients::Unit;
+    use sqlx::migrate::Migrate;
+    let mut conn = pool.acquire().await.unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version < 7) {
+        conn.apply(m).await.unwrap();
+    }
+    drop(conn);
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let mk = |name: &'static str, kcal: f64, piece: Option<f64>| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>(
+                "INSERT INTO ingredients (user_id, name, kcal, protein, carbs, fat, piece_g)
+                 VALUES ($1, $2, $3, 10, 20, 5, $4) RETURNING id",
+            )
+            .bind(u)
+            .bind(name)
+            .bind(kcal)
+            .bind(piece)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let onion = mk("Oignon", 40.0, Some(110.0)).await;
+    let rice = mk("Riz", 350.0, None).await;
+    let recipe: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO recipes (user_id, name, portions) VALUES ($1, 'Riz', 2) RETURNING id",
+    )
+    .bind(u)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for (pos, id, g) in [(0, onion, 150.0), (1, rice, 200.0)] {
+        sqlx::query("INSERT INTO recipe_items (recipe_id, position, ingredient_id, grams) VALUES ($1, $2, $3, $4)")
+            .bind(recipe)
+            .bind(pos)
+            .bind(id)
+            .bind(g)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO recipe_steps (recipe_id, position, text) VALUES ($1, 0, 'Cuire')")
+        .bind(recipe)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, grams) VALUES ($1, 0, 0, $2, 55)")
+        .bind(recipe)
+        .bind(onion)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // 150 g onion × 0.4 + 200 g rice × 3.5 = 60 + 700.
+    let before = 760.0;
+
+    let mut conn = pool.acquire().await.unwrap();
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version >= 7) {
+        conn.apply(m).await.unwrap();
+    }
+    drop(conn);
+    let r = recipes::get(&pool, u, recipe).await.unwrap();
+    assert_eq!(r.total.kcal, before);
+    assert_eq!(r.items[0].unit, Unit::Piece);
+    assert!((r.items[0].quantity - 150.0 / 110.0).abs() < 1e-9);
+    assert_eq!((r.items[1].unit, r.items[1].quantity), (Unit::G, 200.0));
+    assert_eq!(r.steps[0].items[0].quantity, Some(0.5));
+    let o = ingredients::get(&pool, u, onion).await.unwrap();
+    assert_eq!((o.unit, o.kcal, o.protein), (Unit::Piece, 44.0, 11.0));
+    let rr = ingredients::get(&pool, u, rice).await.unwrap();
+    assert_eq!((rr.unit, rr.kcal), (Unit::G, 350.0));
 }

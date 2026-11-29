@@ -11,13 +11,17 @@ use uuid::Uuid;
 
 use crate::dishes::{self, Dish, DishKind, MacrosFor, NewDish};
 use crate::error::{invalid, Error, Result};
+use crate::ingredients::Unit;
 use crate::model::{check_amount, check_name, Macros, Slot, NAME_MAX};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RecipeItem {
     pub ingredient_id: Uuid,
     pub ingredient: String,
-    pub grams: f64,
+    /// The ingredient's unit: grams or pieces.
+    pub unit: Unit,
+    /// In the ingredient's unit.
+    pub quantity: f64,
     /// For this quantity.
     pub macros: Macros,
 }
@@ -50,8 +54,9 @@ pub struct Step {
 pub struct StepItem {
     pub ingredient_id: Uuid,
     pub ingredient: String,
-    /// Partial quantity in grams; null = the recipe's whole quantity of this ingredient.
-    pub grams: Option<f64>,
+    pub unit: Unit,
+    /// Partial quantity in the ingredient's unit; null = the recipe's whole quantity of it.
+    pub quantity: Option<f64>,
 }
 
 /// A step: just its text, or its text with the recipe ingredients it uses.
@@ -94,9 +99,10 @@ pub struct StepDetail {
 pub struct StepItemInput {
     /// Must be one of the recipe's ingredients.
     pub ingredient_id: Uuid,
-    /// Grams used in this step when the ingredient is split over several steps; omit when the
+    /// Quantity used in this step, in the ingredient's unit (grams or pieces), when it is split
+    /// over several steps; omit when the
     /// step uses all of it. The partial quantities of an ingredient add up to at most the recipe's.
-    pub grams: Option<f64>,
+    pub quantity: Option<f64>,
 }
 
 impl From<&str> for StepInput {
@@ -114,8 +120,8 @@ impl From<String> for StepInput {
 #[serde(deny_unknown_fields)]
 pub struct ItemInput {
     pub ingredient_id: Uuid,
-    /// Quantity in grams (for pieces, multiply by the ingredient's piece_g).
-    pub grams: f64,
+    /// Quantity in the ingredient's unit: grams (unit g) or number of pieces (unit piece).
+    pub quantity: f64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -206,7 +212,8 @@ struct ItemRow {
     recipe_id: Uuid,
     ingredient_id: Uuid,
     ingredient: String,
-    grams: f64,
+    unit: Unit,
+    quantity: f64,
     kcal: f64,
     protein: f64,
     carbs: f64,
@@ -234,7 +241,8 @@ struct StepItemRow {
     step_position: i32,
     ingredient_id: Uuid,
     ingredient: String,
-    grams: Option<f64>,
+    unit: Unit,
+    quantity: Option<f64>,
 }
 
 pub const MAX_STEPS: usize = 100;
@@ -266,17 +274,11 @@ fn check_steps(steps: &[StepInput]) -> Result<Vec<CheckedStep>> {
             if checked.iter().any(|(id, _)| *id == it.ingredient_id) {
                 return invalid("an ingredient is listed twice in the same step");
             }
-            let grams = match it.grams {
-                Some(g) => {
-                    let g = check_amount("grams", g)?;
-                    if g <= 0.0 {
-                        return invalid("grams must be > 0");
-                    }
-                    Some(g)
-                }
+            let quantity = match it.quantity {
+                Some(q) => Some(check_quantity(q)?),
                 None => None,
             };
-            checked.push((it.ingredient_id, grams));
+            checked.push((it.ingredient_id, quantity));
         }
         out.push(CheckedStep {
             text: text.to_string(),
@@ -304,7 +306,7 @@ async fn load_steps(
     .fetch_all(&mut *conn)
     .await?;
     let items: Vec<StepItemRow> = sqlx::query_as(
-        "SELECT si.recipe_id, si.step_position, si.ingredient_id, i.name AS ingredient, si.grams
+        "SELECT si.recipe_id, si.step_position, si.ingredient_id, i.name AS ingredient, i.unit, si.quantity
          FROM recipe_step_items si JOIN recipes r ON r.id = si.recipe_id JOIN ingredients i ON i.id = si.ingredient_id
          WHERE r.user_id = $1 AND ($2::uuid IS NULL OR si.recipe_id = $2)
          ORDER BY si.recipe_id, si.step_position, si.position",
@@ -321,7 +323,8 @@ async fn load_steps(
             .push(StepItem {
                 ingredient_id: i.ingredient_id,
                 ingredient: i.ingredient,
-                grams: i.grams,
+                unit: i.unit,
+                quantity: i.quantity,
             });
     }
     let mut out: HashMap<Uuid, Vec<Step>> = HashMap::new();
@@ -337,15 +340,20 @@ async fn load_steps(
     Ok(out)
 }
 
-/// Total grams of each ingredient in a recipe.
-async fn ingredient_totals(conn: &mut PgConnection, recipe: Uuid) -> Result<HashMap<Uuid, f64>> {
-    let rows: Vec<(Uuid, f64)> = sqlx::query_as(
-        "SELECT ingredient_id, sum(grams) FROM recipe_items WHERE recipe_id = $1 GROUP BY ingredient_id",
+/// Total quantity of each ingredient in a recipe (in its unit).
+async fn ingredient_totals(
+    conn: &mut PgConnection,
+    recipe: Uuid,
+) -> Result<HashMap<Uuid, (f64, Unit)>> {
+    let rows: Vec<(Uuid, f64, Unit)> = sqlx::query_as(
+        "SELECT ri.ingredient_id, sum(ri.quantity), i.unit FROM recipe_items ri
+         JOIN ingredients i ON i.id = ri.ingredient_id
+         WHERE ri.recipe_id = $1 GROUP BY ri.ingredient_id, i.unit",
     )
     .bind(recipe)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(rows.into_iter().collect())
+    Ok(rows.into_iter().map(|(id, q, u)| (id, (q, u))).collect())
 }
 
 /// After the ingredient list changed: step ingredients no longer in the recipe are removed, and
@@ -359,9 +367,9 @@ async fn prune_step_items(conn: &mut PgConnection, recipe: Uuid) -> Result<()> {
     .execute(&mut *conn)
     .await?;
     sqlx::query(
-        "UPDATE recipe_step_items si SET grams = NULL WHERE si.recipe_id = $1 AND si.grams IS NOT NULL
-         AND (SELECT sum(o.grams) FROM recipe_step_items o WHERE o.recipe_id = $1 AND o.ingredient_id = si.ingredient_id)
-           > (SELECT sum(ri.grams) FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
+        "UPDATE recipe_step_items si SET quantity = NULL WHERE si.recipe_id = $1 AND si.quantity IS NOT NULL
+         AND (SELECT sum(o.quantity) FROM recipe_step_items o WHERE o.recipe_id = $1 AND o.ingredient_id = si.ingredient_id)
+           > (SELECT sum(ri.quantity) FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
     )
     .bind(recipe)
     .execute(&mut *conn)
@@ -373,11 +381,12 @@ fn assemble(r: Row, items: Vec<ItemRow>, steps: Vec<Step>) -> Recipe {
     let items: Vec<RecipeItem> = items
         .into_iter()
         .map(|i| {
-            let k = i.grams / 100.0;
+            let k = i.quantity / i.unit.per();
             RecipeItem {
                 ingredient_id: i.ingredient_id,
                 ingredient: i.ingredient,
-                grams: i.grams,
+                unit: i.unit,
+                quantity: i.quantity,
                 macros: Macros {
                     kcal: i.kcal * k,
                     protein: i.protein * k,
@@ -414,7 +423,7 @@ fn assemble(r: Row, items: Vec<ItemRow>, steps: Vec<Step>) -> Recipe {
     }
 }
 
-const ITEMS: &str = "SELECT ri.recipe_id, ri.ingredient_id, i.name AS ingredient, ri.grams, i.kcal, i.protein, i.carbs, i.fat
+const ITEMS: &str = "SELECT ri.recipe_id, ri.ingredient_id, i.name AS ingredient, i.unit, ri.quantity, i.kcal, i.protein, i.carbs, i.fat
      FROM recipe_items ri JOIN recipes r ON r.id = ri.recipe_id JOIN ingredients i ON i.id = ri.ingredient_id
      WHERE r.user_id = $1";
 
@@ -490,10 +499,10 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
     }
     let totals = ingredient_totals(conn, recipe).await?;
     let mut parts: HashMap<Uuid, f64> = HashMap::new();
-    let (mut step_pos, mut pos, mut ids, mut grams) = (vec![], vec![], vec![], vec![]);
+    let (mut step_pos, mut pos, mut ids, mut quantities) = (vec![], vec![], vec![], vec![]);
     for (n, s) in steps.iter().enumerate() {
         for (k, (id, g)) in s.items.iter().enumerate() {
-            let Some(total) = totals.get(id) else {
+            let Some(&(total, unit)) = totals.get(id) else {
                 return invalid(format!(
                     "step {}: ingredient {id} is not in the recipe",
                     n + 1
@@ -504,26 +513,27 @@ async fn set_steps(conn: &mut PgConnection, recipe: Uuid, steps: &[CheckedStep])
                 *sum += g;
                 if *sum > total + 1e-9 {
                     return invalid(format!(
-                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {total} g",
-                        n + 1
+                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {}",
+                        n + 1,
+                        fmt_quantity(total, unit)
                     ));
                 }
             }
             step_pos.push(n as i32);
             pos.push(k as i32);
             ids.push(*id);
-            grams.push(*g);
+            quantities.push(*g);
         }
     }
     sqlx::query(
-        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, grams)
+        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, quantity)
          SELECT $1, sp, p, i, g FROM unnest($2::int[], $3::int[], $4::uuid[], $5::float8[]) AS u(sp, p, i, g)",
     )
     .bind(recipe)
     .bind(&step_pos)
     .bind(&pos)
     .bind(&ids)
-    .bind(&grams)
+    .bind(&quantities)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -541,18 +551,15 @@ async fn set_items(
         .execute(&mut *conn)
         .await?;
     for (pos, it) in items.iter().enumerate() {
-        let grams = check_amount("grams", it.grams)?;
-        if grams <= 0.0 {
-            return invalid("grams must be > 0");
-        }
+        let quantity = check_quantity(it.quantity)?;
         let r = sqlx::query(
-            "INSERT INTO recipe_items (recipe_id, position, ingredient_id, grams)
+            "INSERT INTO recipe_items (recipe_id, position, ingredient_id, quantity)
              SELECT $1, $2, id, $4 FROM ingredients WHERE user_id = $3 AND id = $5",
         )
         .bind(recipe)
         .bind(pos as i32)
         .bind(user)
-        .bind(grams)
+        .bind(quantity)
         .bind(it.ingredient_id)
         .execute(&mut *conn)
         .await?;
@@ -698,8 +705,8 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO recipe_items (recipe_id, position, ingredient_id, grams)
-         SELECT $2, position, ingredient_id, grams FROM recipe_items WHERE recipe_id = $1",
+        "INSERT INTO recipe_items (recipe_id, position, ingredient_id, quantity)
+         SELECT $2, position, ingredient_id, quantity FROM recipe_items WHERE recipe_id = $1",
     )
     .bind(d.recipe_id)
     .bind(id)
@@ -714,8 +721,8 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, grams)
-         SELECT $2, step_position, position, ingredient_id, grams FROM recipe_step_items WHERE recipe_id = $1",
+        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, quantity)
+         SELECT $2, step_position, position, ingredient_id, quantity FROM recipe_step_items WHERE recipe_id = $1",
     )
     .bind(d.recipe_id)
     .bind(id)
@@ -726,12 +733,30 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     Ok(recipe)
 }
 
-fn fmt_grams(g: f64) -> String {
-    if g >= 1000.0 && (g % 100.0) == 0.0 {
-        format!("{} kg", g / 1000.0)
-    } else {
-        format!("{} g", (g * 10.0).round() / 10.0)
+/// A quantity for the dish description: "1.5 kg", "150 g", "2 pièces".
+fn fmt_quantity(q: f64, unit: Unit) -> String {
+    match unit {
+        Unit::G if q >= 1000.0 && (q % 100.0) == 0.0 => format!("{} kg", q / 1000.0),
+        Unit::G => format!("{} g", (q * 10.0).round() / 10.0),
+        Unit::Piece => {
+            // To the half from half a piece; below, to the tenth (at least 0.1).
+            let n = if q >= 0.5 {
+                (q * 2.0).round() / 2.0
+            } else {
+                ((q * 10.0).round() / 10.0).max(0.1)
+            };
+            format!("{n} pièce{}", if n > 1.0 { "s" } else { "" })
+        }
     }
+}
+
+/// A recipe quantity in the ingredient's unit: > 0.
+fn check_quantity(q: f64) -> Result<f64> {
+    let q = check_amount("quantity", q)?;
+    if q <= 0.0 {
+        return invalid("quantity must be > 0");
+    }
+    Ok(q)
 }
 
 /// Default portions for a scaled recipe, rounded to the nearest half portion (min 0.5).
@@ -772,7 +797,7 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     )?;
     // Unrounded totals, so the dish adds back up exactly.
     let total = items.iter().fold(Macros::default(), |t, i| {
-        let k = i.grams * scale / 100.0;
+        let k = i.quantity * scale / i.unit.per();
         t + Macros {
             kcal: i.kcal * k,
             protein: i.protein * k,
@@ -782,7 +807,13 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     });
     let description = items
         .iter()
-        .map(|i| format!("{} {}", fmt_grams(i.grams * scale), i.ingredient))
+        .map(|i| {
+            format!(
+                "{} {}",
+                fmt_quantity(i.quantity * scale, i.unit),
+                i.ingredient
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let dish = dishes::insert(

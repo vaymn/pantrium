@@ -19,12 +19,12 @@ const changed = computed(() => portions.value !== props.recipe.portions)
 // Whole quantity of each ingredient in the recipe, for step ingredients without a partial one.
 const whole = computed(() => {
   const m = new Map<string, number>()
-  for (const it of props.recipe.items) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + it.grams)
+  for (const it of props.recipe.items) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + it.quantity)
   return m
 })
-const pieceG = computed(() => new Map(props.ingredients.map((i) => [i.id, i.piece_g])))
-// Display quantity for the chosen portions; grams null = the recipe's whole quantity.
-const qty = (id: string, grams: number | null) => fmtQty((grams ?? whole.value.get(id) ?? 0) * factor.value, pieceG.value.get(id))
+const units = computed(() => new Map(props.recipe.items.map((i) => [i.ingredient_id, i.unit])))
+// Display quantity for the chosen portions, in the ingredient's unit; null = the recipe's whole quantity.
+const qty = (id: string, quantity: number | null) => fmtQty((quantity ?? whole.value.get(id) ?? 0) * factor.value, units.value.get(id) ?? 'g')
 const cooking = ref(false)
 // An invalid portion count closes the cooking mode (it does not come back by itself).
 watch(valid, (v) => v || (cooking.value = false))
@@ -97,7 +97,7 @@ async function cook() {
       <ul class="flex flex-col text-sm">
         <li v-for="(it, n) in recipe.items" :key="n" class="qtyrow">
           <span>{{ it.ingredient }}</span>
-          <span class="num text-right font-semibold">{{ qty(it.ingredient_id, it.grams) }}</span>
+          <span class="num text-right font-semibold">{{ qty(it.ingredient_id, it.quantity) }}</span>
         </li>
       </ul>
     </section>
@@ -107,7 +107,7 @@ async function cook() {
       <ol class="flex list-decimal flex-col gap-1 ps-6 text-sm">
         <li v-for="(s, n) in recipe.steps" :key="n">
           <span class="whitespace-pre-line">{{ s.text }}</span>
-          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${qty(i.ingredient_id, i.grams)}`).join(' · ') }}</span>
+          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${fmtQty((i.quantity ?? whole.get(i.ingredient_id) ?? 0) * factor, i.unit)}`).join(' · ') }}</span>
         </li>
       </ol>
     </section>

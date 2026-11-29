@@ -1,4 +1,4 @@
-import type { Slot } from './api'
+import type { Slot, Unit } from './api'
 
 export const SLOTS: [Slot, string][] = [
   ['breakfast', 'Petit-déjeuner'],
@@ -25,12 +25,16 @@ export function slotNow(): Slot {
 
 export const fmtPortions = (n: number) => (Math.round(n * 2) / 2).toLocaleString('fr-FR')
 
-/** A scaled ingredient quantity for display: grams to the unit, and pieces (to the half) when the
- *  ingredient is counted in pieces. */
-export function fmtQty(grams: number, pieceG?: number | null): string {
-  // Non-breaking spaces: a quantity never wraps inside itself.
-  const g = `${r0(grams).toLocaleString('fr-FR')}\u00a0g`
-  if (!pieceG) return g
-  const p = Math.round((grams / pieceG) * 2) / 2
-  return p > 0 ? `${fmtPortions(p)}\u00a0pièce${p > 1 ? 's' : ''}\u00a0(${g})` : g
+/** A quantity in an ingredient's unit, for display: grams to the unit, pieces to the half (below
+ *  half a piece, to the tenth). Non-breaking spaces: it never wraps inside itself. */
+export function fmtQty(q: number, unit: Unit): string {
+  if (unit === 'g') return `${r0(q).toLocaleString('fr-FR')}\u00a0g`
+  // To the half from half a piece; below, to the tenth (at least 0.1, never "0 pièce").
+  const p = q >= 0.5 ? Math.round(q * 2) / 2 : Math.max(0.1, Math.round(q * 10) / 10)
+  return `${p.toLocaleString('fr-FR')}\u00a0pièce${p > 1 ? 's' : ''}`
 }
+
+/** Short unit label next to a quantity field. */
+export const unitLabel = (unit: Unit | undefined) => (unit === 'piece' ? 'pièce(s)' : 'g')
+/** What an ingredient's macros are given for. */
+export const perLabel = (unit: Unit) => (unit === 'piece' ? 'pièce' : '100 g')
