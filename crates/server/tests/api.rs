@@ -535,6 +535,10 @@ async fn onboarding_estimate_apply_and_no_double_counting(pool: PgPool) {
         false
     );
 
+    // Editing goals by hand keeps the sport setting.
+    let (_, g2) = call(&app, "PATCH", "/goals", Some(json!({ "kcal": 2500 }))).await;
+    assert_eq!(g2["sport_in_goal"], true);
+
     // A logged run adds nothing: the usual sport is already in the goal.
     let act = json!({ "day": "2026-11-28", "name": "Course", "minutes": 45, "kcal": 500 });
     assert_eq!(
