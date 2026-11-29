@@ -732,11 +732,15 @@ test('weights: weigh-in from the day view, trend chart and real expenditure in H
   await sheet.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(sheet).toBeHidden()
 
-  // Three weeks of weigh-ins (idempotent: one per day) for a trend.
-  const today = new Date()
+  // Three weeks of weigh-ins (idempotent: one per day), counted back from the server's today
+  // (the day of the weigh-in just saved: no browser time zone involved).
+  const before = await (await page.request.get('/api/goals')).json()
+  const list = await (await page.request.get('/api/weights?from=2000-01-01&to=2100-01-01')).json()
+  const today = list.at(-1).day as string
+  expect(list.at(-1).kg).toBe(81.4)
+  const base = new Date(`${today}T12:00:00Z`).getTime()
   for (let n = 1; n <= 20; n++) {
-    const d = new Date(today.getTime() - n * 86400000)
-    const day = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+    const day = new Date(base - n * 86400000).toISOString().slice(0, 10)
     expect((await page.request.post('/api/weights', { data: { day, kg: 81.4 + n * 0.07 + (n % 2 ? 0.4 : -0.4) } })).ok()).toBeTruthy()
   }
 
@@ -748,9 +752,12 @@ test('weights: weigh-in from the day view, trend chart and real expenditure in H
   await chart.locator('.hit').last().focus()
   await expect(chart.locator('.tooltip')).toContainText('81,4 kg')
   await expect(chart.locator('.tooltip')).toContainText('le matin')
-  // Real expenditure: either computed, or what is missing (meals logged on too few days here).
+  // Real expenditure: meals are logged on a few days only in the test data, so it says so (the
+  // computation itself is covered by the API test).
   const card = page.locator('.expenditure')
   await expect(card).toContainText('Dépense réelle')
-  await expect(card).toContainText(/kcal \/ jour|Repas notés|pesées/)
+  await expect(card).toContainText(/Repas notés \d+ jours? sur 21 : il en faut au moins 15/)
   await page.screenshot({ path: info.outputPath('weights.png'), fullPage: true })
+  // Leave the goals' weight as it was for later tests.
+  await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
 })

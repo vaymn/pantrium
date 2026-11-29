@@ -617,6 +617,14 @@ async fn weights_trend_and_observed_expenditure(pool: PgPool) {
             call(&app, "POST", "/meals", Some(meal)).await.0,
             StatusCode::CREATED
         );
+        // A 300 kcal session every other day: the whole of it is expected spending (sessions logged).
+        if n % 2 == 0 {
+            let act = json!({ "day": day(n), "name": "Vélo", "minutes": 40, "kcal": 300 });
+            assert_eq!(
+                call(&app, "POST", "/activities", Some(act)).await.0,
+                StatusCode::CREATED
+            );
+        }
     }
     // A second weigh-in the same day replaces the first.
     call(
@@ -652,6 +660,17 @@ async fn weights_trend_and_observed_expenditure(pool: PgPool) {
     let observed = e["observed"].as_f64().unwrap();
     assert!((observed - 3550.0).abs() < 80.0, "{e}");
     assert!(e["slope_kg_week"].as_f64().unwrap() < -0.4, "{e}");
+    // Expected = maintenance (trend weight) + the whole logged sport (11 sessions × 300 / 21 days).
+    let sport = e["sport"].as_f64().unwrap();
+    assert!((sport - 157.0).abs() < 1.0, "{e}");
+    let maintenance = e["proposal"]["estimate"]["maintenance"].as_f64().unwrap() / 1.05;
+    assert!(
+        (e["expected"].as_f64().unwrap() - (maintenance + sport)).abs() < 3.0,
+        "{e}"
+    );
+    // The proposal carries the answers to save: adjustment and trend weight.
+    assert_eq!(e["proposal"]["answers"]["adjust_pct"], 5);
+    assert_eq!(e["proposal"]["answers"]["weight_kg"], e["trend_kg"]);
     // Far above the questionnaire's ~2400: one +5 % step proposed, nothing applied.
     assert!(e["gap"].as_f64().unwrap() > 100.0, "{e}");
     assert_eq!(e["proposal"]["adjust_pct"], 5, "{e}");
@@ -678,6 +697,12 @@ async fn weights_trend_and_observed_expenditure(pool: PgPool) {
         call(&app, "POST", "/weights", Some(json!({ "kg": 5 })))
             .await
             .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let tomorrow = (today + chrono::Duration::days(1)).to_string();
+    let future = json!({ "day": tomorrow, "kg": 79 });
+    assert_eq!(
+        call(&app, "POST", "/weights", Some(future)).await.0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
