@@ -81,7 +81,7 @@ Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, u
 
 - The user writes in French; answer in French. Commits, code and comments in English.
 - **Tickets first**: for a new batch of work, write GitHub issues (in a milestone) with behaviour, data/API changes and acceptance criteria, let the user validate, then implement.
-- **Branches**: `main` = released, `develop` = integration. Each ticket gets a branch from `develop` (`feat/<name>`, plain branches in the main checkout, no worktrees) and a PR **into `develop`**. Close issues by hand after merging into `develop` (GitHub only auto-closes on `main`). Releases are a PR `develop` → `main`, merged when the user asks; then fast-forward `develop` to `main`.
+- **Branches**: `main` = released, `develop` = the user's local test branch. Each ticket gets a branch (`feat/<name>`, plain branches in the main checkout, no worktrees) and a PR **into `main`**, merged only on the user's go-ahead (issues then close automatically). Claude also merges each feature branch into `develop` (no PR) and redeploys the dev server so the user can test locally. With stacked PRs, never delete a base branch while PRs target it: GitHub closes them instead of retargeting.
 - **Every PR gets a review by a subagent** (general-purpose agent reading the diff via explicit refs), then **fix everything it finds** (tests that could pass vacuously included) before reporting. Verify suggested fixes: one review proposed a migration fix that a test proved wrong.
 - Before calling UI work done: run `./e2e/run.sh` and **look at the screenshots** the tests write to `e2e/results/` (desktop, mobile dark). Several real bugs were only visible there.
 - CI (GitHub Actions): `CI` (fmt, clippy -D warnings, Rust tests on PostgreSQL, frontend build), `E2E` (Playwright on every PR), `Install test` (when `deploy/` or `migrations/` change). Wait for green before merging.
@@ -97,13 +97,7 @@ Beyond the artifact: **ingredients** (macros per 100 g, optional piece weight, u
 
 ## Current state and next steps
 
-Done and released on `main`: M1–M6 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"), plus the install test and e2e suite.
+Done and released on `main`: M1–M7 (core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; M7: ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`), plus the install test and e2e suite.
 
-**Next: milestone M7 · Gestion des recettes** (issues written and validated, not started). Suggested order, each on its own branch from `develop`:
-1. #89 ordered recipe steps (`recipe_steps` table, migration `0005`, existing descriptions split into steps, free text renamed "Remarques").
-2. #92 adjustable portions in the recipe view (frontend only, shared with "Je cuisine").
-3. #93 duplicate a recipe (`POST /recipes/{id}/duplicate`, MCP `duplicate_recipe`).
-4. #90 ingredients used per step (optional partial quantity).
-5. #91 cooking mode (full screen, one step at a time, wake lock, ends with "Je cuisine").
-6. #94 MCP `import_recipe` (one transaction, reuse existing ingredients by normalised name, `dry_run`).
+**Next: #109** (validated, not started): an ingredient is counted by weight (macros per 100 g, grams) or by piece (macros per piece, pieces); `piece_g` and the grams ↔ pieces conversion go away; migration `0007` converts ingredients that have a piece weight; `grams` becomes `quantity` in recipes and steps.
 Rejected for now: per-step durations, cooking history, tags/search, suggestions.
