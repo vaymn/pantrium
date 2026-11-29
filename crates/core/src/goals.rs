@@ -52,9 +52,18 @@ pub struct Goals {
     pub fat: f64,
     /// Body weight in kg, used by the agent to estimate activities.
     pub weight_kg: Option<f64>,
+    /// The user's usual sport is already in the kcal goal (onboarding: "je ne note pas mes
+    /// séances"): logged activities then give no bonus, so sport is not counted twice.
+    #[serde(default)]
+    pub sport_in_goal: bool,
 }
 
 impl Goals {
+    /// The day's activity bonus for these goals (none when sport is in the goal).
+    pub fn bonus(&self, burned: f64) -> Bonus {
+        activity_bonus(if self.sport_in_goal { 0.0 } else { burned })
+    }
+
     pub fn macros(&self) -> Macros {
         Macros {
             kcal: self.kcal,
@@ -92,11 +101,13 @@ pub struct GoalsPatch {
 }
 
 pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
-    sqlx::query_as("SELECT kcal, protein, carbs, fat, weight_kg FROM goals WHERE user_id = $1")
-        .bind(user)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(Error::NotFound)
+    sqlx::query_as(
+        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal FROM goals WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::NotFound)
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
@@ -116,6 +127,7 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
             Some(None) => None,
             None => cur.weight_kg,
         },
+        sport_in_goal: cur.sport_in_goal,
     };
     sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6 WHERE user_id = $1")
         .bind(user)

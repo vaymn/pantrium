@@ -56,7 +56,7 @@ pub async fn day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<DaySummary
         .iter()
         .fold(Macros::default(), |t, m| t + m.macros())
         .rounded();
-    let bonus = goals::activity_bonus(activities.iter().map(|a| a.kcal).sum());
+    let bonus = base_goals.bonus(activities.iter().map(|a| a.kcal).sum());
     let goals = goals::adjusted(base_goals.macros(), bonus);
     let slots = [Slot::Breakfast, Slot::Lunch, Slot::Snack, Slot::Dinner]
         .into_iter()
@@ -141,7 +141,7 @@ pub async fn range(
                 fat,
             }
             .rounded();
-            let g = goals::adjusted(base.macros(), goals::activity_bonus(burned));
+            let g = goals::adjusted(base.macros(), base.bonus(burned));
             DayTotal {
                 day,
                 kcal: t.kcal,

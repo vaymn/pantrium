@@ -113,3 +113,12 @@ input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 9999px; vertical-align: 0.05rem; }
+
+/* Onboarding: sport rows, the computation, current vs new goals. */
+.sportrow { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem 5rem auto; gap: 6px; align-items: center; }
+.calc { display: flex; flex-direction: column; }
+.calc li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--ui-border); }
+.calc li:first-child { border-top: 0; }
+.calc li > b { justify-self: end; color: var(--ui-text-highlighted); }
+.calc li > small { grid-column: 1 / -1; color: var(--ui-text-muted); }
+.goalcmp { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 7.5rem; gap: 8px 12px; align-items: center; }

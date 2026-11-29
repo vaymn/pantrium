@@ -11,6 +11,7 @@ pub mod import;
 pub mod ingredients;
 pub mod meals;
 pub mod model;
+pub mod profile;
 pub mod recipes;
 pub mod summary;
 pub mod users;

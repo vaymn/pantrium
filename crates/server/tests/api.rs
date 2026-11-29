@@ -480,3 +480,92 @@ async fn spa_routes_serve_the_index_and_unknown_api_paths_are_json_404(pool: PgP
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Onboarding: estimate saves nothing; apply saves answers and goals; with sport in the goal
+/// ("je ne note pas mes séances") logged activities give no bonus (no double counting).
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn onboarding_estimate_apply_and_no_double_counting(pool: PgPool) {
+    let app = app(pool).await;
+    let (_, p) = call(&app, "GET", "/profile", None).await;
+    assert_eq!(
+        (p["answers"].clone(), p["dismissed"].clone()),
+        (Value::Null, json!(false))
+    );
+
+    let answers = json!({
+        "sex": "male", "birth_year": 1990, "height_cm": 178, "weight_kg": 75, "body": "unknown",
+        "work": "seated", "walking": "medium", "logs_sport": false,
+        "sports": [{ "kind": "running", "sessions_per_week": 3, "minutes": 45 }],
+        "aim": "maintain", "adjust_pct": 0, "conditions": []
+    });
+    let (st, e) = call(&app, "POST", "/profile/estimate", Some(answers.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{e}");
+    assert_eq!(e["sport_in_goal"], true);
+    assert!(e["sport_kcal"].as_f64().unwrap() > 0.0);
+    // Nothing saved by an estimate.
+    assert_eq!(
+        call(&app, "GET", "/profile", None).await.1["answers"],
+        Value::Null
+    );
+
+    let minor = json!({ "birth_year": 2015 });
+    let mut bad = answers.clone();
+    bad.as_object_mut()
+        .unwrap()
+        .extend(minor.as_object().unwrap().clone());
+    assert_eq!(
+        call(&app, "POST", "/profile/estimate", Some(bad)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let apply =
+        json!({ "answers": answers, "kcal": 2500, "protein": 105, "carbs": 330, "fat": 80 });
+    let (st, g) = call(&app, "POST", "/profile/apply", Some(apply)).await;
+    assert_eq!(st, StatusCode::OK, "{g}");
+    assert_eq!(
+        (
+            g["kcal"].clone(),
+            g["weight_kg"].clone(),
+            g["sport_in_goal"].clone()
+        ),
+        (json!(2500.0), json!(75.0), json!(true))
+    );
+    assert_eq!(
+        call(&app, "GET", "/profile", None).await.1["answers"]["logs_sport"],
+        false
+    );
+
+    // A logged run adds nothing: the usual sport is already in the goal.
+    let act = json!({ "day": "2026-11-28", "name": "Course", "minutes": 45, "kcal": 500 });
+    assert_eq!(
+        call(&app, "POST", "/activities", Some(act)).await.0,
+        StatusCode::CREATED
+    );
+    let (_, s) = call(&app, "GET", "/days/2026-11-28", None).await;
+    assert_eq!(
+        (s["bonus"]["kcal"].clone(), s["goals"]["kcal"].clone()),
+        (json!(0.0), json!(2500.0))
+    );
+    let (_, r) = call(&app, "GET", "/days?from=2026-11-28&to=2026-11-28", None).await;
+    assert_eq!(r[0]["goal_kcal"], 2500.0);
+
+    // Logging sessions again turns the bonus back on.
+    let logs = json!({ "answers": { "sex": "male", "birth_year": 1990, "height_cm": 178, "weight_kg": 75, "body": "unknown",
+        "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain" },
+        "kcal": 2400, "protein": 105, "carbs": 315, "fat": 80 });
+    assert_eq!(
+        call(&app, "POST", "/profile/apply", Some(logs)).await.0,
+        StatusCode::OK
+    );
+    let (_, s) = call(&app, "GET", "/days/2026-11-28", None).await;
+    assert_eq!(
+        (s["bonus"]["kcal"].clone(), s["goals"]["kcal"].clone()),
+        (json!(250.0), json!(2650.0))
+    );
+
+    // "Plus tard".
+    assert_eq!(
+        call(&app, "POST", "/profile/dismiss", None).await.1["dismissed"],
+        true
+    );
+}
