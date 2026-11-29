@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end test of deploy/install.sh in a Debian 13 container running systemd (like the LXC):
-# fresh install, HTTPS through Caddy, login, MCP token, backup, then an upgrade re-run.
+# End-to-end test of deploy/install.sh and pantrium-update in a Debian 13 container running
+# systemd (like the LXC): fresh install, HTTPS through Caddy, login, MCP token, backup, then
+# upgrades: same version, forced reinstall, --rollback, and a broken release rolled back.
 # Usage: deploy/test/install-test.sh [release.tar.gz]   (builds a release when omitted)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -22,11 +23,22 @@ state() { x 'systemctl is-system-running' 2>/dev/null || true; }
 for _ in $(seq 60); do [[ "$(state)" =~ running|degraded ]] && break; sleep 1; done
 [[ "$(state)" =~ running|degraded ]] || fail "systemd did not come up: $(state)"
 
-step "fresh install"
+step "fresh install (pantrium-update --file, non-interactive like deploy/ct/pantrium.sh)"
 docker cp "$tarball" "$cid:/root/release.tar.gz"
+if [ -f "$tarball.sha256" ]; then
+  # The checksum names the archive: copy it under the same name.
+  docker cp "$tarball" "$cid:/root/$(basename "$tarball")"
+  docker cp "$tarball.sha256" "$cid:/root/$(basename "$tarball").sha256"
+  x "cmp /root/release.tar.gz /root/$(basename "$tarball")"
+  first=/root/$(basename "$tarball")
+else
+  first=/root/release.tar.gz
+fi
 x 'mkdir -p /root/rel && tar xzf /root/release.tar.gz -C /root/rel --strip-components=1'
-# Answers: domain, then TLS mode (empty = default, tls internal).
-printf '%s\n\n' "$domain" | x 'cd /root/rel && ./deploy/install.sh'
+x 'apt-get update -qq && apt-get install -y -qq jq >/dev/null'
+x "PANTRIUM_DOMAIN=$domain PANTRIUM_TLS_INTERNAL=yes bash /root/rel/deploy/update.sh --file $first" </dev/null
+x 'test -x /usr/local/bin/pantrium-update' || fail "pantrium-update not installed"
+version=$(x 'cat /opt/pantrium/VERSION'); version=${version#v}
 
 step "services"
 for s in postgresql pantrium caddy pantrium-backup.timer; do
@@ -43,6 +55,7 @@ step "HTTPS through Caddy"
 curl_in="curl -sk --resolve $domain:443:127.0.0.1"
 for _ in $(seq 30); do x "$curl_in https://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
 x "$curl_in https://$domain/api/health" | grep -q '"ok":true' || fail "health through Caddy"
+[ "$(x "$curl_in https://$domain/api/health" | jq -r .version)" = "$version" ] || fail "health does not report version $version"
 [ "$(x "$curl_in -o /dev/null -w '%{http_code}' https://$domain/api/goals")" = 401 ] || fail "anonymous access not refused"
 x "$curl_in https://$domain/" | grep -q '<div id="app">' || fail "frontend not served"
 
@@ -77,5 +90,41 @@ x 'systemctl is-active --quiet caddy' || fail "caddy not active after upgrade"
 for _ in $(seq 30); do x "$curl_in https://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
 [ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login")" = 200 ] \
   || fail "login after upgrade"
+
+login_code() { x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' https://$domain/api/auth/login"; }
+psql_app() { docker exec "$cid" runuser -u postgres -- psql -d pantrium -tAc "$1"; }
+meals() { psql_app 'SELECT count(*) FROM meals'; }
+
+step "pantrium-update: same version does nothing"
+out=$(x 'pantrium-update --file /root/release.tar.gz' </dev/null)
+[[ "$out" == *"Déjà à jour"* ]] || fail "same version: $out"
+x 'test ! -d /opt/pantrium.prev' || fail "same version touched the installation"
+
+step "pantrium-update --force: dump, previous version kept"
+x "$run_app create-token moi before-upgrade'" >/dev/null
+x 'pantrium-update --force --file /root/release.tar.gz' </dev/null
+x 'ls /var/backups/pantrium/pre-update-*.dump' >/dev/null || fail "no pre-update dump"
+x 'test -f /opt/pantrium.prev/DUMP' || fail "previous version not kept"
+[ "$(login_code)" = 200 ] || fail "login after forced upgrade"
+
+step "pantrium-update --rollback restores the database"
+psql_app "INSERT INTO meals (user_id, day, slot, name, kcal, protein, carbs, fat) SELECT id, CURRENT_DATE, 'lunch', 'after upgrade', 100, 1, 1, 1 FROM users" >/dev/null
+[ "$(meals)" = 1 ] || fail "test meal not inserted"
+x 'pantrium-update --rollback --yes' </dev/null
+[ "$(meals)" = 0 ] || fail "rollback did not restore the pre-update dump"
+x 'test ! -d /opt/pantrium.prev' || fail "previous version still there after rollback"
+[ "$(login_code)" = 200 ] || fail "login after rollback"
+[ "$(x 'cat /opt/pantrium/VERSION')" = "v$version" ] || [ "$(x 'cat /opt/pantrium/VERSION')" = "$version" ] || fail "version after rollback"
+
+step "broken release: automatic rollback"
+psql_app "INSERT INTO meals (user_id, day, slot, name, kcal, protein, carbs, fat) SELECT id, CURRENT_DATE, 'lunch', 'kept', 100, 1, 1, 1 FROM users" >/dev/null
+x 'rm -rf /root/broken && cp -r /root/rel /root/broken && echo v99.0.0 > /root/broken/VERSION
+   printf "#!/bin/sh\nexit 1\n" > /root/broken/bin/pantrium-server
+   tar czf /root/broken.tar.gz -C /root broken'
+if x 'pantrium-update --file /root/broken.tar.gz' </dev/null; then fail "broken release reported as installed"; fi
+[ "$(x 'cat /opt/pantrium/VERSION')" = "$(x 'cat /root/rel/VERSION')" ] || fail "version not restored after a failed upgrade"
+x 'systemctl is-active --quiet pantrium' || fail "pantrium not running after automatic rollback"
+[ "$(meals)" = 1 ] || fail "data lost by the automatic rollback"
+[ "$(login_code)" = 200 ] || fail "login after automatic rollback"
 
 printf '\nALL CHECKS PASSED\n'
