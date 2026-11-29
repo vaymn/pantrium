@@ -1,0 +1,33 @@
+// One URL per view, so any view can be bookmarked, shared or reloaded, and back / forward work.
+// App.vue renders the views itself (no <RouterView>): the URL is the state it reads, the routes
+// only name and validate it. Invalid parameters fall back cleanly to the parent view.
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import { defineComponent } from 'vue'
+import { iso, today } from './format'
+
+const Empty = defineComponent({ render: () => null })
+
+/** A real calendar date, not in the future (the day view does not go past today). */
+export function validDay(d: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && iso(new Date(`${d}T12:00:00`)) === d && d <= today()
+}
+/** YYYY-MM with a real month. */
+export function validMonth(m: string) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(m)
+}
+const param = (to: RouteLocationNormalized, k: string) => String(to.params[k] ?? '')
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/jour' },
+    { path: '/jour/:date?', name: 'day', component: Empty, beforeEnter: (to) => !to.params.date || validDay(param(to, 'date')) || '/jour' },
+    { path: '/calendrier/:month?', name: 'calendar', component: Empty, beforeEnter: (to) => !to.params.month || validMonth(param(to, 'month')) || '/calendrier' },
+    { path: '/historique', name: 'history', component: Empty },
+    { path: '/recettes', name: 'recipes', component: Empty },
+    { path: '/recettes/ingredients', name: 'ingredients', component: Empty },
+    { path: '/recettes/:id', name: 'recipe', component: Empty },
+    { path: '/plats', name: 'dishes', component: Empty },
+    { path: '/:rest(.*)*', redirect: '/jour' },
+  ],
+})
