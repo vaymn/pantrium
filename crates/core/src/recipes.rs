@@ -179,7 +179,7 @@ pub struct RecipePatch {
 pub struct CookRecipe {
     pub recipe_id: Uuid,
     /// Multiplies every quantity (2 = double batch). Default 1.
-    #[serde(default = "one")]
+    #[serde(default = "crate::model::one")]
     pub scale: f64,
     /// Portions actually made; defaults to the recipe's portions × scale.
     pub portions: Option<f64>,
@@ -191,10 +191,6 @@ pub struct DuplicateRecipe {
     pub recipe_id: Uuid,
     /// Name of the copy; default "<name> (copie)", numbered if already taken.
     pub name: Option<String>,
-}
-
-fn one() -> f64 {
-    1.0
 }
 
 #[derive(sqlx::FromRow)]
