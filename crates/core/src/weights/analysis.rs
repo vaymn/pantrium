@@ -1,76 +1,26 @@
-//! Weigh-ins and the expenditure they reveal (#124).
-//!
-//! - one weigh-in per day (the last one replaces it); the day's weight varies by ±1 kg with
-//!   water, so what counts is the **trend**: the mean of the weigh-ins of the last 7 days;
-//! - after at least 14 days between the first and last weigh-in, with meals logged on most days,
-//!   the **observed expenditure** = average intake − weight change × 7 700 kcal/kg, the weight
-//!   change being the least-squares slope of the weigh-ins (less noisy than two end points);
-//! - compared with the questionnaire's estimate (#119), it may **propose** a new personal
-//!   adjustment, one 5 % step at a time (smoothed), never applied without the user's agreement.
+//! The computations on weigh-ins: 7-day trend, weight slope and the observed expenditure with
+//! its proposal. Pure (no database), so every rule is unit-tested here.
 
 use chrono::NaiveDate;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use uuid::Uuid;
+use serde::Serialize;
 
-use crate::error::{Error, Result};
-use crate::model::clean_note;
+use super::{Weight, WeightPoint};
 use crate::profile::{self, KCAL_PER_KG};
-use crate::{goals, summary};
-
-#[derive(Debug, Clone, Serialize, sqlx::FromRow, PartialEq)]
-pub struct Weight {
-    pub day: NaiveDate,
-    /// Body weight, in kg.
-    pub kg: f64,
-    pub note: Option<String>,
-}
-
-/// A weigh-in with the 7-day trend at that day.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct WeightPoint {
-    pub day: NaiveDate,
-    pub kg: f64,
-    pub note: Option<String>,
-    /// Mean of the weigh-ins of the 7 days ending that day, in kg.
-    pub trend: f64,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewWeight {
-    /// Day of the weigh-in, YYYY-MM-DD; defaults to today. A second weigh-in the same day replaces it.
-    #[serde(default)]
-    pub day: Option<NaiveDate>,
-    /// Body weight, in kg.
-    pub kg: f64,
-    /// e.g. "le matin à jeun".
-    #[serde(default)]
-    pub note: Option<String>,
-}
+use crate::summary::DayTotal;
 
 pub const TREND_DAYS: i64 = 7;
 /// Days between the first and the last weigh-in before an observed expenditure is given.
 pub const MIN_SPAN_DAYS: i64 = 14;
 /// The window looked at for the observed expenditure.
 pub const WINDOW_DAYS: i64 = 28;
-const MIN_WEIGH_INS: usize = 4;
+pub const MIN_WEIGH_INS: usize = 4;
 /// Share of the days of the span with meals logged.
-const MIN_LOGGED_SHARE: f64 = 0.7;
+pub const MIN_LOGGED_SHARE: f64 = 0.7;
 /// Gap (kcal/day) between observed and estimated beyond which an adjustment is proposed.
 pub const PROPOSE_GAP_KCAL: f64 = 100.0;
 /// Trend change (kg) since the questionnaire beyond which a recalculation is suggested.
 pub const RECALC_KG: f64 = 2.0;
-
-fn check_kg(kg: f64) -> Result<f64> {
-    // Same range as the questionnaire (the goals' weight follows the trend).
-    if kg.is_finite() && (30.0..=300.0).contains(&kg) {
-        Ok((kg * 10.0).round() / 10.0)
-    } else {
-        Err(Error::Validation("poids : entre 30 et 300 kg".into()))
-    }
-}
 
 /// 7-day trend of each weigh-in (`ws` sorted by day).
 pub fn trend(ws: &[Weight]) -> Vec<WeightPoint> {
@@ -103,94 +53,6 @@ pub fn slope(ws: &[Weight]) -> Option<f64> {
     let my = pts.iter().map(|p| p.1).sum::<f64>() / n;
     let sxx: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
     (sxx > 0.0).then(|| pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / sxx)
-}
-
-pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Result<Weight> {
-    let kg = check_kg(w.kg)?;
-    // `day` is today: no weigh-in in the future (it would become the latest trend).
-    let today = day;
-    let day = w.day.unwrap_or(today);
-    if day > today {
-        return Err(Error::Validation("pas de pesée dans le futur".into()));
-    }
-    let saved: Weight = sqlx::query_as(
-        "INSERT INTO weights (user_id, day, kg, note) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id, day) DO UPDATE SET kg = $3, note = $4
-         RETURNING day, kg, note",
-    )
-    .bind(user)
-    .bind(day)
-    .bind(kg)
-    .bind(clean_note(w.note))
-    .fetch_one(pool)
-    .await?;
-    sync_goal_weight(pool, user).await?;
-    Ok(saved)
-}
-
-pub async fn delete(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<()> {
-    let r = sqlx::query("DELETE FROM weights WHERE user_id = $1 AND day = $2")
-        .bind(user)
-        .bind(day)
-        .execute(pool)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    sync_goal_weight(pool, user).await
-}
-
-async fn between(pool: &PgPool, user: Uuid, from: NaiveDate, to: NaiveDate) -> Result<Vec<Weight>> {
-    Ok(sqlx::query_as(
-        "SELECT day, kg, note FROM weights WHERE user_id = $1 AND day BETWEEN $2 AND $3 ORDER BY day",
-    )
-    .bind(user)
-    .bind(from)
-    .bind(to)
-    .fetch_all(pool)
-    .await?)
-}
-
-/// Weigh-ins between two days with their trend (computed from the week before `from` too).
-pub async fn list(
-    pool: &PgPool,
-    user: Uuid,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> Result<Vec<WeightPoint>> {
-    if to < from {
-        return Err(Error::Validation("`to` must not be before `from`".into()));
-    }
-    let ws = between(
-        pool,
-        user,
-        from - chrono::Duration::days(TREND_DAYS - 1),
-        to,
-    )
-    .await?;
-    Ok(trend(&ws).into_iter().filter(|p| p.day >= from).collect())
-}
-
-/// The latest trend, used as the body weight of the goals (activity estimates, questionnaire).
-async fn latest_trend(pool: &PgPool, user: Uuid) -> Result<Option<WeightPoint>> {
-    let (last,): (Option<NaiveDate>,) =
-        sqlx::query_as("SELECT max(day) FROM weights WHERE user_id = $1")
-            .bind(user)
-            .fetch_one(pool)
-            .await?;
-    let Some(day) = last else { return Ok(None) };
-    Ok(list(pool, user, day, day).await?.pop())
-}
-
-async fn sync_goal_weight(pool: &PgPool, user: Uuid) -> Result<()> {
-    if let Some(t) = latest_trend(pool, user).await? {
-        sqlx::query("UPDATE goals SET weight_kg = $2 WHERE user_id = $1")
-            .bind(user)
-            .bind(t.trend)
-            .execute(pool)
-            .await?;
-    }
-    Ok(())
 }
 
 /// A new personal adjustment proposed from the observed expenditure, with the goals it gives.
@@ -239,13 +101,27 @@ pub struct Expenditure {
     pub proposal: Option<Proposal>,
 }
 
-/// Observed vs estimated expenditure over the last 28 days, and a proposal if they differ.
-pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Expenditure> {
-    let start = today - chrono::Duration::days(WINDOW_DAYS - 1);
-    let ws = between(pool, user, start, today).await?;
-    let latest = latest_trend(pool, user).await?;
-    let answers = profile::get(pool, user).await?.answers;
-    let trend_kg = latest.map(|t| t.trend);
+/// What the observed expenditure is computed from, loaded by [`super::expenditure`].
+pub struct Observation<'a> {
+    /// Weigh-ins of the window, sorted by day.
+    pub weigh_ins: &'a [Weight],
+    /// Per-day totals between the first and the last weigh-in (empty without weigh-ins).
+    pub days: &'a [DayTotal],
+    /// Latest 7-day trend, in kg.
+    pub trend_kg: Option<f64>,
+    /// Saved questionnaire answers.
+    pub answers: Option<profile::Answers>,
+    /// The usual sport is in the goal (then logged sport is not added to the expected expenditure).
+    pub sport_in_goal: bool,
+    pub today: NaiveDate,
+}
+
+/// Observed vs estimated expenditure, and a proposal if they differ. Pure: no database.
+pub fn observe(o: Observation) -> Expenditure {
+    let ws = o.weigh_ins;
+    let trend_kg = o.trend_kg;
+    let answers = o.answers;
+    let today = o.today;
     let profile_weight_kg = answers.as_ref().map(|a| a.weight_kg);
     let recalc_suggested =
         matches!((trend_kg, profile_weight_kg), (Some(t), Some(p)) if (t - p).abs() >= RECALC_KG);
@@ -271,12 +147,10 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     };
     let (Some(from), Some(to)) = (e.from, e.to) else {
         e.missing = Some(format!("Pèse-toi régulièrement : il faut au moins {MIN_SPAN_DAYS} jours entre la première et la dernière pesée."));
-        return Ok(e);
+        return e;
     };
     e.span_days = (to - from).num_days();
-    let days = summary::range(pool, user, from, to).await?;
-    let sport_in_goal = goals::get(pool, user).await?.sport_in_goal;
-    let logged: Vec<_> = days.iter().filter(|d| d.kcal > 0.0).collect();
+    let logged: Vec<_> = o.days.iter().filter(|d| d.kcal > 0.0).collect();
     e.logged_days = logged.len();
     let needed_logged = ((e.span_days + 1) as f64 * MIN_LOGGED_SHARE).ceil() as usize;
     e.missing = if e.span_days < MIN_SPAN_DAYS {
@@ -297,11 +171,11 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
         None
     };
     if e.missing.is_some() {
-        return Ok(e);
+        return e;
     }
     e.ready = true;
     let intake = logged.iter().map(|d| d.kcal).sum::<f64>() / logged.len() as f64;
-    let slope = slope(&ws).unwrap_or(0.0);
+    let slope = slope(ws).unwrap_or(0.0);
     let observed = intake - slope * KCAL_PER_KG;
     // Logged sessions spend their whole (estimated) kcal; the questionnaire's maintenance leaves
     // sport out unless the user's usual sport is in the goal.
@@ -310,7 +184,7 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     e.slope_kg_week = Some((slope * 7.0 * 100.0).round() / 100.0);
     e.observed = Some(observed.round());
 
-    let Some(answers) = answers else { return Ok(e) };
+    let Some(answers) = answers else { return e };
     let mut current = answers.clone();
     if let Some(t) = trend_kg {
         current.weight_kg = t;
@@ -318,9 +192,9 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
     // Answers the questionnaire would now refuse (e.g. a weight out of its range): the observed
     // expenditure stays, without comparison.
     let Ok(est) = profile::estimate(&current, today) else {
-        return Ok(e);
+        return e;
     };
-    let expected = est.maintenance + if sport_in_goal { 0.0 } else { e.sport };
+    let expected = est.maintenance + if o.sport_in_goal { 0.0 } else { e.sport };
     let gap = observed - expected;
     e.expected = Some(expected.round());
     e.gap = Some(gap.round());
@@ -343,7 +217,7 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
             }
         }
     }
-    Ok(e)
+    e
 }
 
 #[cfg(test)]
@@ -383,5 +257,204 @@ mod tests {
         let s = slope(&ws).unwrap() * 7.0;
         assert!((s + 0.5).abs() < 0.05, "{s}");
         assert_eq!(slope(&[w(0, 80.0)]), None);
+    }
+
+    // ---- observe ----
+
+    use crate::profile::{Aim, Answers, Body, Sex, Walking, Work};
+
+    fn answers() -> Answers {
+        Answers {
+            sex: Sex::Male,
+            birth_year: 1996,
+            height_cm: 180.0,
+            weight_kg: 80.0,
+            body: Body::Unknown,
+            body_fat_pct: None,
+            work: Work::Seated,
+            walking: Walking::Medium,
+            logs_sport: true,
+            sports: vec![],
+            aim: Aim::Maintain,
+            pace_kg_week: 0.0,
+            adjust_pct: 0,
+            conditions: vec![],
+        }
+    }
+
+    fn today() -> NaiveDate {
+        d(27)
+    }
+
+    /// Maintenance the questionnaire gives for `a` (at 80 kg).
+    fn maintenance(a: &Answers) -> f64 {
+        profile::estimate(a, today()).unwrap().maintenance
+    }
+
+    /// A weigh-in at 80 kg every 2 days over days 0..=span (flat weight: observed = intake).
+    fn flat(span: i64) -> Vec<Weight> {
+        (0..=span).step_by(2).map(|n| w(n, 80.0)).collect()
+    }
+
+    /// Day totals over days 0..=span: `kcal` (and `burned`) on the first `logged` days, 0 after.
+    fn days(span: i64, logged: i64, kcal: f64, burned: f64) -> Vec<DayTotal> {
+        (0..=span)
+            .map(|n| {
+                let on = n < logged;
+                DayTotal {
+                    day: d(n),
+                    kcal: if on { kcal } else { 0.0 },
+                    protein: 0.0,
+                    carbs: 0.0,
+                    fat: 0.0,
+                    burned: if on { burned } else { 0.0 },
+                    activity_count: 0,
+                    goal_kcal: 0.0,
+                    goal_protein: 0.0,
+                    goal_carbs: 0.0,
+                    goal_fat: 0.0,
+                }
+            })
+            .collect()
+    }
+
+    fn obs<'a>(ws: &'a [Weight], ds: &'a [DayTotal], a: Option<Answers>) -> Observation<'a> {
+        Observation {
+            weigh_ins: ws,
+            days: ds,
+            trend_kg: ws.last().map(|w| w.kg),
+            answers: a,
+            sport_in_goal: false,
+            today: today(),
+        }
+    }
+
+    #[test]
+    fn not_ready_says_what_is_missing() {
+        let e = observe(obs(&[], &[], None));
+        assert!(!e.ready && e.from.is_none());
+        assert!(e.missing.unwrap().contains("au moins 14 jours"));
+
+        // 12 days between the first and last weigh-in.
+        let (ws, ds) = (flat(12), days(12, 13, 2500.0, 0.0));
+        let e = observe(obs(&ws, &ds, None));
+        assert_eq!(e.span_days, 12);
+        assert!(
+            e.missing.as_deref().unwrap().starts_with("Encore 2 jours"),
+            "{e:?}"
+        );
+
+        // 14 days but only 3 weigh-ins.
+        let ws = [w(0, 80.0), w(7, 80.0), w(14, 80.0)];
+        let ds = days(14, 15, 2500.0, 0.0);
+        let e = observe(obs(&ws, &ds, None));
+        assert_eq!(e.missing.unwrap(), "Au moins 4 pesées sont nécessaires.");
+
+        // 15 days, 70 % = 11 needed, 10 logged.
+        let (ws, ds) = (flat(14), days(14, 10, 2500.0, 0.0));
+        let e = observe(obs(&ws, &ds, None));
+        assert!(!e.ready && e.observed.is_none());
+        assert!(
+            e.missing
+                .as_deref()
+                .unwrap()
+                .starts_with("Repas notés 10 jours sur 15"),
+            "{e:?}"
+        );
+        // 11 logged: ready, empty days left out of the average.
+        let ds = days(14, 11, 2500.0, 0.0);
+        let e = observe(obs(&ws, &ds, None));
+        assert!(e.ready && e.missing.is_none());
+        assert_eq!((e.logged_days, e.intake), (11, Some(2500.0)));
+    }
+
+    #[test]
+    fn observed_is_intake_minus_the_weight_change() {
+        // −0.5 kg per week over 21 days.
+        let ws: Vec<Weight> = (0..=21)
+            .map(|n| w(n, 80.0 - n as f64 * 0.5 / 7.0))
+            .collect();
+        let ds = days(21, 22, 2000.0, 0.0);
+        let e = observe(obs(&ws, &ds, None));
+        assert_eq!(e.slope_kg_week, Some(-0.5));
+        assert_eq!(e.observed, Some(2550.0)); // 2000 + 0.5 × 7700 / 7
+                                              // Without answers: no comparison, no proposal.
+        assert_eq!((e.expected, e.gap, e.proposal), (None, None, None));
+    }
+
+    #[test]
+    fn proposes_one_step_when_the_gap_is_large() {
+        let a = answers();
+        let m = maintenance(&a);
+        let ws = flat(20);
+
+        // Eats 400 kcal/day over maintenance without gaining: expenditure underestimated.
+        let ds = days(20, 21, m + 400.0, 0.0);
+        let e = observe(obs(&ws, &ds, Some(a.clone())));
+        assert_eq!(e.gap, Some(400.0));
+        let p = e.proposal.expect("a proposal");
+        assert_eq!(p.adjust_pct, 5);
+        assert_eq!(p.answers.adjust_pct, 5);
+        assert!(p.estimate.maintenance > m);
+
+        // Overestimated: one step down.
+        let ds = days(20, 21, m - 400.0, 0.0);
+        let e = observe(obs(&ws, &ds, Some(a.clone())));
+        assert_eq!(e.proposal.unwrap().adjust_pct, -5);
+
+        // Already at +20 %: nothing further to propose.
+        let top = Answers {
+            adjust_pct: 20,
+            ..a.clone()
+        };
+        let ds = days(20, 21, maintenance(&top) + 400.0, 0.0);
+        let e = observe(obs(&ws, &ds, Some(top)));
+        assert_eq!(e.gap, Some(400.0));
+        assert!(e.proposal.is_none());
+    }
+
+    #[test]
+    fn no_proposal_for_a_small_gap() {
+        let a = answers();
+        let ws = flat(20);
+        let ds = days(20, 21, maintenance(&a) + 90.0, 0.0);
+        let e = observe(obs(&ws, &ds, Some(a)));
+        assert_eq!(e.gap, Some(90.0));
+        assert!(e.proposal.is_none());
+    }
+
+    #[test]
+    fn logged_sport_counts_unless_it_is_in_the_goal() {
+        let a = answers();
+        let m = maintenance(&a);
+        let ws = flat(20);
+        let ds = days(20, 21, m + 300.0, 300.0);
+        let e = observe(obs(&ws, &ds, Some(a.clone())));
+        assert_eq!(
+            (e.sport, e.expected, e.gap),
+            (300.0, Some(m.round() + 300.0), Some(0.0))
+        );
+        assert!(e.proposal.is_none());
+        let e = observe(Observation {
+            sport_in_goal: true,
+            ..obs(&ws, &ds, Some(a))
+        });
+        assert_eq!((e.expected, e.gap), (Some(m.round()), Some(300.0)));
+    }
+
+    #[test]
+    fn suggests_redoing_the_questionnaire_after_2_kg() {
+        let ws = flat(20);
+        let ds = days(20, 21, 2500.0, 0.0);
+        let near = Answers {
+            weight_kg: 81.9,
+            ..answers()
+        };
+        assert!(!observe(obs(&ws, &ds, Some(near))).recalc_suggested);
+        let far = Answers {
+            weight_kg: 82.0,
+            ..answers()
+        };
+        assert!(observe(obs(&ws, &ds, Some(far))).recalc_suggested);
     }
 }
