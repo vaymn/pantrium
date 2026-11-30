@@ -16,23 +16,28 @@ compte ni token (dépôt public).
 
 ## 1. Création automatique (hôte Proxmox)
 
+Le script reprend l'assistant des [community-scripts](https://community-scripts.org) (le même que
+pour leurs applications) avec les scripts de ce dépôt. Pantrium n'est pas publié sur leur site.
 Sur l'hôte Proxmox, en root :
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh -o pantrium.sh
-bash pantrium.sh              # ou bash pantrium.sh --dry-run pour voir les commandes sans rien faire
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh)"
 ```
 
-Le script pose ses questions (Entrée garde la valeur par défaut) : ID du conteneur, nom, stockage,
-disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine,
-puis l'utilisateur de l'application et son mot de passe. Il :
-1. télécharge le template Debian 13 s'il manque ;
-2. crée un conteneur non privilégié (`nesting=1` pour systemd, démarrage avec l'hôte) ;
-3. y installe `pantrium-update` et sa configuration (`/etc/pantrium-update.env`) ;
-4. lance `pantrium-update`, qui télécharge la dernière release et fait la première installation ;
-5. crée l'utilisateur de l'application, puis affiche l'URL de l'app et celle du MCP.
+L'assistant propose les réglages par défaut (Debian 13, 1 vCPU, 512 Mo de RAM, 4 Go de disque,
+DHCP) ou un mode avancé : ID, nom, stockage, IP fixe, bridge, VLAN, clé SSH… Il crée le conteneur
+non privilégié puis y lance `deploy/install/pantrium-install.sh`, qui :
+1. installe `pantrium-update` ;
+2. demande le **nom de domaine** (par défaut `<nom du conteneur>.lan`), que le MCP accepte en plus
+   de l'IP ;
+3. télécharge la dernière release et fait la première installation (PostgreSQL, service, sauvegarde
+   nocturne) ;
+4. demande l'**utilisateur** de l'application et son **mot de passe** ;
+5. remplace la commande `update` du conteneur par `pantrium-update`.
 
-Le domaine doit pointer sur l'IP du conteneur (DNS local ou `/etc/hosts` des appareils).
+L'URL de l'app (`http://<IP>`) et celle du MCP s'affichent à la fin. Le domaine doit pointer sur
+l'IP du conteneur (DNS local ou `/etc/hosts` des appareils). La télémétrie des community-scripts est
+désactivée (`DIAGNOSTICS=no`).
 
 ## 2. Installation manuelle
 
@@ -147,7 +152,7 @@ La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le ta
 (équivalent du LXC) : installation neuve via `pantrium-update --file`, HTTP sur le port 80 (domaine et IP), connexion,
 token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--force`, `--rollback`
 (base restaurée) et release cassée (retour automatique sans perte). En CI, il est précédé de
-`shellcheck` et d'un `deploy/ct/pantrium.sh --dry-run`. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
+`shellcheck` et de `deploy/test/ct-install-test.sh`, qui rejoue `deploy/install/pantrium-install.sh` avec les vraies fonctions des community-scripts (dernière release publiée). Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
 
 ```sh
 ./deploy/test/install-test.sh                 # construit la release puis teste

@@ -3,7 +3,7 @@
 # extracted release archive:  tar xzf pantrium-<v>.tar.gz && cd pantrium-<v> && ./deploy/install.sh
 # Safe to re-run: the first run asks for the domain, later runs only replace binaries and
 # static files, then restart (migrations run at startup).
-# Non-interactive first run (used by deploy/ct/pantrium.sh): PANTRIUM_DOMAIN=<domain>.
+# Non-interactive first run (used by deploy/install/pantrium-install.sh): PANTRIUM_DOMAIN=<domain>.
 # Plain HTTP on port 80, local network only: no reverse proxy, no certificate.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
