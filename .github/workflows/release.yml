@@ -71,3 +71,34 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  # Docker image on ghcr.io/vaymn/pantrium: <version> and latest (see docs/docker.md).
+  docker:
+    needs: install-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./deploy/docker/test.sh
+        env:
+          PANTRIUM_VERSION: ${{ github.ref_name }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          version=${GITHUB_REF_NAME#v}
+          # The image the test just checked, not a second build.
+          docker tag pantrium:test "$image:$version"
+          docker push "$image:$version"
+          # Pre-releases (v1.0.0-rc1) do not move latest.
+          if [[ "$version" != *-* ]]; then
+            docker tag pantrium:test "$image:latest"
+            docker push "$image:latest"
+          fi
