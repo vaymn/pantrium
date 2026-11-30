@@ -22,6 +22,6 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: shellcheck
         run: shellcheck -S warning -x deploy/*.sh deploy/ct/*.sh deploy/install/*.sh deploy/test/*.sh
-      - name: Proxmox install script (community-scripts engine, latest release)
+      - name: Proxmox install script in the container (community-scripts install.func, latest release)
         run: ./deploy/test/ct-install-test.sh
       - run: ./deploy/test/install-test.sh

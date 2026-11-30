@@ -32,7 +32,8 @@ non privilégié puis y lance `deploy/install/pantrium-install.sh`, qui :
    de l'IP ;
 3. télécharge la dernière release et fait la première installation (PostgreSQL, service, sauvegarde
    nocturne) ;
-4. demande l'**utilisateur** de l'application et son **mot de passe** ;
+4. demande l'**utilisateur** de l'application et son **mot de passe** (vide = mot de passe généré,
+   affiché à la fin ; sans terminal, valeurs par défaut et mot de passe généré) ;
 5. remplace la commande `update` du conteneur par `pantrium-update`.
 
 L'URL de l'app (`http://<IP>`) et celle du MCP s'affichent à la fin. Le domaine doit pointer sur

@@ -4,11 +4,10 @@
 # the engine fetches install/pantrium-install.sh from COMMUNITY_SCRIPTS_URL (deploy/ here).
 # Run as root on the Proxmox host:
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh)"
-# Inside the container, `update` runs this script's update_script (pantrium-update).
+# Inside the container, `update` runs pantrium-update (written by the install script);
+# update_script below covers running this script from inside the container.
 
 export COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/vaymn/pantrium/main/deploy}"
-# Not a listed community script: no telemetry to their API.
-export DIAGNOSTICS="${DIAGNOSTICS:-no}"
 # shellcheck disable=SC1090
 source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Source: https://github.com/vaymn/pantrium
@@ -28,6 +27,12 @@ header_info "$APP"
 variables
 color
 catch_errors
+
+# Not a listed community script: no telemetry to their API. variables() sets DIAGNOSTICS=yes and
+# start() asks (or reads the host's saved choice) through diagnostics_check: force "no" instead.
+diagnostics_check() { DIAGNOSTICS="no"; export DIAGNOSTICS; }
+DIAGNOSTICS="no"
+export DIAGNOSTICS
 
 function update_script() {
   header_info

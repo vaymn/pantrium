@@ -24,27 +24,46 @@ printf 'PANTRIUM_REPO=vaymn/pantrium\n' >/etc/pantrium-update.env
 chmod 0600 /etc/pantrium-update.env
 msg_ok "Installed pantrium-update"
 
+# Answers come from the terminal: under lxc-attach stdin is not one, so read where the engine says
+# (/dev/tty). With nobody to answer (unattended run), defaults and a generated password.
+tty_src="$(_cs_stdin_source 2>/dev/null)" || tty_src=""
+ask() { # ask <prompt> <default>
+  local answer=""
+  [[ -n "$tty_src" ]] && read -r -p "${TAB3}$1 [$2] : " answer <"$tty_src"
+  echo "${answer:-$2}"
+}
+
 # Accepted by /mcp besides the container's IP (install.sh adds the IPs itself).
-default_domain="$(hostname).lan"
-read -r -p "${TAB3}Nom de domaine de Pantrium [${default_domain}] : " domain
-domain="${domain:-$default_domain}"
+domain="$(ask "Nom de domaine de Pantrium" "$(hostname).lan")"
 
 msg_info "Installing Pantrium (latest release)"
 PANTRIUM_DOMAIN="$domain" $STD pantrium-update
 msg_ok "Installed Pantrium $(cat /opt/pantrium/VERSION)"
 
-read -r -p "${TAB3}Utilisateur de l'application [moi] : " app_user
-app_user="${app_user:-moi}"
-pw=""
-while [[ -z "$pw" ]]; do
-  read -r -s -p "${TAB3}Mot de passe de ${app_user} : " pw; echo
-  read -r -s -p "${TAB3}Confirmation : " pw2; echo
-  [[ "$pw" == "$pw2" ]] || { msg_warn "Les mots de passe diffèrent."; pw=""; }
-done
+app_user="$(ask "Utilisateur de l'application" moi)"
+pw="" generated=""
+if [[ -n "$tty_src" ]]; then
+  for _ in 1 2 3; do
+    read -r -s -p "${TAB3}Mot de passe de ${app_user} (vide = généré) : " pw <"$tty_src"; echo
+    [[ -z "$pw" ]] && break
+    read -r -s -p "${TAB3}Confirmation : " pw2 <"$tty_src"; echo
+    [[ "$pw" == "$pw2" ]] && break
+    msg_warn "Les mots de passe diffèrent."
+    pw=""
+  done
+fi
+if [[ -z "$pw" ]]; then
+  pw="$(random_password 16)"
+  generated="$pw"
+fi
 # Through stdin, never on a command line (visible in ps).
-printf '%s\n' "$pw" | runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; exec /opt/pantrium/bin/pantrium-server set-password "$1"' _ "$app_user" 2>/dev/null
+printf '%s\n' "$pw" | runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; exec /opt/pantrium/bin/pantrium-server set-password "$1"' _ "$app_user"
 unset pw pw2
 msg_ok "Created user ${app_user}"
+if [[ -n "$generated" ]]; then
+  echo -e "${TAB3}Mot de passe généré pour ${app_user} : ${generated}"
+  echo -e "${TAB3}(à noter ; pour le changer : set-password, voir docs/deploy.md)"
+fi
 
 motd_ssh
 customize
