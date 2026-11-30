@@ -377,8 +377,9 @@ mod tests {
         let ds = days(21, 22, 2000.0, 0.0);
         let e = observe(obs(&ws, &ds, None));
         assert_eq!(e.slope_kg_week, Some(-0.5));
-        assert_eq!(e.observed, Some(2550.0)); // 2000 + 0.5 × 7700 / 7
-                                              // Without answers: no comparison, no proposal.
+        // 2000 + 0.5 × 7700 / 7
+        assert_eq!(e.observed, Some(2550.0));
+        // Without answers: no comparison, no proposal.
         assert_eq!((e.expected, e.gap, e.proposal), (None, None, None));
     }
 
