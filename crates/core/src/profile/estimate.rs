@@ -253,6 +253,7 @@ fn by_sex(sex: Sex, (m, f): (f64, f64)) -> f64 {
 fn round_to(v: f64, step: f64) -> f64 {
     (v / step).round() * step
 }
+
 /// Proposed goals for these answers, as of `today` (for the age).
 pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     let (age, h, w) = check_answers(a, today)?;
