@@ -34,6 +34,10 @@ docker compose pull
 docker compose up -d
 ```
 
+À la toute première publication, GitHub crée le paquet en **privé** même si le dépôt est public :
+sur GitHub, *Packages → pantrium → Package settings → Change visibility → Public*, une seule fois.
+Sinon `docker compose pull` échoue avec « denied » ou « unauthorized ».
+
 Pour figer une version, mettre `PANTRIUM_IMAGE=ghcr.io/vaymn/pantrium:0.9.1` dans `.env`.
 
 ## 2b. Construire l'image directement sur la machine
@@ -57,7 +61,7 @@ l'interface, Rust pour le serveur) : rien d'autre à installer sur la machine. E
 
 ```sh
 docker compose ps                                        # app et db « healthy »
-curl http://localhost/api/health                         # {"ok":true,"version":"…"}
+curl http://localhost/api/health                         # {"ok":true,…} (localhost:<port> si pas 80)
 docker compose exec app pantrium-server set-password moi # demande le mot de passe
 ```
 
@@ -102,6 +106,10 @@ crontab de la machine (`crontab -e`) :
 ```
 0 3 * * * cd /chemin/vers/pantrium/deploy/docker && docker compose exec -T db pg_dump -U pantrium -Fc pantrium > backups/pantrium-$(date +\%F).dump
 ```
+
+Les sauvegardes s'accumulent sans jamais être supprimées : ajouter par exemple
+`find backups -name "*.dump" -mtime +30 -delete` pour ne garder qu'un mois. Si `docker` n'est pas
+dans `/usr/bin`, mettre son chemin complet dans la ligne cron (`command -v docker`).
 
 Restauration (efface les données actuelles) :
 

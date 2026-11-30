@@ -3,7 +3,7 @@ name: Docker
 # Builds the image and runs deploy/docker/test.sh (compose: app + PostgreSQL).
 on:
   pull_request:
-    paths: ["Dockerfile", ".dockerignore", "deploy/docker/**", "migrations/**", "Cargo.lock", "frontend/package-lock.json", ".github/workflows/docker.yml"]
+    paths: ["Dockerfile", ".dockerignore", "deploy/docker/**", "migrations/**", "crates/**", "frontend/**", "Cargo.toml", "Cargo.lock", ".github/workflows/docker.yml"]
   workflow_dispatch:
 
 jobs:

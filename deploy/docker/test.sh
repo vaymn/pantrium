@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Builds the image from this checkout, starts deploy/docker/compose.yaml on a throwaway project,
-# then checks health, frontend, login, an MCP token and a restart. Usage: deploy/docker/test.sh
+# then checks health, frontend, login, an MCP token and a restart. Usage: [PANTRIUM_VERSION=v1.2.3] deploy/docker/test.sh
+# The tested image stays tagged pantrium:test (the release workflow pushes that very image).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 port=${PANTRIUM_TEST_PORT:-8099}
 export COMPOSE_PROJECT_NAME=pantrium-test PANTRIUM_IMAGE=pantrium:test PANTRIUM_PORT=$port
 export POSTGRES_PASSWORD=test-password PANTRIUM_ALLOWED_HOSTS=localhost,127.0.0.1
-export PANTRIUM_VERSION=docker-test
+export PANTRIUM_VERSION=${PANTRIUM_VERSION:-docker-test}
 dc() { docker compose --env-file /dev/null "$@"; }
 fail() { echo "FAIL: $*" >&2; dc logs app >&2 || true; exit 1; }
 trap 'dc down -v >/dev/null 2>&1 || true' EXIT
@@ -20,7 +21,7 @@ wait_health() {
   fail "health"
 }
 wait_health
-[ "$(curl -fsS "$base/api/health" | jq -r .version)" = docker-test ] || fail "version not embedded"
+[ "$(curl -fsS "$base/api/health" | jq -r .version)" = "$PANTRIUM_VERSION" ] || fail "version not embedded"
 curl -fsS "$base/" | grep -q '<div id="app">' || fail "frontend not served"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/goals")" = 401 ] || fail "anonymous access not refused"
 

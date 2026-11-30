@@ -33,6 +33,7 @@ ENV PANTRIUM_BIND=0.0.0.0:8080 \
     RUST_LOG=info
 USER pantrium
 EXPOSE 8080
+# The healthcheck assumes the default PANTRIUM_BIND port (8080): change both together.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1
 ENTRYPOINT ["pantrium-server"]

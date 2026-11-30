@@ -83,6 +83,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./deploy/docker/test.sh
+        env:
+          PANTRIUM_VERSION: ${{ github.ref_name }}
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -92,6 +94,11 @@ jobs:
         run: |
           image=ghcr.io/${GITHUB_REPOSITORY,,}
           version=${GITHUB_REF_NAME#v}
-          docker build --build-arg PANTRIUM_VERSION="$GITHUB_REF_NAME" -t "$image:$version" -t "$image:latest" .
+          # The image the test just checked, not a second build.
+          docker tag pantrium:test "$image:$version"
           docker push "$image:$version"
-          docker push "$image:latest"
+          # Pre-releases (v1.0.0-rc1) do not move latest.
+          if [[ "$version" != *-* ]]; then
+            docker tag pantrium:test "$image:latest"
+            docker push "$image:latest"
+          fi

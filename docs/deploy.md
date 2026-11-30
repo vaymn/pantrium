@@ -134,6 +134,9 @@ systemctl start pantrium
 3. Le workflow « Release » vérifie que le tag correspond à `Cargo.toml`, construit l'archive dans
    un conteneur Debian 13, rejoue le test d'installation dessus, puis publie la GitHub Release
    (archive, `.sha256`, notes générées depuis les PR). `pantrium-update --check` la voit alors.
+   Il pousse aussi l'image Docker testée sur `ghcr.io/vaymn/pantrium` (`<version>`, et `latest`
+   sauf pour une pré-version `-rc…`). À la première publication, rendre le paquet public une fois
+   (voir [docker.md](docker.md)).
 
 La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le tag,
 `0.9.0-3-gabc1234` après) ; elle est affichée dans la fiche Compte et renvoyée par `/api/health`.
