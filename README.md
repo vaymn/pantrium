@@ -89,3 +89,7 @@ cd frontend && npm run build              # type-check and build
 Releases: bump the version in `Cargo.toml`, merge, then push a `vX.Y.Z` tag. The `Release`
 workflow builds the archive on Debian 13, runs the install test, publishes the GitHub Release and
 pushes the Docker image.
+
+## License
+
+[MIT](LICENSE)
