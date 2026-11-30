@@ -4,44 +4,41 @@ Cible : un conteneur LXC **Debian 13**. Tout tourne dans le conteneur : PostgreS
 Pantrium (service systemd, écoute en **HTTP simple sur le port 80**). Tout reste sur le réseau local :
 pas de reverse proxy, pas de certificat à installer sur les appareils.
 
+Pour Docker plutôt qu'un LXC, voir [docker.md](docker.md).
+
 Trois parcours :
 - **création automatique** depuis l'hôte Proxmox avec `deploy/ct/pantrium.sh` (recommandé) ;
 - **installation manuelle** dans un conteneur existant ;
 - **mises à jour** avec `pantrium-update`, quel que soit le parcours d'installation.
 
-Les versions sont publiées en GitHub Releases (voir « Publier une version »). Tant que le dépôt est
-privé, les télécharger demande un token GitHub.
-
-## Token GitHub (dépôt privé)
-
-Sur GitHub : *Settings → Developer settings → Personal access tokens → Fine-grained tokens →
-Generate new token* :
-- *Repository access* : *Only select repositories* → `vaymn/pantrium` ;
-- *Permissions* → *Repository permissions* → *Contents* : **Read-only** (rien d'autre) ;
-- expiration : au plus un an. À l'expiration, `pantrium-update` échoue avec « token GitHub absent,
-  expiré ou sans accès » : en créer un nouveau et le mettre dans `/etc/pantrium-update.env`
-  (`GITHUB_TOKEN=…`) du conteneur.
+Les versions sont publiées en GitHub Releases (voir « Publier une version »), téléchargeables sans
+compte ni token (dépôt public).
 
 ## 1. Création automatique (hôte Proxmox)
 
+Le script reprend l'assistant des [community-scripts](https://community-scripts.org) (le même que
+pour leurs applications) avec les scripts de ce dépôt. Pantrium n'est pas publié sur leur site.
 Sur l'hôte Proxmox, en root :
 
 ```sh
-curl -fsSL -H "Authorization: Bearer <token>" -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/vaymn/pantrium/contents/deploy/ct/pantrium.sh -o pantrium.sh
-bash pantrium.sh              # ou bash pantrium.sh --dry-run pour voir les commandes sans rien faire
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh)"
 ```
 
-Le script pose ses questions (Entrée garde la valeur par défaut) : ID du conteneur, nom, stockage,
-disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine, token GitHub,
-puis l'utilisateur de l'application et son mot de passe. Il :
-1. télécharge le template Debian 13 s'il manque ;
-2. crée un conteneur non privilégié (`nesting=1` pour systemd, démarrage avec l'hôte) ;
-3. y installe `pantrium-update` et le token (`/etc/pantrium-update.env`, lisible par root seulement) ;
-4. lance `pantrium-update`, qui télécharge la dernière release et fait la première installation ;
-5. crée l'utilisateur de l'application, puis affiche l'URL de l'app et celle du MCP.
+L'assistant propose les réglages par défaut (Debian 13, 1 vCPU, 512 Mo de RAM, 4 Go de disque,
+DHCP) ou un mode avancé : ID, nom, stockage, IP fixe, bridge, VLAN, clé SSH… Il crée le conteneur
+non privilégié puis y lance `deploy/install/pantrium-install.sh`, qui :
+1. installe `pantrium-update` ;
+2. demande le **nom de domaine** (par défaut `<nom du conteneur>.lan`), que le MCP accepte en plus
+   de l'IP ;
+3. télécharge la dernière release et fait la première installation (PostgreSQL, service, sauvegarde
+   nocturne) ;
+4. demande l'**utilisateur** de l'application et son **mot de passe** (vide = mot de passe généré,
+   affiché à la fin ; sans terminal, valeurs par défaut et mot de passe généré) ;
+5. remplace la commande `update` du conteneur par `pantrium-update`.
 
-Le domaine doit pointer sur l'IP du conteneur (DNS local ou `/etc/hosts` des appareils).
+L'URL de l'app (`http://<IP>`) et celle du MCP s'affichent à la fin. Le domaine doit pointer sur
+l'IP du conteneur (DNS local ou `/etc/hosts` des appareils). La télémétrie des community-scripts est
+désactivée (`DIAGNOSTICS=no`).
 
 ## 2. Installation manuelle
 
@@ -66,8 +63,7 @@ Première installation : demande le domaine avant toute modification (ou le lit 
 `PANTRIUM_DOMAIN`), puis installe PostgreSQL, crée
 l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire), `/etc/pantrium.env`,
 les unités systemd et la commande `pantrium-update`. Le script peut être
-relancé sans risque, y compris après une première installation interrompue. Pour les mises à jour
-depuis GitHub, créer `/etc/pantrium-update.env` (0600) avec `GITHUB_TOKEN=<token>`.
+relancé sans risque, y compris après une première installation interrompue.
 
 Créer ensuite l'utilisateur de l'application :
 
@@ -144,6 +140,9 @@ systemctl start pantrium
 3. Le workflow « Release » vérifie que le tag correspond à `Cargo.toml`, construit l'archive dans
    un conteneur Debian 13, rejoue le test d'installation dessus, puis publie la GitHub Release
    (archive, `.sha256`, notes générées depuis les PR). `pantrium-update --check` la voit alors.
+   Il pousse aussi l'image Docker testée sur `ghcr.io/vaymn/pantrium` (`<version>`, et `latest`
+   sauf pour une pré-version `-rc…`). À la première publication, rendre le paquet public une fois
+   (voir [docker.md](docker.md)).
 
 La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le tag,
 `0.9.0-3-gabc1234` après) ; elle est affichée dans la fiche Compte et renvoyée par `/api/health`.
@@ -154,7 +153,7 @@ La version embarquée dans le serveur vient de `git describe` (`0.9.0` sur le ta
 (équivalent du LXC) : installation neuve via `pantrium-update --file`, HTTP sur le port 80 (domaine et IP), connexion,
 token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--force`, `--rollback`
 (base restaurée) et release cassée (retour automatique sans perte). En CI, il est précédé de
-`shellcheck` et d'un `deploy/ct/pantrium.sh --dry-run`. Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
+`shellcheck` et de `deploy/test/ct-install-test.sh`, qui rejoue `deploy/install/pantrium-install.sh` avec les vraies fonctions des community-scripts (dernière release publiée). Il tourne aussi en CI (workflow « Install test ») quand `deploy/` ou `migrations/` change.
 
 ```sh
 ./deploy/test/install-test.sh                 # construit la release puis teste

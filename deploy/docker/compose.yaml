@@ -1,0 +1,41 @@
+# Pantrium with Docker: the app and its PostgreSQL. Settings come from .env next to this file
+# (copy .env.example). See docs/docker.md.
+name: pantrium
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pantrium
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: pantrium
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pantrium"]
+      interval: 5s
+      retries: 20
+
+  app:
+    # Published image by default; `docker compose build` builds it from this checkout instead.
+    image: ${PANTRIUM_IMAGE:-ghcr.io/vaymn/pantrium:latest}
+    build:
+      context: ../..
+      args:
+        PANTRIUM_VERSION: ${PANTRIUM_VERSION:-}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pantrium:${POSTGRES_PASSWORD}@db:5432/pantrium
+      PANTRIUM_TZ: ${PANTRIUM_TZ:-Europe/Paris}
+      PANTRIUM_ALLOWED_HOSTS: ${PANTRIUM_ALLOWED_HOSTS:?set PANTRIUM_ALLOWED_HOSTS in .env}
+      PANTRIUM_SECURE_COOKIE: ${PANTRIUM_SECURE_COOKIE:-false}
+      PANTRIUM_TRUST_PROXY: ${PANTRIUM_TRUST_PROXY:-false}
+    ports:
+      - "${PANTRIUM_PORT:-80}:8080"
+
+volumes:
+  pgdata:

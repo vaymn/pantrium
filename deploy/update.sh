@@ -12,7 +12,7 @@
 #   --yes                           no confirmation for --rollback
 #
 # Configuration: /etc/pantrium-update.env (root only), PANTRIUM_REPO=owner/name and
-# GITHUB_TOKEN=<fine-grained token, contents:read> while the repository is private.
+# optionally GITHUB_TOKEN=<token> (not needed: the repository is public).
 # A first install takes PANTRIUM_DOMAIN from the environment (else install.sh asks).
 set -euo pipefail
 # Errors inside $( ) must stop the script too (a failed pg_dump would otherwise go unnoticed).
@@ -42,7 +42,7 @@ github() { # github <path> [curl args...]: GitHub API call with the token when t
 
 release_json() { # release_json [tag]
   if [ -n "${1:-}" ]; then github "/releases/tags/v$(norm "$1")"; else github /releases/latest; fi \
-    || die "release introuvable sur $PANTRIUM_REPO (token GitHub absent, expiré ou sans accès ?)"
+    || die "release introuvable sur $PANTRIUM_REPO (réseau ou version inexistante ?)"
 }
 
 download_asset() { # download_asset <release json> <asset name> <dest>

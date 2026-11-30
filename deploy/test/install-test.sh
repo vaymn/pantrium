@@ -23,7 +23,7 @@ state() { x 'systemctl is-system-running' 2>/dev/null || true; }
 for _ in $(seq 60); do [[ "$(state)" =~ running|degraded ]] && break; sleep 1; done
 [[ "$(state)" =~ running|degraded ]] || fail "systemd did not come up: $(state)"
 
-step "fresh install (pantrium-update --file, non-interactive like deploy/ct/pantrium.sh)"
+step "fresh install (pantrium-update --file, non-interactive like the Proxmox script)"
 docker cp "$tarball" "$cid:/root/release.tar.gz"
 if [ -f "$tarball.sha256" ]; then
   # The checksum names the archive: copy it under the same name.
