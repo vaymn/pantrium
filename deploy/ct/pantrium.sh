@@ -5,9 +5,8 @@
 #   ./pantrium.sh              asks the questions (Enter keeps the default)
 #   ./pantrium.sh --dry-run    asks the same questions, prints the pct / pveam commands only
 #
-# While the repository is private, fetch this script with the same token it asks for:
-#   curl -fsSL -H "Authorization: Bearer <token>" -H "Accept: application/vnd.github.raw" \
-#     https://api.github.com/repos/vaymn/pantrium/contents/deploy/ct/pantrium.sh -o pantrium.sh
+# Fetch it with:
+#   curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh -o pantrium.sh
 #
 # Changes nothing on the host besides the new container (and the Debian template download).
 set -euo pipefail
@@ -55,10 +54,6 @@ fi
 say "Pantrium"
 domain=$(ask "Nom de domaine (doit pointer sur l'IP du conteneur)" "$hostname.lan")
 [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "domaine invalide : $domain"
-echo "Token GitHub en lecture seule (fine-grained, Contents: Read-only sur $repo) :"
-read -rsp "token : " token || true
-echo
-$dry || [ -n "$token" ] || die "token requis tant que le dépôt est privé"
 app_user=$(ask "Utilisateur de l'application" moi)
 pw=""
 if ! $dry; then
@@ -106,11 +101,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ -f "$here/../update.sh" ]; then
   cp "$here/../update.sh" "$upd"
 elif ! $dry; then
-  # Token through stdin, not the command line (visible in ps).
-  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsSL --config - -H "Accept: application/vnd.github.raw" \
-    "https://api.github.com/repos/$repo/contents/deploy/update.sh" -o "$upd" || die "téléchargement de update.sh impossible (token ?)"
+  curl -fsSL "https://raw.githubusercontent.com/$repo/main/deploy/update.sh" -o "$upd" || die "téléchargement de update.sh impossible"
 fi
-printf 'PANTRIUM_REPO=%s\nGITHUB_TOKEN=%s\n' "$repo" "$token" > "$cfg"
+printf "PANTRIUM_REPO=%s\n" "$repo" > "$cfg"
 run pct push "$ctid" "$upd" /usr/local/bin/pantrium-update --perms 0755
 run pct push "$ctid" "$cfg" /etc/pantrium-update.env --perms 0600
 run pct exec "$ctid" -- env PANTRIUM_DOMAIN="$domain" pantrium-update

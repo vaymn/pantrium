@@ -9,35 +9,24 @@ Trois parcours :
 - **installation manuelle** dans un conteneur existant ;
 - **mises à jour** avec `pantrium-update`, quel que soit le parcours d'installation.
 
-Les versions sont publiées en GitHub Releases (voir « Publier une version »). Tant que le dépôt est
-privé, les télécharger demande un token GitHub.
-
-## Token GitHub (dépôt privé)
-
-Sur GitHub : *Settings → Developer settings → Personal access tokens → Fine-grained tokens →
-Generate new token* :
-- *Repository access* : *Only select repositories* → `vaymn/pantrium` ;
-- *Permissions* → *Repository permissions* → *Contents* : **Read-only** (rien d'autre) ;
-- expiration : au plus un an. À l'expiration, `pantrium-update` échoue avec « token GitHub absent,
-  expiré ou sans accès » : en créer un nouveau et le mettre dans `/etc/pantrium-update.env`
-  (`GITHUB_TOKEN=…`) du conteneur.
+Les versions sont publiées en GitHub Releases (voir « Publier une version »), téléchargeables sans
+compte ni token (dépôt public).
 
 ## 1. Création automatique (hôte Proxmox)
 
 Sur l'hôte Proxmox, en root :
 
 ```sh
-curl -fsSL -H "Authorization: Bearer <token>" -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/vaymn/pantrium/contents/deploy/ct/pantrium.sh -o pantrium.sh
+curl -fsSL https://raw.githubusercontent.com/vaymn/pantrium/main/deploy/ct/pantrium.sh -o pantrium.sh
 bash pantrium.sh              # ou bash pantrium.sh --dry-run pour voir les commandes sans rien faire
 ```
 
 Le script pose ses questions (Entrée garde la valeur par défaut) : ID du conteneur, nom, stockage,
-disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine, token GitHub,
+disque (4 Go), vCPU (1), RAM (512 Mo), bridge, IP (DHCP ou fixe), domaine,
 puis l'utilisateur de l'application et son mot de passe. Il :
 1. télécharge le template Debian 13 s'il manque ;
 2. crée un conteneur non privilégié (`nesting=1` pour systemd, démarrage avec l'hôte) ;
-3. y installe `pantrium-update` et le token (`/etc/pantrium-update.env`, lisible par root seulement) ;
+3. y installe `pantrium-update` et sa configuration (`/etc/pantrium-update.env`) ;
 4. lance `pantrium-update`, qui télécharge la dernière release et fait la première installation ;
 5. crée l'utilisateur de l'application, puis affiche l'URL de l'app et celle du MCP.
 
@@ -66,8 +55,8 @@ Première installation : demande le domaine avant toute modification (ou le lit 
 `PANTRIUM_DOMAIN`), puis installe PostgreSQL, crée
 l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire), `/etc/pantrium.env`,
 les unités systemd et la commande `pantrium-update`. Le script peut être
-relancé sans risque, y compris après une première installation interrompue. Pour les mises à jour
-depuis GitHub, créer `/etc/pantrium-update.env` (0600) avec `GITHUB_TOKEN=<token>`.
+relancé sans risque, y compris après une première installation interrompue.
+
 
 Créer ensuite l'utilisateur de l'application :
 
