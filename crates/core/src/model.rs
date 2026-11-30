@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{invalid, Result};
 
-/// Deserializes a field where absent = keep (`None`) and `null` = clear (`Some(None)`).
-/// Use with `#[serde(default, deserialize_with = "...")]`.
 /// Deserializes an optional field that must not be `null` (absent = keep, value = set).
 /// Use with `#[serde(default, deserialize_with = "...")]`.
 pub(crate) fn present<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
@@ -15,12 +13,19 @@ where
     T::deserialize(d).map(Some)
 }
 
+/// Deserializes a field where absent = keep (`None`) and `null` = clear (`Some(None)`).
+/// Use with `#[serde(default, deserialize_with = "...")]`.
 pub(crate) fn nullable<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(d).map(Some)
+}
+
+/// Serde default for portion counts and scales: `#[serde(default = "crate::model::one")]`.
+pub fn one() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type)]

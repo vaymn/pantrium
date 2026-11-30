@@ -134,14 +134,10 @@ pub struct EatDish {
     /// Moment of the day; defaults to the dish's usual slot.
     pub slot: Option<Slot>,
     /// Number of portions eaten, in steps of 0.5 (default 1).
-    #[serde(default = "one")]
+    #[serde(default = "crate::model::one")]
     pub portions: f64,
     /// Free text, e.g. "with extra bread".
     pub note: Option<String>,
-}
-
-fn one() -> f64 {
-    1.0
 }
 
 #[derive(Debug, Serialize)]
