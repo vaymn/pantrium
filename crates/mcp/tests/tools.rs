@@ -70,6 +70,9 @@ async fn agent_flow(pool: PgPool) {
     ] {
         assert!(names.contains(&t.to_string()), "missing tool {t}");
     }
+    // One per #[tool] across the tool routers: a router left out of Pantrium::tool_router()
+    // would drop a whole group.
+    assert_eq!(names.len(), 34, "tools: {names:?}");
 
     let (err, m) = call(&c, "log_meal", json!({ "day": "2026-11-28", "slot": "dinner", "name": "Soupe", "kcal": 250, "protein": 8, "carbs": 30, "fat": 9, "note": "bol 400 ml" })).await;
     assert!(!err);
