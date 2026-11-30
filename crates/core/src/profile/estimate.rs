@@ -1,4 +1,4 @@
-//! Onboarding questionnaire (#119): from a few answers, propose daily goals.
+//! The estimate (#119): from a few answers, propose daily goals.
 //!
 //! Method (validated with the user, see issue #119):
 //! - resting expenditure: Mifflin-St Jeor; when a body shape (or a body-fat %) is given, the mean
@@ -11,13 +11,11 @@
 //!   (7 700 kcal per kg), capped, with a kcal floor;
 //! - protein per kg of a reference weight (from fat-free mass), fat 30 % of kcal, carbs the rest.
 //!
-//! Everything here is pure and tested on reference profiles; storage is at the bottom.
+//! Everything here is pure and tested on reference profiles; storage is in the parent module.
 
 use chrono::{Datelike, NaiveDate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use uuid::Uuid;
 
 use crate::error::{Error, Result};
 
@@ -255,9 +253,61 @@ fn by_sex(sex: Sex, (m, f): (f64, f64)) -> f64 {
 fn round_to(v: f64, step: f64) -> f64 {
     (v / step).round() * step
 }
-
 /// Proposed goals for these answers, as of `today` (for the age).
 pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
+    let (age, h, w) = check_answers(a, today)?;
+    let agef = age as f64;
+    let bmi = w / (h / 100.0).powi(2);
+    let mut warnings = Vec::new();
+
+    let (given, body_fat) = body_fat(a, bmi, agef)?;
+    let ffm = w * (1.0 - body_fat / 100.0);
+    let (mifflin, cunningham) = resting(a, w, h, agef, given, body_fat);
+    let bmr = cunningham.map_or(mifflin, |c| (mifflin + c) / 2.0);
+    let pal = activity_level(a);
+    let sport_in_goal = !a.logs_sport;
+    let sport_kcal = if sport_in_goal {
+        usual_sport_kcal(a, w)
+    } else {
+        0.0
+    };
+    let maintenance = (bmr * pal + sport_kcal) * (1.0 + a.adjust_pct as f64 / 100.0);
+    let t = target(a, maintenance, bmi, w, &mut warnings)?;
+    let m = macros(a, t.aim, age, w, ffm, t.kcal, &mut warnings);
+    health_warnings(a, bmi, &mut warnings);
+    if t.floor_applied {
+        warnings.push(format!(
+            "Objectif relevé au plancher de {} kcal : la perte sera plus lente que demandé.",
+            t.floor.round()
+        ));
+    }
+
+    Ok(Estimate {
+        age,
+        bmi: (bmi * 10.0).round() / 10.0,
+        body_fat_pct: (body_fat * 10.0).round() / 10.0,
+        reference_weight_kg: (m.reference * 10.0).round() / 10.0,
+        bmr_mifflin: mifflin.round(),
+        bmr_cunningham: cunningham.map(f64::round),
+        bmr: bmr.round(),
+        pal: (pal * 100.0).round() / 100.0,
+        sport_kcal: sport_kcal.round(),
+        adjust_pct: a.adjust_pct,
+        maintenance: maintenance.round(),
+        aim: t.aim,
+        pace_kg_week: t.pace_kg_week,
+        floor_applied: t.floor_applied,
+        kcal: t.kcal,
+        protein: m.protein,
+        carbs: m.carbs,
+        fat: m.fat,
+        sport_in_goal,
+        warnings,
+    })
+}
+
+/// Validates the answers; returns the age, height (cm) and weight (kg).
+fn check_answers(a: &Answers, today: NaiveDate) -> Result<(i32, f64, f64)> {
     if !(1900..=today.year()).contains(&a.birth_year) {
         return Err(Error::Validation("année de naissance invalide".into()));
     }
@@ -292,57 +342,84 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
             "indique ton sport habituel, ou choisis « je note mes séances »".into(),
         ));
     }
-    let has = |c| a.conditions.contains(&c);
-    let agef = age as f64;
-    let bmi = w / (h / 100.0).powi(2);
-    let mut warnings = Vec::new();
+    Ok((age, h, w))
+}
 
-    // Body fat: measured > shape > estimated from BMI (Deurenberg 1991).
+/// Body fat in %: measured > shape > estimated from BMI (Deurenberg 1991). Also returns the
+/// given one (measured or from the shape), which brings Cunningham in.
+fn body_fat(a: &Answers, bmi: f64, age: f64) -> Result<(Option<f64>, f64)> {
     let given = match a.body_fat_pct {
         Some(p) => Some(check("masse grasse (%)", p, 3.0, 70.0)?),
         None => a.body.fat().map(|f| by_sex(a.sex, f)),
     };
     let male = by_sex(a.sex, (1.0, 0.0));
     let body_fat = given
-        .unwrap_or(1.2 * bmi + 0.23 * agef - 10.8 * male - 5.4)
+        .unwrap_or(1.2 * bmi + 0.23 * age - 10.8 * male - 5.4)
         .clamp(3.0, 70.0);
-    let ffm = w * (1.0 - body_fat / 100.0);
+    Ok((given, body_fat))
+}
 
-    // Resting expenditure.
-    let mifflin = 10.0 * w + 6.25 * h - 5.0 * agef + by_sex(a.sex, (5.0, -161.0));
+/// Resting expenditure: Mifflin-St Jeor, and Cunningham when body fat was given.
+fn resting(
+    a: &Answers,
+    w: f64,
+    h: f64,
+    age: f64,
+    given: Option<f64>,
+    body_fat: f64,
+) -> (f64, Option<f64>) {
+    let mifflin = 10.0 * w + 6.25 * h - 5.0 * age + by_sex(a.sex, (5.0, -161.0));
     // Cunningham is little validated at very high body fat: the fat-free mass it uses is
     // computed with body fat capped (45 % men / 55 % women).
     let cunningham = given.map(|_| {
         let capped = body_fat.min(by_sex(a.sex, (45.0, 55.0)));
         500.0 + 22.0 * w * (1.0 - capped / 100.0)
     });
-    let bmr = cunningham.map_or(mifflin, |c| (mifflin + c) / 2.0);
+    (mifflin, cunningham)
+}
 
-    // Activity of work and daily life, within the FAO bands (1.40 – 2.39).
+/// Activity of work and daily life, within the FAO bands (1.40 – 2.39).
+fn activity_level(a: &Answers) -> f64 {
     let walk = match a.walking {
         Walking::Low => -0.05,
         Walking::Medium => 0.0,
         Walking::High => 0.10,
     };
-    let pal = (a.work.pal() + walk).clamp(1.40, 2.39);
+    (a.work.pal() + walk).clamp(1.40, 2.39)
+}
 
-    // Usual sport in the goal only when sessions are not logged: half its net energy
-    // ((MET − 1) avoids counting rest twice; half for compensation and overestimation).
-    let sport_in_goal = !a.logs_sport;
-    let sport_kcal = if sport_in_goal {
-        a.sports
-            .iter()
-            .map(|s| (s.kind.met() - 1.0) * w * s.minutes / 60.0 * s.sessions_per_week / 7.0)
-            .sum::<f64>()
-            * 0.5
-    } else {
-        0.0
-    };
-    let maintenance = (bmr * pal + sport_kcal) * (1.0 + a.adjust_pct as f64 / 100.0);
+/// Usual sport put in the goal (when sessions are not logged), in kcal/day: half its net
+/// energy ((MET − 1) avoids counting rest twice; half for compensation and overestimation).
+fn usual_sport_kcal(a: &Answers, w: f64) -> f64 {
+    a.sports
+        .iter()
+        .map(|s| (s.kind.met() - 1.0) * w * s.minutes / 60.0 * s.sessions_per_week / 7.0)
+        .sum::<f64>()
+        * 0.5
+}
 
-    // Aim.
+/// The daily kcal goal from the aim.
+struct Target {
+    /// The aim applied (a loss may be refused).
+    aim: Aim,
+    kcal: f64,
+    pace_kg_week: f64,
+    floor_applied: bool,
+    floor: f64,
+}
+
+/// Applies the aim to the maintenance expenditure: a loss is refused in some situations, the
+/// pace is capped, and a loss never goes under the floor.
+fn target(
+    a: &Answers,
+    maintenance: f64,
+    bmi: f64,
+    w: f64,
+    warnings: &mut Vec<String>,
+) -> Result<Target> {
+    let has = |c| a.conditions.contains(&c);
     let mut aim = a.aim;
-    let sex_floor = by_sex(a.sex, (1500.0, 1200.0));
+    let floor = by_sex(a.sex, (1500.0, 1200.0));
     if aim == Aim::Lose {
         let reason = if bmi < 18.5 {
             Some("IMC inférieur à 18,5 : pas d'objectif de perte de poids, maintien proposé.")
@@ -350,7 +427,7 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
             Some("Grossesse ou allaitement : pas d'objectif de perte de poids, maintien proposé.")
         } else if has(Condition::EatingDisorder) {
             Some("Antécédent de trouble alimentaire : pas d'objectif de perte de poids, maintien proposé.")
-        } else if maintenance <= sex_floor {
+        } else if maintenance <= floor {
             Some("Dépense estimée sous le plancher conseillé : pas de déficit proposé, maintien. Plus d'activité aide à perdre du poids.")
         } else {
             None
@@ -365,7 +442,6 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     } else {
         check("rythme (kg / semaine)", a.pace_kg_week, 0.0, 1.0)?
     };
-    let floor = sex_floor;
     let (raw, floor_applied) = match aim {
         Aim::Maintain => (maintenance, false),
         Aim::Lose => {
@@ -382,9 +458,35 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     };
     let kcal = round_to(raw, 50.0);
     let pace_kg_week = ((kcal - maintenance) * 7.0 / KCAL_PER_KG * 100.0).round() / 100.0;
+    Ok(Target {
+        aim,
+        kcal,
+        pace_kg_week,
+        floor_applied,
+        floor,
+    })
+}
 
-    // Macros, per kg of a reference weight: one's own weight up to the top of the healthy
-    // body-fat range (25 % men / 32 % women), the weight at that body fat beyond it.
+/// Macro goals in grams, and the reference weight they are computed on.
+struct MacroGoals {
+    reference: f64,
+    protein: f64,
+    carbs: f64,
+    fat: f64,
+}
+
+/// Protein per kg of a reference weight (one's own weight up to the top of the healthy
+/// body-fat range, 25 % men / 32 % women, the weight at that body fat beyond it), fat 30 % of
+/// kcal (at least 0.8 g/kg), carbs the rest (at least 130 g when possible).
+fn macros(
+    a: &Answers,
+    aim: Aim,
+    age: i32,
+    w: f64,
+    ffm: f64,
+    kcal: f64,
+    warnings: &mut Vec<String>,
+) -> MacroGoals {
     let typical = by_sex(a.sex, (25.0, 32.0));
     let reference = w.min(ffm / (1.0 - typical / 100.0));
     let mut per_kg: f64 = match aim {
@@ -395,7 +497,7 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     if age >= 65 {
         per_kg = per_kg.max(1.2);
     }
-    if has(Condition::Kidney) {
+    if a.conditions.contains(&Condition::Kidney) {
         per_kg = 0.8;
     }
     let protein = round_to((per_kg * reference).min(0.35 * kcal / 4.0), 5.0);
@@ -410,8 +512,17 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
             "Glucides sous {MIN_CARBS} g par jour avec cet objectif : un objectif moins bas est préférable."
         ));
     }
+    MacroGoals {
+        reference,
+        protein,
+        carbs,
+        fat,
+    }
+}
 
-    // Warnings.
+/// Warnings about BMI and health conditions.
+fn health_warnings(a: &Answers, bmi: f64, warnings: &mut Vec<String>) {
+    let has = |c| a.conditions.contains(&c);
     let lean = matches!(a.body, Body::VeryLean | Body::Lean) && a.body_fat_pct.is_none();
     if bmi >= 35.0 && !lean {
         warnings.push(
@@ -434,133 +545,6 @@ pub fn estimate(a: &Answers, today: NaiveDate) -> Result<Estimate> {
     if has(Condition::EatingDisorder) {
         warnings.push("Compter les calories peut être difficile après un trouble alimentaire : parles-en à un professionnel.".into());
     }
-    if floor_applied {
-        warnings.push(format!(
-            "Objectif relevé au plancher de {} kcal : la perte sera plus lente que demandé.",
-            floor.round()
-        ));
-    }
-
-    Ok(Estimate {
-        age,
-        bmi: (bmi * 10.0).round() / 10.0,
-        body_fat_pct: (body_fat * 10.0).round() / 10.0,
-        reference_weight_kg: (reference * 10.0).round() / 10.0,
-        bmr_mifflin: mifflin.round(),
-        bmr_cunningham: cunningham.map(f64::round),
-        bmr: bmr.round(),
-        pal: (pal * 100.0).round() / 100.0,
-        sport_kcal: sport_kcal.round(),
-        adjust_pct: a.adjust_pct,
-        maintenance: maintenance.round(),
-        aim,
-        pace_kg_week,
-        floor_applied,
-        kcal,
-        protein,
-        carbs,
-        fat,
-        sport_in_goal,
-        warnings,
-    })
-}
-
-// ---- Storage ----
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
-pub struct Profile {
-    /// Last saved answers, if any.
-    pub answers: Option<Answers>,
-    /// The onboarding banner was dismissed ("Plus tard").
-    pub dismissed: bool,
-}
-
-pub async fn get(pool: &PgPool, user: Uuid) -> Result<Profile> {
-    let row: Option<(Option<sqlx::types::Json<Answers>>, bool)> =
-        sqlx::query_as("SELECT answers, dismissed FROM profiles WHERE user_id = $1")
-            .bind(user)
-            .fetch_optional(pool)
-            .await?;
-    Ok(match row {
-        Some((answers, dismissed)) => Profile {
-            answers: answers.map(|a| a.0),
-            dismissed,
-        },
-        None => Profile {
-            answers: None,
-            dismissed: false,
-        },
-    })
-}
-
-pub async fn dismiss(pool: &PgPool, user: Uuid) -> Result<Profile> {
-    sqlx::query(
-        "INSERT INTO profiles (user_id, dismissed) VALUES ($1, true)
-         ON CONFLICT (user_id) DO UPDATE SET dismissed = true",
-    )
-    .bind(user)
-    .execute(pool)
-    .await?;
-    get(pool, user).await
-}
-
-/// What the user saves after reviewing the proposal: the answers, and the goals they kept
-/// (possibly edited by hand).
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Apply {
-    pub answers: Answers,
-    /// Daily energy goal, in kcal.
-    pub kcal: f64,
-    /// Daily protein goal, in grams.
-    pub protein: f64,
-    /// Daily carbohydrate goal, in grams.
-    pub carbs: f64,
-    /// Daily fat goal, in grams.
-    pub fat: f64,
-}
-
-/// Saves the answers and the goals in one transaction (goals, weight and whether sport is in
-/// the goal, which turns the activity bonus off).
-pub async fn apply(
-    pool: &PgPool,
-    user: Uuid,
-    p: Apply,
-    today: NaiveDate,
-) -> Result<crate::goals::Goals> {
-    let e = estimate(&p.answers, today)?;
-    let amount = |f: &str, v: f64| crate::model::check_amount(f, v);
-    let (kcal, protein, carbs, fat) = (
-        amount("kcal", p.kcal)?.round(),
-        amount("protein", p.protein)?,
-        amount("carbs", p.carbs)?,
-        amount("fat", p.fat)?,
-    );
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO profiles (user_id, answers, updated_at) VALUES ($1, $2, now())
-         ON CONFLICT (user_id) DO UPDATE SET answers = $2, updated_at = now()",
-    )
-    .bind(user)
-    .bind(sqlx::types::Json(&p.answers))
-    .execute(&mut *tx)
-    .await?;
-    let g: crate::goals::Goals = sqlx::query_as(
-        "UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6, sport_in_goal = $7
-         WHERE user_id = $1 RETURNING kcal, protein, carbs, fat, weight_kg, sport_in_goal",
-    )
-    .bind(user)
-    .bind(kcal)
-    .bind(protein)
-    .bind(carbs)
-    .bind(fat)
-    .bind(p.answers.weight_kg)
-    .bind(e.sport_in_goal)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::NotFound)?;
-    tx.commit().await?;
-    Ok(g)
 }
 
 #[cfg(test)]
