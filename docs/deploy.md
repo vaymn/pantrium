@@ -4,6 +4,8 @@ Cible : un conteneur LXC **Debian 13**. Tout tourne dans le conteneur : PostgreS
 Pantrium (service systemd, écoute en **HTTP simple sur le port 80**). Tout reste sur le réseau local :
 pas de reverse proxy, pas de certificat à installer sur les appareils.
 
+Pour Docker plutôt qu'un LXC, voir [docker.md](docker.md).
+
 Trois parcours :
 - **création automatique** depuis l'hôte Proxmox avec `deploy/ct/pantrium.sh` (recommandé) ;
 - **installation manuelle** dans un conteneur existant ;
@@ -56,7 +58,6 @@ Première installation : demande le domaine avant toute modification (ou le lit 
 l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire), `/etc/pantrium.env`,
 les unités systemd et la commande `pantrium-update`. Le script peut être
 relancé sans risque, y compris après une première installation interrompue.
-
 
 Créer ensuite l'utilisateur de l'application :
 

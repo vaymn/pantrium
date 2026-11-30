@@ -1,0 +1,16 @@
+name: Docker
+
+# Builds the image and runs deploy/docker/test.sh (compose: app + PostgreSQL).
+on:
+  pull_request:
+    paths: ["Dockerfile", ".dockerignore", "deploy/docker/**", "migrations/**", "Cargo.lock", "frontend/package-lock.json", ".github/workflows/docker.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning deploy/docker/test.sh
+      - run: ./deploy/docker/test.sh
