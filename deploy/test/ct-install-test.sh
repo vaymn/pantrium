@@ -21,7 +21,7 @@ fail() { echo "FAIL: $*" >&2; [ -z "$cid" ] || docker rm -f "$cid" >/dev/null; e
 run_case() {
   local name=$1 user=$2 pw=$3 stdin_ok=$4
   shift 4
-  printf '\n== %s\n' "$name"
+  printf '\n== %s\n' "$name" >&2
   cid=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock --hostname pantrium "$img")
   x() { docker exec -i "$cid" bash -c "$1"; }
   state() { x 'systemctl is-system-running' 2>/dev/null || true; }
@@ -34,8 +34,8 @@ run_case() {
     -e COMMUNITY_SCRIPTS_CORE_URL="$core" -e CS_STDIN_OK="$stdin_ok" -e DIAGNOSTICS=no -e VERBOSE=no \
     -e APPLICATION=Pantrium -e app=pantrium -e tz=Europe/Paris -e PASSWORD= -e SSH_ROOT=no \
     -e CTTYPE=1 -e PCT_OSTYPE=debian -e PCT_OSVERSION=13 -e CACHER=no -e DISABLEIPV6=no \
-    "$cid" bash /repo-deploy/install/pantrium-install.sh 2>&1) || { echo "$out"; fail "$name: install script"; }
-  echo "$out" | tail -n 8
+    "$cid" bash /repo-deploy/install/pantrium-install.sh 2>&1) || { echo "$out" >&2; fail "$name: install script"; }
+  echo "$out" | tail -n 8 >&2
   if [ -z "$pw" ]; then
     pw=$(echo "$out" | sed -n "s/.*Mot de passe généré pour $user : \([A-Za-z0-9]*\).*/\1/p")
     [ ${#pw} = 16 ] || fail "$name: no generated password printed"
