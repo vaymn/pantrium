@@ -222,3 +222,111 @@ async fn migration_keeps_logins_that_would_collide(pool: PgPool) {
     emails.sort();
     assert_eq!(emails, ["Bob", "alice", "bob"]);
 }
+
+#[test]
+fn password_rules() {
+    let email = "marie.durand@exemple.fr";
+    assert!(auth::check_password("une phrase assez longue", email).is_ok());
+    // Length: 10 to 128 characters (counted as characters, not bytes).
+    assert!(auth::check_password("123456789", email).is_err());
+    assert!(auth::check_password("éàèùçéàèùç", email).is_ok());
+    assert!(auth::check_password(&"a".repeat(129), email).is_err());
+    assert!(auth::check_password(&"ab".repeat(64), email).is_ok());
+    // Common passwords, whatever the case.
+    for common in ["1234567890", "qwertyuiop", "QwertyUiop", "basketball"] {
+        assert!(auth::check_password(common, email).is_err(), "{common}");
+    }
+    // Not the address, nor its local part.
+    assert!(auth::check_password("Marie.Durand@exemple.fr", email).is_err());
+    assert!(auth::check_password("marie.durand", email).is_err());
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn signup_creates_an_isolated_account_and_logs_in(pool: PgPool) {
+    use pantrium_core::{goals, meals};
+    let new = |email: &str, password: &str| auth::NewAccount {
+        email: email.into(),
+        password: password.into(),
+        first_name: Some("  Marie ".into()),
+        last_name: Some("".into()),
+    };
+    let s = auth::signup(
+        &pool,
+        &new(" Marie@Exemple.fr", "une phrase assez longue")
+            .validate()
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.user.email, "marie@exemple.fr");
+    // Logged in straight away.
+    assert_eq!(
+        auth::session_user(&pool, &s.token)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        s.user.id
+    );
+    // Names trimmed, empty = none.
+    let names: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT first_name, last_name FROM users WHERE id = $1")
+            .bind(s.user.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(names, (Some("Marie".into()), None));
+    // Default goals, no data.
+    assert_eq!(goals::get(&pool, s.user.id).await.unwrap().kcal, 2200.0);
+    let other = auth::set_password(&pool, "autre@exemple.fr", "un mot de passe")
+        .await
+        .unwrap();
+    let today = chrono::Local::now().date_naive();
+    meals::create(
+        &pool,
+        other,
+        serde_json::from_value(serde_json::json!({
+            "day": today, "slot": "lunch", "name": "Soupe", "kcal": 100, "protein": 1, "carbs": 1, "fat": 1
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(meals::list_day(&pool, s.user.id, today)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(meals::list_day(&pool, other, today).await.unwrap().len(), 1);
+
+    // The same address, whatever the case: conflict, nothing created.
+    assert!(matches!(
+        auth::signup(
+            &pool,
+            &new("MARIE@exemple.fr", "une autre phrase longue")
+                .validate()
+                .unwrap()
+        )
+        .await,
+        Err(Error::Conflict(_))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    // Invalid address, weak password, too long name.
+    for (email, password) in [
+        ("pas une adresse", "une phrase assez longue"),
+        ("x@exemple.fr", "court"),
+        ("x@exemple.fr", "qwertyuiop"),
+        ("x@exemple.fr", "x@exemple.fr"),
+    ] {
+        assert!(
+            matches!(new(email, password).validate(), Err(Error::Validation(_))),
+            "{email} / {password}"
+        );
+    }
+    let mut long = new("y@exemple.fr", "une phrase assez longue");
+    long.first_name = Some("a".repeat(81));
+    assert!(matches!(long.validate(), Err(Error::Validation(_))));
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { api, type User } from '../api'
 
 const emit = defineEmits<{ logged: [user: User] }>()
@@ -7,6 +7,9 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
+// The signup link shows only when accounts can be created (PANTRIUM_SIGNUP).
+const signup = ref(false)
+onMounted(() => api.authConfig().then((c) => (signup.value = c.signup)).catch(() => {}))
 
 async function submit() {
   busy.value = true
@@ -32,6 +35,10 @@ async function submit() {
       <UFormField label="Mot de passe"><UInput v-model="password" type="password" autocomplete="current-password" class="w-full" /></UFormField>
       <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
       <UButton type="submit" block :loading="busy" :disabled="!email.trim() || !password">Se connecter</UButton>
+      <p v-if="signup" class="text-center text-sm text-muted">
+        Pas encore de compte ?
+        <ULink to="/inscription" class="font-semibold text-primary">Créer un compte</ULink>
+      </p>
     </form>
   </UCard>
 </template>

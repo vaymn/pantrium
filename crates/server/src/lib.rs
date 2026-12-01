@@ -29,11 +29,16 @@ pub struct AppState {
     /// Hosts accepted by the MCP endpoint (DNS rebinding protection), e.g. the public domain.
     pub allowed_hosts: Vec<String>,
     pub login_limiter: std::sync::Arc<limit::LoginLimiter>,
+    /// Accounts can be created from the login page (`PANTRIUM_SIGNUP`, default true).
+    pub signup: bool,
+    pub signup_limiter: std::sync::Arc<limit::SignupLimiter>,
 }
 
 pub enum ApiError {
     Core(Error),
     Unauthorized,
+    /// Not allowed for this caller or in this configuration (403).
+    Forbidden(&'static str),
     TooManyAttempts(std::time::Duration),
 }
 
@@ -65,11 +70,26 @@ impl IntoResponse for ApiError {
                 )
                     .into_response();
             }
+            ApiError::Forbidden(msg) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response();
+            }
             ApiError::Core(e) => e,
         };
         let (status, msg) = match &e {
             Error::NotFound => (StatusCode::NOT_FOUND, "not found".to_string()),
             Error::Validation(m) => (StatusCode::UNPROCESSABLE_ENTITY, m.clone()),
+            Error::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
+            Error::Internal(m) => {
+                tracing::error!("internal error: {m}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal error".to_string(),
+                )
+            }
             Error::Db(e) => {
                 tracing::error!("database error: {e}");
                 (
@@ -122,6 +142,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
+        .route("/auth/signup", post(auth::signup))
+        .route("/auth/config", get(auth::config))
         .route("/tokens", get(auth::list_tokens).post(auth::create_token))
         .route("/tokens/{id}", axum::routing::delete(auth::revoke_token))
         .route(

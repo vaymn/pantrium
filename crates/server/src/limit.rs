@@ -91,9 +91,56 @@ impl LoginLimiter {
     }
 }
 
+/// Signup attempts allowed per client IP and window: each one may create an account, and
+/// says whether an address is taken.
+const SIGNUP_PER_WINDOW: usize = 5;
+const SIGNUP_WINDOW: Duration = Duration::from_secs(3600);
+
+/// Signup throttling: at most `SIGNUP_PER_WINDOW` attempts per client IP in any hour, whatever
+/// their outcome.
+#[derive(Default)]
+pub struct SignupLimiter {
+    attempts: Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+impl SignupLimiter {
+    /// Records an attempt, or `Err(wait)` when this IP has used its attempts.
+    pub fn attempt(&self, ip: &str) -> Result<(), Duration> {
+        self.attempt_at(ip, Instant::now())
+    }
+
+    fn attempt_at(&self, ip: &str, now: Instant) -> Result<(), Duration> {
+        let mut m = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, v| {
+            v.retain(|t| now.duration_since(*t) < SIGNUP_WINDOW);
+            !v.is_empty()
+        });
+        let v = m.entry(ip.to_string()).or_default();
+        if v.len() >= SIGNUP_PER_WINDOW {
+            return Err((v[0] + SIGNUP_WINDOW).saturating_duration_since(now));
+        }
+        v.push(now);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signup_attempts_per_ip_and_hour() {
+        let l = SignupLimiter::default();
+        let t0 = Instant::now();
+        for _ in 0..SIGNUP_PER_WINDOW {
+            assert!(l.attempt_at("1.1.1.1", t0).is_ok());
+        }
+        let wait = l.attempt_at("1.1.1.1", t0).unwrap_err();
+        assert_eq!(wait, SIGNUP_WINDOW);
+        // Another IP is not affected; the first one gets attempts back an hour later.
+        assert!(l.attempt_at("2.2.2.2", t0).is_ok());
+        assert!(l.attempt_at("1.1.1.1", t0 + SIGNUP_WINDOW).is_ok());
+    }
 
     #[test]
     fn backs_off_after_free_failures() {

@@ -29,6 +29,8 @@ export const router = createRouter({
     { path: '/recettes/:id', name: 'recipe', component: Empty },
     { path: '/plats', name: 'dishes', component: Empty },
     { path: '/objectifs/questionnaire', name: 'onboarding', component: Empty },
+    // Logged out only (App.vue sends a logged-in user to /jour).
+    { path: '/inscription', name: 'signup', component: Empty },
     { path: '/:rest(.*)*', redirect: '/jour' },
   ],
 })
