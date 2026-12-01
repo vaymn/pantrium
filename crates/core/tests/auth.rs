@@ -132,6 +132,8 @@ fn email_format() {
         "prenom.nom+tag@sous.domaine.example",
         "  Moi@Exemple.FR ",
         "x_y-z@mail-server.co.uk",
+        "x@xn--e1afmkfd.xn--p1ai",
+        "x@пример.рф",
     ] {
         assert!(auth::normalize_email(ok).is_ok(), "{ok}");
     }
@@ -185,11 +187,38 @@ async fn migration_renames_name_to_normalised_email(pool: PgPool) {
         .unwrap();
     // Normalised; a value that is not an address is kept (renamed with `set-email`).
     assert_eq!(emails, ["default", "moi@exemple.fr"]);
-    // Still unique.
-    assert!(
-        sqlx::query("INSERT INTO users (email) VALUES ('moi@exemple.fr')")
+    // Unique, regardless of case even for a caller that does not normalise.
+    for dup in ["moi@exemple.fr", "MOI@exemple.fr"] {
+        let r = sqlx::query("INSERT INTO users (email) VALUES ($1)")
+            .bind(dup)
             .execute(&pool)
-            .await
-            .is_err()
-    );
+            .await;
+        assert!(r.is_err(), "{dup}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn migration_keeps_logins_that_would_collide(pool: PgPool) {
+    use sqlx::migrate::Migrate;
+    let mut conn = pool.acquire().await.unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version < 10) {
+        conn.apply(m).await.unwrap();
+    }
+    sqlx::query("INSERT INTO users (name) VALUES ('Bob'), ('bob'), (' Alice ')")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    // Does not abort: colliding names stay as they are, the others are normalised.
+    for m in pantrium_core::MIGRATOR.iter().filter(|m| m.version >= 10) {
+        conn.apply(m).await.unwrap();
+    }
+    drop(conn);
+    let emails: Vec<String> = sqlx::query_scalar("SELECT email FROM users ORDER BY email")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let mut emails = emails;
+    emails.sort();
+    assert_eq!(emails, ["Bob", "alice", "bob"]);
 }

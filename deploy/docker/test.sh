@@ -28,7 +28,7 @@ curl -fsS "$base/" | grep -q '<div id="app">' || fail "frontend not served"
 
 echo 'mot de passe de test' | dc exec -T app pantrium-server set-password moi@exemple.fr
 login() { curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
-  -d '{"name":"moi","password":"mot de passe de test"}' "$base/api/auth/login"; }
+  -d '{"email":"moi@exemple.fr","password":"mot de passe de test"}' "$base/api/auth/login"; }
 [ "$(login)" = 200 ] || fail "login"
 token=$(dc exec -T app pantrium-server create-token moi@exemple.fr test)
 [[ "$token" == pnt_* ]] || fail "create-token printed: $token"

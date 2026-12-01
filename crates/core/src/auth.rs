@@ -81,7 +81,11 @@ pub fn normalize_email(email: &str) -> Result<String> {
                     .split('.')
                     .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'))
                 && domain.rsplit('.').next().is_some_and(|tld| {
-                    tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic)
+                    // Letters, or an internationalised TLD in punycode (`xn--p1ai` for .рф).
+                    tld.chars().count() >= 2
+                        && (tld.chars().all(char::is_alphabetic)
+                            || (tld.starts_with("xn--")
+                                && tld.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')))
                 })
         });
     if ok {
@@ -183,7 +187,6 @@ pub struct ApiToken {
     pub last_used_at: Option<DateTime<Utc>>,
 }
 
-/// Creates an API token. The secret is returned once and cannot be retrieved later.
 /// Changes a user's login address (CLI `set-email`). Sessions and tokens stay valid.
 pub async fn set_email(pool: &PgPool, old: &str, new: &str) -> Result<()> {
     let new = normalize_email(new)?;
@@ -205,6 +208,7 @@ pub async fn set_email(pool: &PgPool, old: &str, new: &str) -> Result<()> {
     Ok(())
 }
 
+/// Creates an API token. The secret is returned once and cannot be retrieved later.
 pub async fn create_token(pool: &PgPool, user: Uuid, name: &str) -> Result<(ApiToken, String)> {
     let name = check_name(name)?;
     let secret = format!("{TOKEN_PREFIX}{}", secret());
