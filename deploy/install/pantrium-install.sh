@@ -40,7 +40,7 @@ msg_info "Installing Pantrium (latest release)"
 PANTRIUM_DOMAIN="$domain" $STD pantrium-update
 msg_ok "Installed Pantrium $(cat /opt/pantrium/VERSION)"
 
-app_user="$(ask "Utilisateur de l'application" moi)"
+app_user="$(ask "Adresse e-mail du compte de l'application" moi@pantrium.local)"
 pw="" generated=""
 if [[ -n "$tty_src" ]]; then
   for _ in 1 2 3; do

@@ -65,11 +65,16 @@ l'utilisateur système `pantrium`, la base et son rôle (mot de passe aléatoire
 les unités systemd et la commande `pantrium-update`. Le script peut être
 relancé sans risque, y compris après une première installation interrompue.
 
-Créer ensuite l'utilisateur de l'application :
+Créer ensuite l'utilisateur de l'application (l'identifiant est son adresse e-mail ; la même
+commande réinitialise un mot de passe oublié) :
 
 ```sh
-runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-password moi'
+runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-password moi@exemple.fr'
 ```
+
+Changer l'adresse d'un compte : `pantrium-server set-email <ancienne> <nouvelle>` (même préfixe
+`runuser`). Depuis la version 0.10, l'identifiant doit être une adresse e-mail : un compte créé
+avant avec un simple nom se renomme ainsi.
 
 ## 3. Accès (HTTP, réseau local)
 
@@ -177,7 +182,7 @@ token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--f
 ```sh
 systemctl status pantrium            # état
 journalctl -u pantrium -f            # logs
-runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server create-token moi "Claude Code"'
+runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server create-token moi@exemple.fr "Claude Code"'
 ```
 
 ## Sécurité

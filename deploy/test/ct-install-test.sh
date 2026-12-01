@@ -44,7 +44,13 @@ run_case() {
   domain=$(x 'sed -n "s/^PANTRIUM_ALLOWED_HOSTS=\([^,]*\),.*/\1/p" /etc/pantrium.env')
   x 'curl -fsS http://localhost/api/health' | grep -q '"ok":true' || fail "$name: health"
   local code
-  code=$(x "curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'Host: $domain' -d '{\"name\":\"$user\",\"password\":\"$pw\"}' http://localhost/api/auth/login")
+  # Logs in with the release this test installs (the latest published one): `email` since 0.10,
+  # `name` before (422 on the unknown field).
+  local field
+  for field in email name; do
+    code=$(x "curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'Host: $domain' -d '{\"$field\":\"$user\",\"password\":\"$pw\"}' http://localhost/api/auth/login")
+    [ "$code" = 422 ] || break
+  done
   [ "$code" = 200 ] || fail "$name: login as $user returned $code"
   x 'grep -q pantrium-update /usr/bin/update' || fail "$name: /usr/bin/update does not run pantrium-update"
   x 'update --check' >/dev/null || fail "$name: update --check"
@@ -53,8 +59,8 @@ run_case() {
   cid=""
 }
 
-d=$(run_case "answers typed" alice 'mot de passe de test' 1 pantrium.test alice 'mot de passe de test' 'mot de passe de test' | tail -n 1)
+d=$(run_case "answers typed" alice@exemple.fr 'mot de passe de test' 1 pantrium.test alice@exemple.fr 'mot de passe de test' 'mot de passe de test' | tail -n 1)
 [ "$d" = pantrium.test ] || fail "typed domain not used: $d"
-d=$(run_case "unattended" moi '' 0 </dev/null | tail -n 1)
+d=$(run_case "unattended" moi@pantrium.local '' 0 </dev/null | tail -n 1)
 [ "$d" = pantrium.lan ] || fail "default domain not used: $d"
 echo "ct install test OK"

@@ -12,7 +12,7 @@ Deux transports :
 ## Token d'API
 
 Dans l'interface : menu ☰ → « Créer un token » (affiché une seule fois), ou en ligne de commande :
-`pantrium-server create-token <utilisateur> "Claude Code"`. Un token se révoque depuis le même menu.
+`pantrium-server create-token <adresse e-mail> "Claude Code"`. Un token se révoque depuis le même menu.
 Un token n'expire pas et reste valide après un changement de mot de passe : le révoquer s'il a fuité.
 
 ## HTTP distant
@@ -39,7 +39,7 @@ ou ajouter OAuth (à planifier). Le serveur doit aussi être joignable depuis In
 cargo build --release -p pantrium-mcp   # binaire : target/release/pantrium-mcp
 ```
 
-Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_TZ` (fuseau de l'utilisateur, défaut `Europe/Paris` : sert à déterminer « aujourd'hui », indépendamment du fuseau de la machine), `PANTRIUM_DEFAULT_USER` (défaut : `default`,
+Variables d'environnement : `DATABASE_URL` (obligatoire), `PANTRIUM_TZ` (fuseau de l'utilisateur, défaut `Europe/Paris` : sert à déterminer « aujourd'hui », indépendamment du fuseau de la machine), `PANTRIUM_DEFAULT_USER` (obligatoire : l'adresse e-mail du compte, créé s'il n'existe pas ;
 doit correspondre à celui du serveur HTTP pour voir les mêmes données). Les migrations sont
 appliquées au démarrage.
 

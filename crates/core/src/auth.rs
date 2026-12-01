@@ -65,11 +65,37 @@ fn verify_password(password: &str, hash: &str) -> bool {
     })
 }
 
+/// Normalises a login address (trimmed, lowercase) and checks it looks like a real one:
+/// `local@domain.tld`, at most 254 characters, no spaces or control characters. Deliberately
+/// simple: no e-mail is sent yet, the address only has to be a plausible identifier.
+pub fn normalize_email(email: &str) -> Result<String> {
+    let e = email.trim().to_lowercase();
+    let ok = e.chars().count() <= 254
+        && !e.chars().any(|c| c.is_whitespace() || c.is_control())
+        && e.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && local.chars().count() <= 64
+                && !domain.contains('@')
+                && domain.contains('.')
+                && domain
+                    .split('.')
+                    .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'))
+                && domain.rsplit('.').next().is_some_and(|tld| {
+                    tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic)
+                })
+        });
+    if ok {
+        Ok(e)
+    } else {
+        invalid("invalid e-mail address")
+    }
+}
+
 /// Creates the user if needed (with default goals) and sets their password.
-pub async fn set_password(pool: &PgPool, name: &str, password: &str) -> Result<Uuid> {
-    let name = check_name(name)?;
+pub async fn set_password(pool: &PgPool, email: &str, password: &str) -> Result<Uuid> {
+    let email = normalize_email(email)?;
     let hash = hash_password(password)?;
-    let id = crate::users::ensure_user(pool, &name).await?;
+    let id = crate::users::ensure_user(pool, &email).await?;
     sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
         .bind(id)
         .bind(hash)
@@ -86,7 +112,7 @@ pub async fn set_password(pool: &PgPool, name: &str, password: &str) -> Result<U
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
-    pub name: String,
+    pub email: String,
 }
 
 pub struct Session {
@@ -96,16 +122,17 @@ pub struct Session {
     pub expires_at: DateTime<Utc>,
 }
 
-/// Returns a new session on a correct name/password, `None` otherwise (same answer
-/// for unknown users and wrong passwords).
-pub async fn login(pool: &PgPool, name: &str, password: &str) -> Result<Option<Session>> {
+/// Returns a new session on a correct address/password, `None` otherwise (same answer, in the
+/// same time, for unknown or malformed addresses and wrong passwords).
+pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<Session>> {
+    let email = email.trim().to_lowercase();
     let row: Option<(Uuid, String, Option<String>)> =
-        sqlx::query_as("SELECT id, name, password_hash FROM users WHERE name = $1")
-            .bind(name.trim())
+        sqlx::query_as("SELECT id, email, password_hash FROM users WHERE email = $1")
+            .bind(&email)
             .fetch_optional(pool)
             .await?;
-    let Some((id, name, Some(hash))) = row else {
-        // Spend the same time as a real check so unknown names are not detectable.
+    let Some((id, email, Some(hash))) = row else {
+        // Spend the same time as a real check so unknown addresses are not detectable.
         let _ = verify_blocking(password, &DUMMY_HASH).await;
         return Ok(None);
     };
@@ -125,14 +152,14 @@ pub async fn login(pool: &PgPool, name: &str, password: &str) -> Result<Option<S
         .await?;
     Ok(Some(Session {
         token,
-        user: User { id, name },
+        user: User { id, email },
         expires_at,
     }))
 }
 
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<User>> {
     Ok(sqlx::query_as(
-        "SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+        "SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )
     .bind(digest(token))
@@ -157,6 +184,27 @@ pub struct ApiToken {
 }
 
 /// Creates an API token. The secret is returned once and cannot be retrieved later.
+/// Changes a user's login address (CLI `set-email`). Sessions and tokens stay valid.
+pub async fn set_email(pool: &PgPool, old: &str, new: &str) -> Result<()> {
+    let new = normalize_email(new)?;
+    let old = old.trim().to_lowercase();
+    let done = sqlx::query("UPDATE users SET email = $2 WHERE email = $1")
+        .bind(&old)
+        .bind(&new)
+        .execute(pool)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(d) if d.is_unique_violation() => {
+                Error::Validation(format!("{new} is already used by another account"))
+            }
+            e => e.into(),
+        })?;
+    if done.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}
+
 pub async fn create_token(pool: &PgPool, user: Uuid, name: &str) -> Result<(ApiToken, String)> {
     let name = check_name(name)?;
     let secret = format!("{TOKEN_PREFIX}{}", secret());
@@ -198,7 +246,7 @@ pub async fn token_user(pool: &PgPool, secret: &str) -> Result<Option<User>> {
     }
     Ok(sqlx::query_as(
         "UPDATE api_tokens t SET last_used_at = now() FROM users u
-         WHERE t.token_hash = $1 AND u.id = t.user_id RETURNING u.id, u.name",
+         WHERE t.token_hash = $1 AND u.id = t.user_id RETURNING u.id, u.email",
     )
     .bind(digest(secret))
     .fetch_optional(pool)

@@ -60,10 +60,10 @@ x "$curl_in http://$domain/" | grep -q '<div id="app">' || fail "frontend not se
 
 step "user, login, token"
 run_app="runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server"
-echo 'mot de passe de test' | x "$run_app set-password moi'"
+echo 'mot de passe de test' | x "$run_app set-password moi@exemple.fr'"
 code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")
 [ "$code" = 200 ] || fail "login returned $code"
-token=$(x "$run_app create-token moi test'")
+token=$(x "$run_app create-token moi@exemple.fr test'")
 [[ "$token" == pnt_* ]] || fail "create-token printed: $token"
 init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
 mcp="$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '$init' http://$domain/mcp"
