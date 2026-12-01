@@ -62,7 +62,7 @@ l'interface, Rust pour le serveur) : rien d'autre à installer sur la machine. E
 ```sh
 docker compose ps                                        # app et db « healthy »
 curl http://localhost/api/health                         # {"ok":true,…} (localhost:<port> si pas 80)
-docker compose exec app pantrium-server set-password moi # demande le mot de passe
+docker compose exec app pantrium-server set-password moi@exemple.fr # demande le mot de passe
 ```
 
 L'app est sur `http://<nom ou IP de la machine>` (avec `:<port>` si `PANTRIUM_PORT` n'est pas 80).
@@ -70,7 +70,7 @@ L'app est sur `http://<nom ou IP de la machine>` (avec `:<port>` si `PANTRIUM_PO
 ## 4. MCP (Claude Code et autres agents)
 
 ```sh
-docker compose exec app pantrium-server create-token moi "Claude Code"
+docker compose exec app pantrium-server create-token moi@exemple.fr "Claude Code"
 ```
 
 Le token (`pnt_…`) ne s'affiche qu'une fois. L'URL du MCP est `http://<nom ou IP>/mcp`. Pour

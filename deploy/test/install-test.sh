@@ -60,10 +60,10 @@ x "$curl_in http://$domain/" | grep -q '<div id="app">' || fail "frontend not se
 
 step "user, login, token"
 run_app="runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server"
-echo 'mot de passe de test' | x "$run_app set-password moi'"
-code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")
+echo 'mot de passe de test' | x "$run_app set-password moi@exemple.fr'"
+code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")
 [ "$code" = 200 ] || fail "login returned $code"
-token=$(x "$run_app create-token moi test'")
+token=$(x "$run_app create-token moi@exemple.fr test'")
 [[ "$token" == pnt_* ]] || fail "create-token printed: $token"
 init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
 mcp="$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '$init' http://$domain/mcp"
@@ -89,10 +89,10 @@ x 'cd /root/rel && ./deploy/install.sh' </dev/null
 [ "$(x 'sha256sum /etc/pantrium.env')" = "$before" ] || fail "upgrade touched the env file"
 x 'systemctl is-active --quiet pantrium' || fail "pantrium not active after upgrade"
 for _ in $(seq 30); do x "$curl_in http://$domain/api/health" | grep -q '"ok":true' && break; sleep 1; done
-[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 200 ] \
+[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 200 ] \
   || fail "login after upgrade"
 
-login_code() { x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login"; }
+login_code() { x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login"; }
 psql_app() { docker exec "$cid" runuser -u postgres -- psql -d pantrium -tAc "$1"; }
 meals() { psql_app 'SELECT count(*) FROM meals'; }
 
@@ -146,9 +146,9 @@ x 'systemctl is-active --quiet pantrium' || fail "pantrium not running after aut
 # Last: it blocks logins from this address for a while.
 step "forged X-Forwarded-For does not bypass login throttling"
 for i in 1 2 3 4 5 6; do
-  x "$curl_in -o /dev/null -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.$i' -d '{\"name\":\"moi\",\"password\":\"faux\"}' http://$domain/api/auth/login"
+  x "$curl_in -o /dev/null -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.$i' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"faux\"}' http://$domain/api/auth/login"
 done
-[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.99' -d '{\"name\":\"moi\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 429 ] \
+[ "$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.99' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")" = 429 ] \
   || fail "throttling bypassed with X-Forwarded-For"
 
 printf '\nALL CHECKS PASSED\n'
