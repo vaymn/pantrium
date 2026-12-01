@@ -11,26 +11,11 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AccountSheet: typeof import('./src/components/AccountSheet.vue')['default']
-    AddActivitySheet: typeof import('./src/components/AddActivitySheet.vue')['default']
-    AddMealSheet: typeof import('./src/components/AddMealSheet.vue')['default']
-    BarChart: typeof import('./src/components/BarChart.vue')['default']
-    CalendarView: typeof import('./src/components/CalendarView.vue')['default']
     CookingMode: typeof import('./src/components/CookingMode.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
-    DishSheet: typeof import('./src/components/DishSheet.vue')['default']
-    EditSheet: typeof import('./src/components/EditSheet.vue')['default']
-    GoalsSheet: typeof import('./src/components/GoalsSheet.vue')['default']
-    HistoryView: typeof import('./src/components/HistoryView.vue')['default']
-    IngredientSheet: typeof import('./src/components/IngredientSheet.vue')['default']
-    LoginView: typeof import('./src/components/LoginView.vue')['default']
-    Onboarding: typeof import('./src/components/Onboarding.vue')['default']
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
-    RecipeSheet: typeof import('./src/components/RecipeSheet.vue')['default']
-    RecipesView: typeof import('./src/components/RecipesView.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
-    Sheet: typeof import('./src/components/Sheet.vue')['default']
     SummaryCard: typeof import('./src/components/SummaryCard.vue')['default']
     UAlert: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Alert.vue')['default']
     UApp: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/App.vue')['default']
@@ -52,8 +37,5 @@ declare module 'vue' {
     UTable: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Table.vue')['default']
     UTabs: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Tabs.vue')['default']
     UTextarea: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Textarea.vue')['default']
-    WeekChart: typeof import('./src/components/WeekChart.vue')['default']
-    WeightChart: typeof import('./src/components/WeightChart.vue')['default']
-    WeightSheet: typeof import('./src/components/WeightSheet.vue')['default']
   }
 }

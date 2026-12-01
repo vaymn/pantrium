@@ -2,14 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables/useToast'
+import { changed } from '../composables/revision'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmt, fmt1, fmtPortions, perLabel } from '../format'
 import type { TabsItem } from '@nuxt/ui'
-import IngredientSheet from './IngredientSheet.vue'
-import RecipeDetail from './RecipeDetail.vue'
-import RecipeSheet from './RecipeSheet.vue'
+import IngredientSheet from '../sheets/IngredientSheet.vue'
+import RecipeDetail from '../components/RecipeDetail.vue'
+import RecipeSheet from '../sheets/RecipeSheet.vue'
 
-const emit = defineEmits<{ cooked: [] }>()
 const subs: TabsItem[] = [
   { label: 'Recettes', value: 'recipes', icon: 'i-iconoir-book' },
   { label: 'Ingrédients', value: 'ingredients', icon: 'i-iconoir-leaf' },
@@ -82,7 +82,7 @@ function cooked(d: Dish) {
     color: 'success',
   })
   error.value = ''
-  emit('cooked')
+  changed()
 }
 // A copy opens straight in the editor; the list reloads behind it.
 function duplicated(copy: Recipe) {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Read-only recipe card: quantities and macros for a chosen number of portions (nothing is saved),
 // steps, remarks; "Je cuisine" cooks that many portions.
-import CookingMode from './CookingMode.vue'
-import Sheet from './Sheet.vue'
+import CookingMode from '../components/CookingMode.vue'
+import Sheet from '../sheets/Sheet.vue'
 import { forgetCooking } from '../cooking'
 import { computed, ref, watch } from 'vue'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
