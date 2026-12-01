@@ -4,19 +4,23 @@
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, ref, watch } from 'vue'
+import { revision } from '../composables/revision'
+import { now } from '../composables/today'
 import { api, type DayTotal } from '../api'
 import { fmt, fmt1, iso, parse } from '../format'
 
-const props = defineProps<{ today: string; revision: number }>()
-const emit = defineEmits<{ open: [day: string] }>()
+// Opens that day in the day view (`/jour` for today, which follows midnight).
+function openDay(d: string) {
+  router.push(d >= now.value ? '/jour' : `/jour/${d}`)
+}
 
 const wide = useMediaQuery('(min-width: 640px)')
 // YYYY-MM from the URL (/calendrier/2026-11); /calendrier is the current month, across midnight too.
 const route = useRoute()
 const router = useRouter()
 const month = computed({
-  get: () => (route.params.month ? String(route.params.month) : props.today.slice(0, 7)),
-  set: (m: string) => void router.push(m === props.today.slice(0, 7) ? '/calendrier' : `/calendrier/${m}`),
+  get: () => (route.params.month ? String(route.params.month) : now.value.slice(0, 7)),
+  set: (m: string) => void router.push(m === now.value.slice(0, 7) ? '/calendrier' : `/calendrier/${m}`),
 })
 const days = ref<DayTotal[]>([])
 const error = ref('')
@@ -28,7 +32,7 @@ const title = computed(() => {
   const t = first.value.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
   return t.charAt(0).toUpperCase() + t.slice(1)
 })
-const isCurrentMonth = computed(() => month.value === props.today.slice(0, 7))
+const isCurrentMonth = computed(() => month.value === now.value.slice(0, 7))
 
 function shift(n: number) {
   const d = new Date(first.value.getFullYear(), first.value.getMonth() + n, 1)
@@ -47,7 +51,7 @@ async function load() {
     if (req === latest) error.value = e instanceof Error ? e.message : 'Échec du chargement.'
   }
 }
-watch([month, () => props.revision], load, { immediate: true })
+watch([month, revision], load, { immediate: true })
 watch(month, () => (selected.value = null))
 // Selection only exists on phones.
 watch(wide, () => (selected.value = null))
@@ -56,7 +60,7 @@ type State = 'empty' | 'future' | 'under' | 'target' | 'over'
 interface Cell { day: string; date: number; total: DayTotal | null; state: State }
 
 function stateOf(t: DayTotal | undefined, day: string): State {
-  if (day > props.today) return 'future'
+  if (day > now.value) return 'future'
   if (!t || t.kcal <= 0 || t.goal_kcal <= 0) return 'empty'
   const ratio = t.kcal / t.goal_kcal
   return ratio < 0.95 ? 'under' : ratio > 1.05 ? 'over' : 'target'
@@ -98,7 +102,7 @@ const pct = (v: number, goal: number) => `${Math.min(100, goal > 0 ? (v / goal) 
 
 function onCell(c: Cell) {
   if (c.state === 'future') return
-  if (wide.value) emit('open', c.day)
+  if (wide.value) openDay(c.day)
   else selected.value = selected.value === c.day ? null : c.day
 }
 const detail = computed(() => {
@@ -113,7 +117,7 @@ const summary = computed(() => {
   const avg = (f: (d: DayTotal) => number) => (logged.length ? logged.reduce((a, d) => a + f(d), 0) / logged.length : 0)
   return {
     logged: logged.length,
-    elapsed: days.value.filter((d) => d.day <= props.today).length,
+    elapsed: days.value.filter((d) => d.day <= now.value).length,
     kcal: avg((d) => d.kcal),
     gap: avg((d) => d.kcal - d.goal_kcal),
     burned: days.value.reduce((a, d) => a + d.burned, 0),
@@ -128,7 +132,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
       <UButton variant="soft" color="neutral" icon="i-iconoir-nav-arrow-left" aria-label="Mois précédent" @click="shift(-1)" />
       <div class="flex items-center gap-2">
         <h2 class="text-xl font-bold text-highlighted">{{ title }}</h2>
-        <UButton v-if="!isCurrentMonth" size="xs" variant="soft" @click="month = today.slice(0, 7)">Ce mois-ci</UButton>
+        <UButton v-if="!isCurrentMonth" size="xs" variant="soft" @click="month = now.slice(0, 7)">Ce mois-ci</UButton>
       </div>
       <UButton variant="soft" color="neutral" icon="i-iconoir-nav-arrow-right" aria-label="Mois suivant" :disabled="isCurrentMonth" @click="shift(1)" />
     </div>
@@ -144,7 +148,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
               v-else
               type="button"
               class="cal-cell"
-              :class="[`is-${c.state}`, { 'is-today': c.day === today, 'is-selected': c.day === selected }]"
+              :class="[`is-${c.state}`, { 'is-today': c.day === now, 'is-selected': c.day === selected }]"
               :aria-label="label(c)"
               :aria-pressed="!wide ? c.day === selected : undefined"
               :disabled="c.state === 'future'"
@@ -182,7 +186,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
         <p v-if="detail.total.kcal > 0" class="text-sm text-muted num">P {{ fmt1(detail.total.protein) }} g · G {{ fmt1(detail.total.carbs) }} g · L {{ fmt1(detail.total.fat) }} g</p>
         <p v-if="detail.total.activity_count" class="text-sm text-muted num">{{ detail.total.activity_count }} activité(s), {{ fmt(detail.total.burned) }} kcal dépensées</p>
       </template>
-      <UButton class="mt-3" block variant="soft" icon="i-iconoir-calendar" @click="emit('open', detail.day)">Ouvrir la journée</UButton>
+      <UButton class="mt-3" block variant="soft" icon="i-iconoir-calendar" @click="openDay(detail.day)">Ouvrir la journée</UButton>
     </UCard>
 
     <div class="tiles">
