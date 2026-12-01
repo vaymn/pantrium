@@ -196,4 +196,4 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/p
   (`PANTRIUM_SIGNUP=false`) si l'app est joignable par des personnes qui ne doivent pas avoir de compte.
 - HTTP simple : sur le réseau local, mots de passe et cookies circulent en clair.
 - Les tokens d'API n'expirent pas et **survivent à un changement de mot de passe** (pour ne pas couper
-  l'agent). En cas de fuite, révoquer le token depuis le menu ☰.
+  l'agent). En cas de fuite, révoquer le token depuis menu ☰ → Paramètres.
