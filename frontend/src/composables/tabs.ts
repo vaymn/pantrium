@@ -13,6 +13,7 @@ export const view = computed(() => viewOf(router.currentRoute.value.name))
 // kept: the tab reopens on the list.
 const lastPath = ref<Partial<Record<View, string>>>({})
 router.afterEach((to) => {
+  if (to.name === 'signup') return
   const v = viewOf(to.name)
   lastPath.value[v] = to.name === 'recipe' ? '/recettes' : to.fullPath
 })

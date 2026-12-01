@@ -4,6 +4,9 @@ pub enum Error {
     NotFound,
     #[error("invalid input: {0}")]
     Validation(String),
+    /// The resource already exists (e.g. an account with this address).
+    #[error("conflict: {0}")]
+    Conflict(String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }

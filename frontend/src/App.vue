@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The shell: session, tabs and the account / goals sheets. Each view loads its own data and
 // reloads when `revision` changes (composables/revision.ts).
-import { computed, defineAsyncComponent, onMounted, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onMounted, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fr } from '@nuxt/ui/locale'
 import type { TabsItem } from '@nuxt/ui'
@@ -16,6 +16,7 @@ import GoalsSheet from './sheets/GoalsSheet.vue'
 import DayView from './views/DayView.vue'
 import DishesView from './views/DishesView.vue'
 import LoginView from './views/LoginView.vue'
+import SignupView from './views/SignupView.vue'
 // Secondary views load on demand (they pull in UTable and the recipe editors).
 const HistoryView = defineAsyncComponent(() => import('./views/HistoryView.vue'))
 const RecipesView = defineAsyncComponent(() => import('./views/RecipesView.vue'))
@@ -26,6 +27,11 @@ const route = useRoute()
 const router = useRouter()
 useTodayTicker()
 onMounted(checkSession)
+
+// The signup page is for logged-out visitors only.
+watch([user, () => route.name], ([u, name]) => {
+  if (u && name === 'signup') router.replace('/jour')
+})
 
 const tab = computed({ get: () => view.value, set: (v: View) => void openTab(v) })
 const tabs: TabsItem[] = [
@@ -55,7 +61,10 @@ function questionnaire() {
 
 <template>
   <UApp :toaster="{ position: 'bottom-center' }" :locale="fr">
-    <main v-if="user === null" class="page"><LoginView @logged="loggedIn" /></main>
+    <main v-if="user === null" class="page">
+      <SignupView v-if="route.name === 'signup'" @logged="loggedIn" />
+      <LoginView v-else @logged="loggedIn" />
+    </main>
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
         <!-- The active tab carries its own pill: the library's indicator is positioned from a JS

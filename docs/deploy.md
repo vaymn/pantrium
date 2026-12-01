@@ -175,6 +175,7 @@ token MCP, sauvegarde, puis mises à jour : même version (rien ne change), `--f
 | `PANTRIUM_TZ` | Fuseau de l'utilisateur, pour « aujourd'hui » |
 | `PANTRIUM_SECURE_COOKIE` | Cookie de session `Secure` : `false` en HTTP, `true` seulement derrière HTTPS |
 | `PANTRIUM_TRUST_PROXY` | `true` seulement derrière un reverse proxy : l'IP du client est alors lue dans `X-Forwarded-For` |
+| `PANTRIUM_SIGNUP` | Création de compte depuis la page de connexion : `true` par défaut, `false` = comptes créés seulement avec `set-password` |
 | `PANTRIUM_ALLOWED_HOSTS` | Hôtes acceptés par `/mcp` (protection DNS rebinding) : le domaine |
 
 ## Commandes utiles
@@ -187,8 +188,12 @@ runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/p
 
 ## Sécurité
 
-- Connexion : après 5 échecs depuis une même IP (20 pour un même nom), délai croissant jusqu'à 15 min
+- Connexion : après 5 échecs depuis une même IP (20 pour une même adresse), délai croissant jusqu'à 15 min
   (réponse 429 avec `Retry-After`). L'IP est celle de la connexion ; `X-Forwarded-For` est ignoré
   (falsifiable) sauf avec `PANTRIUM_TRUST_PROXY=true`.
+- Inscription : 5 tentatives par IP et par heure. Mot de passe de 10 à 128 caractères, refusé s'il
+  figure parmi les mots de passe les plus courants ou reprend l'adresse. À fermer
+  (`PANTRIUM_SIGNUP=false`) si l'app est joignable par des personnes qui ne doivent pas avoir de compte.
+- HTTP simple : sur le réseau local, mots de passe et cookies circulent en clair.
 - Les tokens d'API n'expirent pas et **survivent à un changement de mot de passe** (pour ne pas couper
   l'agent). En cas de fuite, révoquer le token depuis le menu ☰.
