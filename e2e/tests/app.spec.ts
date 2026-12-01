@@ -800,7 +800,8 @@ test('account: profile and settings pages, from the menu and by URL', async ({ p
   await expect(page).toHaveURL(/\/compte\/profil$/)
   await expect(page).toHaveTitle('Profil · Pantrium')
   await expect(page.getByRole('heading', { name: 'Objectifs' })).toBeVisible()
-  await expect(page.getByText('kcal').first()).toBeVisible()
+  // The goals are loaded (2 200 kcal by default, or whatever an earlier test saved).
+  await expect(page.locator('dd').filter({ hasText: /^\d[\d\s\u202f]* kcal$/ })).toBeVisible()
   // No main tab is active on the account pages; the sub-tab follows the URL.
   await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toHaveAttribute('data-state', 'inactive')
   const subs = page.getByRole('group', { name: 'Profil ou paramètres' })
@@ -838,4 +839,30 @@ test('account: a page opened logged out comes back after login', async ({ page }
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
   await expect(page).toHaveURL(/\/compte\/parametres$/)
+})
+
+test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => {
+  await login(page)
+  await page.goto('/compte/parametres')
+  const name = `Agent ${uid()}`
+  const field = page.getByLabel('Nom du token')
+  await field.fill(name)
+  await page.getByRole('button', { name: 'Créer un token' }).click()
+  const shown = page.getByText(/^pnt_/)
+  await expect(shown).toBeVisible()
+  const secret = (await shown.textContent())!.trim()
+  const mcp = () =>
+    page.request.post('/mcp', {
+      headers: { authorization: `Bearer ${secret}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } },
+    })
+  expect((await mcp()).status()).toBe(200)
+
+  // The token's row: its name and its button (Révoquer, then Confirmer).
+  const row = page.locator('div.justify-between').filter({ has: page.getByText(name, { exact: true }) })
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: 'Révoquer' }).click()
+  await row.getByRole('button', { name: 'Confirmer' }).click()
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  expect((await mcp()).status()).toBe(401)
 })

@@ -35,8 +35,13 @@ async function revoke(t: ApiToken) {
     setTimeout(() => (confirmId.value = null), 3000)
     return
   }
-  await api.revokeToken(t.id).catch(() => {})
   confirmId.value = null
+  error.value = ''
+  try {
+    await api.revokeToken(t.id)
+  } catch (e) {
+    error.value = e instanceof Error ? `Révocation impossible : ${e.message}` : 'Révocation impossible.'
+  }
   refresh()
 }
 </script>
