@@ -212,9 +212,9 @@ test('no horizontal overflow on any tab', async ({ page }, info) => {
   // A narrow phone (360 px): the five tabs and the menu still fit.
   await page.setViewportSize({ width: 360, height: 740 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: '360 px overflows' }).toBeLessThanOrEqual(0)
-  await expect(page.getByRole('button', { name: 'Compte et accès MCP' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Menu du compte' })).toBeInViewport()
   await page.screenshot({ path: info.outputPath('tabs-360.png') })
-  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeInViewport()
   await expect(page.getByTestId('version')).toHaveText(/^Pantrium \d+\.\d+\.\d+/)
 })
@@ -224,14 +224,14 @@ test('theme picker overrides the system and is remembered', async ({ page }, inf
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   const systemBg = await bg()
   const opposite = info.project.name === 'mobile-dark' ? 'Clair' : 'Sombre'
-  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
   await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: opposite }).click()
   await expect.poll(bg).not.toBe(systemBg)
   await page.screenshot({ path: info.outputPath(`theme-${opposite}.png`), fullPage: true })
   await page.reload()
   await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
   await expect.poll(bg).not.toBe(systemBg)
-  await page.getByRole('button', { name: 'Compte et accès MCP' }).click()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
   await page.getByRole('group', { name: 'Thème' }).getByRole('button', { name: 'Auto' }).click()
   await expect.poll(bg).toBe(systemBg)
 })
@@ -785,4 +785,84 @@ test('signup: from the login page to the day view, with the questionnaire offere
   // A logged-in user does not see the signup page.
   await page.goto('/inscription')
   await expect(page).toHaveURL(/\/jour$/)
+})
+
+test('account: profile and settings pages, from the menu and by URL', async ({ page }, info) => {
+  await login(page)
+  // The menu only links to the pages, keeps the theme and logging out.
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  const menu = page.getByRole('dialog')
+  await expect(menu.getByText(user)).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Objectifs journaliers' })).toHaveCount(0)
+  await expect(menu.getByText('Accès MCP')).toHaveCount(0)
+  await menu.getByRole('button', { name: 'Profil' }).click()
+  await expect(menu).toBeHidden()
+  await expect(page).toHaveURL(/\/compte\/profil$/)
+  await expect(page).toHaveTitle('Profil · Pantrium')
+  await expect(page.getByRole('heading', { name: 'Objectifs' })).toBeVisible()
+  // The goals are loaded (2 200 kcal by default, or whatever an earlier test saved).
+  await expect(page.locator('dd').filter({ hasText: /^\d[\d\s\u202f]* kcal$/ })).toBeVisible()
+  // No main tab is active on the account pages; the sub-tab follows the URL.
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toHaveAttribute('data-state', 'inactive')
+  const subs = page.getByRole('group', { name: 'Profil ou paramètres' })
+  await expect(subs.getByRole('tab', { name: 'Profil' })).toHaveAttribute('data-state', 'active')
+  await page.waitForTimeout(400) // let the pill transitions finish before the screenshot
+  await page.screenshot({ path: info.outputPath('profile.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Paramètres' }).click()
+  await expect(page).toHaveURL(/\/compte\/parametres$/)
+  await expect(page).toHaveTitle('Paramètres · Pantrium')
+  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
+  await expect(page.getByText(/\/mcp/)).toBeVisible()
+  await expect(subs.getByRole('tab', { name: 'Paramètres' })).toHaveAttribute('data-state', 'active')
+  await expect(subs.getByRole('tab', { name: 'Profil' })).toHaveAttribute('data-state', 'inactive')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: info.outputPath('settings.png'), fullPage: true })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+  // Back returns to the profile; direct openings and reloads work; unknown pages fall back.
+  await page.goBack()
+  await expect(page).toHaveURL(/\/compte\/profil$/)
+  await page.goto('/compte/parametres')
+  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
+  await page.goto('/compte/nimporte')
+  await expect(page).toHaveURL(/\/compte\/profil$/)
+  await page.goto('/compte')
+  await expect(page).toHaveURL(/\/compte\/profil$/)
+})
+
+test('account: a page opened logged out comes back after login', async ({ page }) => {
+  await page.goto('/compte/parametres')
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(user)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
+  await expect(page).toHaveURL(/\/compte\/parametres$/)
+})
+
+test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => {
+  await login(page)
+  await page.goto('/compte/parametres')
+  const name = `Agent ${uid()}`
+  const field = page.getByLabel('Nom du token')
+  await field.fill(name)
+  await page.getByRole('button', { name: 'Créer un token' }).click()
+  const shown = page.getByText(/^pnt_/)
+  await expect(shown).toBeVisible()
+  const secret = (await shown.textContent())!.trim()
+  const mcp = () =>
+    page.request.post('/mcp', {
+      headers: { authorization: `Bearer ${secret}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } },
+    })
+  expect((await mcp()).status()).toBe(200)
+
+  // The token's row: its name and its button (Révoquer, then Confirmer).
+  const row = page.locator('div.justify-between').filter({ has: page.getByText(name, { exact: true }) })
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: 'Révoquer' }).click()
+  await row.getByRole('button', { name: 'Confirmer' }).click()
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  expect((await mcp()).status()).toBe(401)
 })
