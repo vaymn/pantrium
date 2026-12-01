@@ -11,7 +11,7 @@ export const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 export const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) }
 export const addDays = (s: string, n: number) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d) }
 export const today = () => iso(new Date())
-/** "1 décembre 2026" */
+/** Long French date, e.g. "3 mars 2025". */
 export const longDate = (s: string) => parse(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export const r0 = (n: number) => Math.round(n || 0)
