@@ -1,3 +1,10 @@
+<script lang="ts">
+import type { DaySummary as Summary, DayTotal as Total, Dish as D } from '../api'
+// Kept across visits (the view unmounts on other tabs): coming back shows the last data while it
+// reloads, instead of a spinner. Tied to the user, so another account never sees it.
+const cache: { user?: string; day?: string; summary?: Summary; week?: Total[]; dishes?: D[] } = {}
+</script>
+
 <script setup lang="ts">
 // The day view: totals against the goals, meals by slot, activities, dishes to eat from and the
 // week chart. `/jour` follows today across midnight, `/jour/<date>` stays on that day.
@@ -8,6 +15,7 @@ import WeekChart from '../charts/WeekChart.vue'
 import DishList from '../components/DishList.vue'
 import SummaryCard from '../components/SummaryCard.vue'
 import { changed, revision } from '../composables/revision'
+import { user } from '../composables/session'
 import { useSheet } from '../composables/sheets'
 import { now } from '../composables/today'
 import { addDays, fmt, fmt1, longDate, parse, SLOTS } from '../format'
@@ -24,9 +32,11 @@ function setDay(d: string) {
   router.push(d >= now.value ? '/jour' : `/jour/${d}`)
 }
 
-const summary = ref<DaySummary | null>(null)
-const week = ref<DayTotal[]>([])
-const dishes = ref<Dish[]>([])
+const mine = cache.user === user.value?.id
+const fresh = mine && cache.day === day.value
+const summary = ref<DaySummary | null>((fresh && cache.summary) || null)
+const week = ref<DayTotal[]>((fresh && cache.week) || [])
+const dishes = ref<Dish[]>((mine && cache.dishes) || [])
 const error = ref('')
 
 async function load() {
@@ -37,6 +47,7 @@ async function load() {
     summary.value = s
     week.value = w
     dishes.value = ds
+    Object.assign(cache, { user: user.value?.id, day: d, summary: s, week: w, dishes: ds })
     error.value = ''
   } catch {
     if (d === day.value) error.value = "Impossible de joindre l'API."

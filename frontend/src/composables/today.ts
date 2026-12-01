@@ -6,19 +6,21 @@ const current = ref(today())
 /** Today's date in the browser, kept current so the views follow midnight. */
 export const now = readonly(current)
 
-/** Follows midnight; true when the date changed (views watching `now` then reload). */
+/** Follows midnight (views watching `now` then reload). */
 function tick() {
   const t = today()
-  if (t === current.value) return false
-  current.value = t
-  return true
+  if (t !== current.value) current.value = t
 }
 
 /** Installed once by the app shell: checks the date every minute, and reloads the views when the
  * tab comes back (the agent logs entries through MCP meanwhile). */
 export function useTodayTicker() {
   function onVisible() {
-    if (document.visibilityState === 'visible' && !tick()) changed()
+    if (document.visibilityState !== 'visible') return
+    // Both synchronous: a view watching `now` and `revision` reloads once. Always bumped: a view
+    // on a fixed date (or Plats) does not watch `now`.
+    tick()
+    changed()
   }
   let timer: ReturnType<typeof setInterval> | undefined
   onMounted(() => {
