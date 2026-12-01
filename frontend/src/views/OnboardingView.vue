@@ -8,8 +8,9 @@ import { useToast } from '@nuxt/ui/composables/useToast'
 import { api, type Answers, type Estimate, type Goals, type SportKind } from '../api'
 import { fmt, fmt1, today } from '../format'
 import { num, valid } from '../numbers'
+import { changed } from '../composables/revision'
+import { aimItems, bodyItems, conditionItems, kindItems, sexItems, sportItems, steps, walkingItems, workItems } from '../onboarding'
 
-const emit = defineEmits<{ saved: [] }>()
 const router = useRouter()
 const toast = useToast()
 
@@ -53,49 +54,6 @@ onMounted(async () => {
   }
 })
 
-const sexItems = [
-  { value: 'male', label: 'Homme' },
-  { value: 'female', label: 'Femme' },
-  { value: 'unspecified', label: 'Je préfère ne pas dire', description: 'Moyenne des deux formules' },
-]
-const bodyItems = [
-  { value: 'very_lean', label: 'Très sec', description: 'Muscles bien visibles' },
-  { value: 'lean', label: 'Sec', description: 'Plutôt athlétique' },
-  { value: 'average', label: 'Moyen' },
-  { value: 'overweight', label: 'Un peu enveloppé' },
-  { value: 'obese', label: 'Nettement enveloppé' },
-  { value: 'unknown', label: 'Je ne sais pas', description: 'Estimé depuis la taille, le poids et l\'âge' },
-]
-const workItems = [
-  { value: 'seated', label: 'Assis', description: 'Bureau, télétravail, conduite' },
-  { value: 'seated_moving', label: 'Assis, avec des déplacements', description: 'Enseignant, trajets à pied ou à vélo' },
-  { value: 'standing', label: 'Debout, en marchant', description: 'Vente, soins, service, cuisine' },
-  { value: 'manual', label: 'Manuel', description: 'Artisan, magasinier, jardinier' },
-  { value: 'heavy_manual', label: 'Manuel lourd', description: 'Bâtiment, agriculture, déménagement' },
-]
-const walkingItems = [
-  { value: 'low', label: 'Peu' },
-  { value: 'medium', label: 'Un peu chaque jour' },
-  { value: 'high', label: 'Beaucoup', description: 'Plus d\'une heure par jour' },
-]
-const sportItems = [
-  { value: true, label: 'Je note mes séances', description: 'Chaque séance notée ajoute la moitié de sa dépense à l\'objectif du jour (recommandé)' },
-  { value: false, label: 'Je ne note pas mes séances', description: 'Ton sport habituel est inclus dans l\'objectif de tous les jours' },
-]
-const kindItems = [
-  { value: 'walking', label: 'Marche rapide' },
-  { value: 'cycling', label: 'Vélo' },
-  { value: 'running', label: 'Course' },
-  { value: 'swimming', label: 'Natation' },
-  { value: 'strength', label: 'Musculation' },
-  { value: 'team_sport', label: 'Sport collectif' },
-  { value: 'other', label: 'Autre' },
-]
-const aimItems = [
-  { value: 'lose', label: 'Perdre du poids' },
-  { value: 'maintain', label: 'Garder mon poids' },
-  { value: 'gain', label: 'Prendre du poids', description: 'Prise de muscle' },
-]
 const paceItems = computed(() =>
   (a.aim === 'gain' ? [0.1, 0.25, 0.4] : [0.25, 0.5, 0.75, 1]).map((v) => ({ value: v, label: `${fmt1(v)} kg / semaine` })),
 )
@@ -103,14 +61,7 @@ const paceItems = computed(() =>
 watch(() => a.aim, (aim) => {
   if (!paceItems.value.some((p) => p.value === a.pace_kg_week)) a.pace_kg_week = aim === 'gain' ? 0.25 : 0.5
 })
-const conditionItems = [
-  { value: 'pregnant', label: 'Enceinte ou allaitante' },
-  { value: 'diabetes', label: 'Diabète traité' },
-  { value: 'kidney', label: 'Maladie rénale' },
-  { value: 'eating_disorder', label: 'Antécédent de trouble alimentaire' },
-]
 
-const steps = ['Toi', 'Silhouette', 'Activité', 'Sport', 'But', 'Santé', 'Résultat']
 const step = ref(0)
 const result = computed(() => step.value === steps.length - 1)
 
@@ -235,7 +186,7 @@ async function save() {
     const [kcal, protein, carbs, fat] = vals as number[]
     await api.applyProfile({ answers: ans, kcal, protein, carbs, fat })
     toast.add({ title: 'Objectifs enregistrés', icon: 'i-iconoir-check-circle', color: 'success' })
-    emit('saved')
+    changed()
     router.push('/jour')
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
@@ -249,7 +200,7 @@ async function later() {
   } catch {
     // Not offered again on this device anyway: the banner is gone until reload.
   }
-  emit('saved')
+  changed()
   router.push('/jour')
 }
 </script>

@@ -9,17 +9,17 @@ const metric = sessionRef('kcal')
 import { computed, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
+import { revision } from '../composables/revision'
+import { now } from '../composables/today'
 import { api, type DayTotal, type Expenditure, type WeightPoint } from '../api'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import WeightChart from './WeightChart.vue'
-import WeightSheet from './WeightSheet.vue'
+import WeightChart from '../charts/WeightChart.vue'
+import WeightSheet from '../sheets/WeightSheet.vue'
 import { addDays, fmt, fmt1, parse } from '../format'
-import BarChart from './BarChart.vue'
+import BarChart from '../charts/BarChart.vue'
 import type { TableColumn, TabsItem } from '@nuxt/ui'
 
 
-// `revision` changes whenever data was saved elsewhere (goals, meals...): reload then.
-const props = defineProps<{ today: string; revision: number }>()
 
 // Desktop shows all four charts, phones one with a metric picker.
 const wide = useMediaQuery('(min-width: 640px)')
@@ -39,7 +39,7 @@ async function load() {
   // Ignore responses overtaken by a newer request (e.g. 30 → 7 days while loading).
   const req = ++latest
   try {
-    const d = await api.range(addDays(props.today, -(span.value - 1)), props.today)
+    const d = await api.range(addDays(now.value, -(span.value - 1)), now.value)
     if (req !== latest) return
     days.value = d
     error.value = ''
@@ -47,10 +47,10 @@ async function load() {
     if (req === latest) error.value = e instanceof Error ? e.message : 'Échec du chargement.'
   }
 }
-watch([span, () => props.today, () => props.revision], load, { immediate: true })
+watch([span, now, revision], load, { immediate: true })
 
 // Weight (#124): weigh-ins of the period with their trend, and the expenditure they reveal.
-const from = computed(() => addDays(props.today, -(span.value - 1)))
+const from = computed(() => addDays(now.value, -(span.value - 1)))
 const weights = ref<WeightPoint[]>([])
 const exp = ref<Expenditure | null>(null)
 const weighing = ref(false)
@@ -59,7 +59,7 @@ let latestW = 0
 async function loadWeights() {
   const req = ++latestW
   try {
-    const [w, e] = await Promise.all([api.weights(from.value, props.today), api.expenditure()])
+    const [w, e] = await Promise.all([api.weights(from.value, now.value), api.expenditure()])
     if (req !== latestW) return
     weights.value = w
     exp.value = e
@@ -67,7 +67,7 @@ async function loadWeights() {
     // The rest of the history stays usable; the weight card just stays empty.
   }
 }
-watch([span, () => props.today, () => props.revision], loadWeights, { immediate: true })
+watch([span, now, revision], loadWeights, { immediate: true })
 function weighed() {
   weighing.value = false
   loadWeights()
@@ -184,7 +184,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 
     <div class="weightgrid">
       <UCard>
-        <WeightChart v-if="weights.length" :points="weights" :from="from" :to="today" />
+        <WeightChart v-if="weights.length" :points="weights" :from="from" :to="now" />
         <template v-else>
           <p class="font-bold text-highlighted">Poids</p>
           <p class="mt-1 text-sm text-muted">Aucune pesée sur la période.</p>
@@ -229,6 +229,6 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
       </UCard>
     </div>
 
-    <WeightSheet v-if="weighing" :day="today" :kg="exp?.trend_kg" @close="weighing = false" @saved="weighed" />
+    <WeightSheet v-if="weighing" :day="now" :kg="exp?.trend_kg" @close="weighing = false" @saved="weighed" />
   </section>
 </template>
