@@ -4,8 +4,9 @@ use pantrium_server::{app, AppState};
 
 const USAGE: &str = "usage:
   pantrium-server                              run the server
-  pantrium-server set-password <user>          create the user if needed and set its password (read from stdin)
-  pantrium-server create-token <user> <name>   create an API token (printed once)";
+  pantrium-server set-password <email>         create the user if needed and set its password (read from stdin)
+  pantrium-server set-email <old> <new>        change a user's login address
+  pantrium-server create-token <email> <name>  create an API token (printed once)";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -35,10 +36,18 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("Mot de passe enregistré.");
             Ok(())
         }
+        ["set-email", old, new] => {
+            pantrium_core::auth::set_email(&pool, old, new)
+                .await
+                .map_err(|e| match e {
+                    pantrium_core::Error::NotFound => anyhow::anyhow!("unknown user {old}"),
+                    e => e.into(),
+                })?;
+            eprintln!("Adresse enregistrée.");
+            Ok(())
+        }
         ["create-token", user, name] => {
-            let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE name = $1")
-                .bind(user)
-                .fetch_optional(&pool)
+            let id = pantrium_core::users::find(&pool, &user.trim().to_lowercase())
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("unknown user {user}"))?;
             let (_, secret) = pantrium_core::auth::create_token(&pool, id, name).await?;

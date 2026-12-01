@@ -152,7 +152,7 @@ export type DishPatch = Partial<Macros & { name: string; description: string; po
   default_slot?: Slot | null
 }
 
-export interface User { id: string; name: string }
+export interface User { id: string; email: string }
 export interface ApiToken { id: string; name: string; created_at: string; last_used_at: string | null }
 
 export interface NewMeal extends Macros {
@@ -240,7 +240,7 @@ export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f }
 export const api = {
   me: () => req<User>('GET', '/auth/me'),
   health: () => req<{ ok: boolean; version: string }>('GET', '/health'),
-  login: (name: string, password: string) => req<User>('POST', '/auth/login', { name, password }),
+  login: (email: string, password: string) => req<User>('POST', '/auth/login', { email, password }),
   logout: () => req<void>('POST', '/auth/logout'),
   tokens: () => req<ApiToken[]>('GET', '/tokens'),
   createToken: (name: string) => req<ApiToken & { secret: string }>('POST', '/tokens', { name }),

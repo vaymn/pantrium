@@ -66,7 +66,7 @@ async function logout() {
 </script>
 
 <template>
-  <USlideover :open="true" :title="`Compte : ${user.name}`" @update:open="(v: boolean) => !v && emit('close')">
+  <USlideover :open="true" :title="`Compte : ${user.email}`" @update:open="(v: boolean) => !v && emit('close')">
     <template #body>
       <div class="flex flex-col gap-6">
         <UButton block variant="soft" icon="i-iconoir-triangle-flag" @click="emit('goals')">Objectifs journaliers</UButton>

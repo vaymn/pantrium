@@ -321,7 +321,11 @@ async fn migration_splits_descriptions_into_steps(pool: PgPool) {
         conn.apply(m).await.unwrap();
     }
     drop(conn);
-    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    // Schema before 0010: the login column is still `name`.
+    let u: Uuid = sqlx::query_scalar("INSERT INTO users (name) VALUES ('moi') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let mk = |name: &'static str, desc: &'static str| {
         let pool = pool.clone();
         async move {
@@ -788,7 +792,11 @@ async fn migration_converts_piece_weights(pool: PgPool) {
         conn.apply(m).await.unwrap();
     }
     drop(conn);
-    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    // Schema before 0010: the login column is still `name`.
+    let u: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (name) VALUES ('moi') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let mk = |name: &'static str, kcal: f64, piece: Option<f64>| {
         let pool = pool.clone();
         async move {

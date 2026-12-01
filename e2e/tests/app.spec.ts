@@ -3,10 +3,10 @@ import { choose, login, password, uid, user } from './helpers'
 
 test('wrong password is refused', async ({ page }) => {
   await page.goto('/')
-  await page.getByLabel('Nom', { exact: true }).fill('e2e')
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(user)
   await page.getByLabel('Mot de passe', { exact: true }).fill('pas le bon')
   await page.getByRole('button', { name: 'Se connecter' }).click()
-  await expect(page.getByText('nom ou mot de passe incorrect')).toBeVisible()
+  await expect(page.getByText('adresse e-mail ou mot de passe incorrect')).toBeVisible()
 })
 
 test('add a meal manually', async ({ page }) => {
@@ -643,7 +643,7 @@ test('urls: every view can be opened directly, back and forward follow', async (
 
 test('urls: a page opened logged out comes back after login', async ({ page }) => {
   await page.goto('/historique?periode=30')
-  await page.getByLabel('Nom', { exact: true }).fill(user)
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(user)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('tab', { name: '30 jours' })).toHaveAttribute('data-state', 'active')

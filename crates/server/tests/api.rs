@@ -29,7 +29,7 @@ fn state(pool: PgPool) -> AppState {
 }
 
 async fn app(pool: PgPool) -> T {
-    let id = pantrium_core::auth::set_password(&pool, "test", "mot de passe test")
+    let id = pantrium_core::auth::set_password(&pool, "test@exemple.fr", "mot de passe test")
         .await
         .unwrap();
     let (_, secret) = pantrium_core::auth::create_token(&pool, id, "tests")
@@ -241,7 +241,7 @@ async fn anonymous_requests_are_rejected(pool: PgPool) {
 async fn cookie_login_flow(pool: PgPool) {
     let mut t = app(pool).await;
     t.auth = None;
-    let bad = json!({ "name": "test", "password": "faux mot de passe" });
+    let bad = json!({ "email": "test@exemple.fr", "password": "faux mot de passe" });
     assert_eq!(
         call(&t, "POST", "/auth/login", Some(bad)).await.0,
         StatusCode::UNAUTHORIZED
@@ -251,7 +251,7 @@ async fn cookie_login_flow(pool: PgPool) {
         &t,
         "POST",
         "/auth/login",
-        Some(json!({ "name": "test", "password": "mot de passe test" })),
+        Some(json!({ "email": "test@exemple.fr", "password": "mot de passe test" })),
     )
     .await;
     assert_eq!(res.status(), StatusCode::OK);
@@ -264,7 +264,10 @@ async fn cookie_login_flow(pool: PgPool) {
     t.cookie = Some(set_cookie.split(';').next().unwrap().to_string());
 
     let (st, me) = call(&t, "GET", "/auth/me", None).await;
-    assert_eq!((st, me["name"].as_str()), (StatusCode::OK, Some("test")));
+    assert_eq!(
+        (st, me["email"].as_str()),
+        (StatusCode::OK, Some("test@exemple.fr"))
+    );
 
     // Tokens can be managed from the browser session.
     let (st, created) = call(&t, "POST", "/tokens", Some(json!({ "name": "Claude" }))).await;
@@ -314,7 +317,7 @@ async fn remote_mcp_uses_the_token_user(pool: PgPool) {
 async fn login_is_throttled(pool: PgPool) {
     let mut t = app(pool).await;
     t.auth = None;
-    let bad = json!({ "name": "test", "password": "faux mot de passe" });
+    let bad = json!({ "email": "test@exemple.fr", "password": "faux mot de passe" });
     for _ in 0..5 {
         assert_eq!(
             call(&t, "POST", "/auth/login", Some(bad.clone())).await.0,
@@ -329,7 +332,7 @@ async fn login_is_throttled(pool: PgPool) {
         &t,
         "POST",
         "/auth/login",
-        Some(json!({ "name": "test", "password": "mot de passe test" })),
+        Some(json!({ "email": "test@exemple.fr", "password": "mot de passe test" })),
     )
     .await;
     assert_eq!(
@@ -351,7 +354,7 @@ async fn login_is_throttled(pool: PgPool) {
 async fn forged_forwarded_for_does_not_bypass_throttling(pool: PgPool) {
     let t = app(pool).await;
     let attempt = |i: u32, password: &str| {
-        let body = json!({ "name": "test", "password": password }).to_string();
+        let body = json!({ "email": "test@exemple.fr", "password": password }).to_string();
         let req = Request::builder()
             .method("POST")
             .uri("/api/auth/login")
