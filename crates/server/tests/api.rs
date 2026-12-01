@@ -801,15 +801,27 @@ async fn signup_flow(pool: PgPool) {
     )
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    // Five attempts per IP and hour, whatever their outcome: the sixth is refused.
-    for i in 0..2 {
-        call(
+    // Five attempts reaching the database per IP and hour (two so far: created, taken). Refused
+    // input is answered first and not counted.
+    for _ in 0..4 {
+        let (st, _) = call(
             &t,
             "POST",
             "/auth/signup",
-            Some(body(&format!("z{i}@exemple.fr"), "court")),
+            Some(body("z@exemple.fr", "court")),
         )
         .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    for i in 0..3 {
+        let (st, _) = call(
+            &t,
+            "POST",
+            "/auth/signup",
+            Some(body(&format!("z{i}@exemple.fr"), "une phrase assez longue")),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "z{i}");
     }
     let res = raw(
         &t,

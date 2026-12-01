@@ -250,9 +250,14 @@ async fn signup_creates_an_isolated_account_and_logs_in(pool: PgPool) {
         first_name: Some("  Marie ".into()),
         last_name: Some("".into()),
     };
-    let s = auth::signup(&pool, &new(" Marie@Exemple.fr", "une phrase assez longue"))
-        .await
-        .unwrap();
+    let s = auth::signup(
+        &pool,
+        &new(" Marie@Exemple.fr", "une phrase assez longue")
+            .validate()
+            .unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(s.user.email, "marie@exemple.fr");
     // Logged in straight away.
     assert_eq!(
@@ -295,7 +300,13 @@ async fn signup_creates_an_isolated_account_and_logs_in(pool: PgPool) {
 
     // The same address, whatever the case: conflict, nothing created.
     assert!(matches!(
-        auth::signup(&pool, &new("MARIE@exemple.fr", "une autre phrase longue")).await,
+        auth::signup(
+            &pool,
+            &new("MARIE@exemple.fr", "une autre phrase longue")
+                .validate()
+                .unwrap()
+        )
+        .await,
         Err(Error::Conflict(_))
     ));
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
@@ -311,17 +322,11 @@ async fn signup_creates_an_isolated_account_and_logs_in(pool: PgPool) {
         ("x@exemple.fr", "x@exemple.fr"),
     ] {
         assert!(
-            matches!(
-                auth::signup(&pool, &new(email, password)).await,
-                Err(Error::Validation(_))
-            ),
+            matches!(new(email, password).validate(), Err(Error::Validation(_))),
             "{email} / {password}"
         );
     }
     let mut long = new("y@exemple.fr", "une phrase assez longue");
     long.first_name = Some("a".repeat(81));
-    assert!(matches!(
-        auth::signup(&pool, &long).await,
-        Err(Error::Validation(_))
-    ));
+    assert!(matches!(long.validate(), Err(Error::Validation(_))));
 }

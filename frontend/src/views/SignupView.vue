@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Account creation (#143). The server applies the real rules (address, password strength,
 // throttling); the checks here only answer sooner.
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type User } from '../api'
 
@@ -10,6 +10,9 @@ const router = useRouter()
 const f = ref({ email: '', password: '', confirm: '', first_name: '', last_name: '' })
 const error = ref('')
 const busy = ref(false)
+// Closed by the server (PANTRIUM_SIGNUP=false): say so instead of a form that cannot succeed.
+const closed = ref(false)
+onMounted(() => api.authConfig().then((c) => (closed.value = !c.signup)).catch(() => {}))
 
 const MIN = 10
 const tooShort = computed(() => f.value.password.length > 0 && [...f.value.password].length < MIN)
@@ -35,7 +38,12 @@ async function submit() {
 
 <template>
   <UCard class="mx-auto mt-[8vh] w-full max-w-sm">
-    <form class="flex flex-col gap-4" @submit.prevent="submit">
+    <div v-if="closed" class="flex flex-col gap-4">
+      <h1 class="text-center text-2xl font-extrabold text-highlighted">Créer un compte</h1>
+      <UAlert color="neutral" variant="soft" icon="i-iconoir-lock" title="Les inscriptions sont fermées." description="Demande un compte à la personne qui gère cette installation." />
+      <UButton to="/jour" block variant="soft">Se connecter</UButton>
+    </div>
+    <form v-else class="flex flex-col gap-4" @submit.prevent="submit">
       <div class="flex flex-col items-center gap-1">
         <div class="flex items-center gap-2">
           <UIcon name="i-iconoir-leaf" class="size-7 text-primary" />

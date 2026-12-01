@@ -181,6 +181,9 @@ pub async fn signup(
         peer.map(|Extension(ConnectInfo(p))| p),
         s.trust_proxy,
     );
+    // Typos and refused passwords are answered before counting: only the attempts that reach
+    // the database (they may create an account, or reveal that an address is taken) count.
+    let a = a.validate()?;
     s.signup_limiter
         .attempt(&ip)
         .map_err(ApiError::TooManyAttempts)?;

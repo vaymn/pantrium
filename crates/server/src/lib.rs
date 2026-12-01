@@ -83,6 +83,13 @@ impl IntoResponse for ApiError {
             Error::NotFound => (StatusCode::NOT_FOUND, "not found".to_string()),
             Error::Validation(m) => (StatusCode::UNPROCESSABLE_ENTITY, m.clone()),
             Error::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
+            Error::Internal(m) => {
+                tracing::error!("internal error: {m}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal error".to_string(),
+                )
+            }
             Error::Db(e) => {
                 tracing::error!("database error: {e}");
                 (

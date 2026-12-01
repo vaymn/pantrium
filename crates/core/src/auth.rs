@@ -76,7 +76,7 @@ fn hash_password(password: &str) -> Result<String> {
     Argon2::default()
         .hash_password(password.as_bytes())
         .map(|h| h.to_string())
-        .map_err(|e| Error::Validation(format!("cannot hash password: {e}")))
+        .map_err(|e| Error::Internal(format!("cannot hash password: {e}")))
 }
 
 /// Argon2 is deliberately slow (~50 ms, 19 MiB): run it off the async runtime threads.
@@ -174,21 +174,23 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
     if !verify_blocking(password, &hash).await {
         return Ok(None);
     }
-    Ok(Some(new_session(pool, User { id, email }).await?))
+    let mut conn = pool.acquire().await?;
+    Ok(Some(new_session(&mut conn, User { id, email }).await?))
 }
 
-/// Opens a new session (a fresh random secret every time: never reused).
-async fn new_session(pool: &PgPool, user: User) -> Result<Session> {
+/// Opens a new session (a fresh random secret every time: never reused). Takes a connection so
+/// signup can open it in the transaction that creates the account.
+async fn new_session(conn: &mut sqlx::PgConnection, user: User) -> Result<Session> {
     let token = secret();
     let expires_at = Utc::now() + Duration::days(SESSION_DAYS);
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
         .bind(digest(&token))
         .bind(user.id)
         .bind(expires_at)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     Ok(Session {
         token,
@@ -220,19 +222,39 @@ pub fn clean_name(name: Option<&str>) -> Result<Option<String>> {
     Ok(Some(n.to_string()))
 }
 
-/// Creates an account (with default goals) and opens its first session. `Conflict` when the
-/// address is taken.
-pub async fn signup(pool: &PgPool, a: &NewAccount) -> Result<Session> {
-    let email = normalize_email(&a.email)
-        .map_err(|_| Error::Validation("Adresse e-mail invalide.".into()))?;
-    check_password(&a.password, &email)?;
-    let first = clean_name(a.first_name.as_deref())?;
-    let last = clean_name(a.last_name.as_deref())?;
+/// A `NewAccount` that passed every check that needs no database (`NewAccount::validate`).
+pub struct ValidAccount {
+    email: String,
+    password: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+
+impl NewAccount {
+    /// Address, password rules and names, before anything touches the database: the signup
+    /// throttling only counts the attempts that get past this.
+    pub fn validate(&self) -> Result<ValidAccount> {
+        let email = normalize_email(&self.email)
+            .map_err(|_| Error::Validation("Adresse e-mail invalide.".into()))?;
+        check_password(&self.password, &email)?;
+        Ok(ValidAccount {
+            first_name: clean_name(self.first_name.as_deref())?,
+            last_name: clean_name(self.last_name.as_deref())?,
+            password: self.password.clone(),
+            email,
+        })
+    }
+}
+
+/// Creates an account (with default goals) and opens its first session, in one transaction.
+/// `Conflict` when the address is taken.
+pub async fn signup(pool: &PgPool, a: &ValidAccount) -> Result<Session> {
+    let (email, first, last) = (a.email.clone(), &a.first_name, &a.last_name);
     // Argon2 is slow on purpose: off the async runtime threads.
     let p = a.password.clone();
     let hash = tokio::task::spawn_blocking(move || hash_password(&p))
         .await
-        .map_err(|e| Error::Validation(format!("cannot hash password: {e}")))??;
+        .map_err(|e| Error::Internal(format!("password hashing task: {e}")))??;
     let mut tx = pool.begin().await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ($1, $2, $3, $4)
@@ -253,8 +275,9 @@ pub async fn signup(pool: &PgPool, a: &NewAccount) -> Result<Session> {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    let session = new_session(&mut tx, User { id, email }).await?;
     tx.commit().await?;
-    new_session(pool, User { id, email }).await
+    Ok(session)
 }
 
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<User>> {
