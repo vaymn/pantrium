@@ -53,7 +53,13 @@ fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, Mc
             Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
         }
         Err(Error::NotFound) => Ok(CallToolResult::error(vec![ContentBlock::text("not found")])),
-        Err(Error::Validation(m)) => Ok(CallToolResult::error(vec![ContentBlock::text(m)])),
+        Err(Error::Validation(m) | Error::Conflict(m)) => {
+            Ok(CallToolResult::error(vec![ContentBlock::text(m)]))
+        }
+        Err(Error::Internal(m)) => {
+            tracing::error!("internal error: {m}");
+            Err(McpError::internal_error("internal error", None))
+        }
         Err(Error::Db(e)) => {
             tracing::error!("database error: {e}");
             Err(McpError::internal_error("database error", None))

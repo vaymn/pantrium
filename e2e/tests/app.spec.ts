@@ -762,3 +762,27 @@ test('weights: weigh-in from the day view, trend chart and real expenditure in H
   // Leave the goals' weight as it was for later tests.
   await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
 })
+
+test('signup: from the login page to the day view, with the questionnaire offered', async ({ page }, info) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Créer un compte' }).click()
+  await expect(page).toHaveURL(/\/inscription$/)
+  const email = `nouveau-${uid()}@exemple.fr`
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(email)
+  await page.getByLabel('Prénom').fill('Marie')
+  // A common password is refused by the server, with its message.
+  await page.getByLabel('Mot de passe', { exact: true }).fill('qwertyuiop')
+  await page.getByLabel('Confirmation', { exact: true }).fill('qwertyuiop')
+  await page.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(page.getByText('trop courant')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('signup.png'), fullPage: true })
+
+  await page.getByLabel('Mot de passe', { exact: true }).fill('une phrase assez longue')
+  await page.getByLabel('Confirmation', { exact: true }).fill('une phrase assez longue')
+  await page.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(page).toHaveURL(/\/jour$/)
+  await expect(page.getByText('Calcule tes objectifs')).toBeVisible()
+  // A logged-in user does not see the signup page.
+  await page.goto('/inscription')
+  await expect(page).toHaveURL(/\/jour$/)
+})

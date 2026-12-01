@@ -16,7 +16,16 @@ use crate::model::check_name;
 pub const SESSION_DAYS: i64 = 30;
 /// API tokens start with this prefix so they are easy to recognise (and to scan for if leaked).
 pub const TOKEN_PREFIX: &str = "pnt_";
-const MIN_PASSWORD_LEN: usize = 8;
+const MIN_PASSWORD_LEN: usize = 10;
+const MAX_PASSWORD_LEN: usize = 128;
+/// Longest first or last name.
+const MAX_NAME_LEN: usize = 80;
+
+/// Common passwords of at least `MIN_PASSWORD_LEN` characters, lowercase: the entries of the
+/// NCSC "100k most used passwords" list (SecLists, MIT licence) long enough to pass the length
+/// rule. Shorter ones are refused by the length anyway.
+static COMMON_PASSWORDS: std::sync::LazyLock<std::collections::HashSet<&'static str>> =
+    std::sync::LazyLock::new(|| include_str!("common_passwords.txt").lines().collect());
 
 /// A real hash to verify against when the user does not exist (constant-time-ish login).
 static DUMMY_HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -37,16 +46,37 @@ fn digest(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
-fn hash_password(password: &str) -> Result<String> {
-    if password.chars().count() < MIN_PASSWORD_LEN {
+/// Rules for a new password (signup, change, CLI). The messages are shown as is to the user,
+/// hence in French. No composition rules: length and not a known password matter more.
+pub fn check_password(password: &str, email: &str) -> Result<()> {
+    let n = password.chars().count();
+    if n < MIN_PASSWORD_LEN {
         return invalid(format!(
-            "password must be at least {MIN_PASSWORD_LEN} characters"
+            "Le mot de passe doit faire au moins {MIN_PASSWORD_LEN} caractères."
         ));
     }
+    if n > MAX_PASSWORD_LEN {
+        return invalid(format!(
+            "Le mot de passe doit faire au plus {MAX_PASSWORD_LEN} caractères."
+        ));
+    }
+    let lower = password.to_lowercase();
+    if COMMON_PASSWORDS.contains(lower.as_str()) {
+        return invalid("Ce mot de passe est trop courant : choisis-en un autre.");
+    }
+    let email = email.trim().to_lowercase();
+    let local = email.split('@').next().unwrap_or_default();
+    if lower == email || (!local.is_empty() && lower == local) {
+        return invalid("Le mot de passe ne doit pas reprendre l'adresse e-mail.");
+    }
+    Ok(())
+}
+
+fn hash_password(password: &str) -> Result<String> {
     Argon2::default()
         .hash_password(password.as_bytes())
         .map(|h| h.to_string())
-        .map_err(|e| Error::Validation(format!("cannot hash password: {e}")))
+        .map_err(|e| Error::Internal(format!("cannot hash password: {e}")))
 }
 
 /// Argon2 is deliberately slow (~50 ms, 19 MiB): run it off the async runtime threads.
@@ -98,6 +128,7 @@ pub fn normalize_email(email: &str) -> Result<String> {
 /// Creates the user if needed (with default goals) and sets their password.
 pub async fn set_password(pool: &PgPool, email: &str, password: &str) -> Result<Uuid> {
     let email = normalize_email(email)?;
+    check_password(password, &email)?;
     let hash = hash_password(password)?;
     let id = crate::users::ensure_user(pool, &email).await?;
     sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
@@ -143,22 +174,110 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
     if !verify_blocking(password, &hash).await {
         return Ok(None);
     }
+    let mut conn = pool.acquire().await?;
+    Ok(Some(new_session(&mut conn, User { id, email }).await?))
+}
+
+/// Opens a new session (a fresh random secret every time: never reused). Takes a connection so
+/// signup can open it in the transaction that creates the account.
+async fn new_session(conn: &mut sqlx::PgConnection, user: User) -> Result<Session> {
     let token = secret();
     let expires_at = Utc::now() + Duration::days(SESSION_DAYS);
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
         .bind(digest(&token))
-        .bind(id)
+        .bind(user.id)
         .bind(expires_at)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
-    Ok(Some(Session {
+    Ok(Session {
         token,
-        user: User { id, email },
+        user,
         expires_at,
-    }))
+    })
+}
+
+/// A new account, as typed on the signup page.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewAccount {
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub first_name: Option<String>,
+    #[serde(default)]
+    pub last_name: Option<String>,
+}
+
+/// An optional name: trimmed, empty = none, at most `MAX_NAME_LEN` characters.
+pub fn clean_name(name: Option<&str>) -> Result<Option<String>> {
+    let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) else {
+        return Ok(None);
+    };
+    if n.chars().count() > MAX_NAME_LEN {
+        return invalid(format!("Un nom fait au plus {MAX_NAME_LEN} caractères."));
+    }
+    Ok(Some(n.to_string()))
+}
+
+/// A `NewAccount` that passed every check that needs no database (`NewAccount::validate`).
+pub struct ValidAccount {
+    email: String,
+    password: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+
+impl NewAccount {
+    /// Address, password rules and names, before anything touches the database: the signup
+    /// throttling only counts the attempts that get past this.
+    pub fn validate(&self) -> Result<ValidAccount> {
+        let email = normalize_email(&self.email)
+            .map_err(|_| Error::Validation("Adresse e-mail invalide.".into()))?;
+        check_password(&self.password, &email)?;
+        Ok(ValidAccount {
+            first_name: clean_name(self.first_name.as_deref())?,
+            last_name: clean_name(self.last_name.as_deref())?,
+            password: self.password.clone(),
+            email,
+        })
+    }
+}
+
+/// Creates an account (with default goals) and opens its first session, in one transaction.
+/// `Conflict` when the address is taken.
+pub async fn signup(pool: &PgPool, a: &ValidAccount) -> Result<Session> {
+    let (email, first, last) = (a.email.clone(), &a.first_name, &a.last_name);
+    // Argon2 is slow on purpose: off the async runtime threads.
+    let p = a.password.clone();
+    let hash = tokio::task::spawn_blocking(move || hash_password(&p))
+        .await
+        .map_err(|e| Error::Internal(format!("password hashing task: {e}")))??;
+    let mut tx = pool.begin().await?;
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(&email)
+    .bind(hash)
+    .bind(first)
+    .bind(last)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(id) = id else {
+        return Err(Error::Conflict(
+            "Un compte existe déjà avec cette adresse.".into(),
+        ));
+    };
+    sqlx::query("INSERT INTO goals (user_id) VALUES ($1)")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let session = new_session(&mut tx, User { id, email }).await?;
+    tx.commit().await?;
+    Ok(session)
 }
 
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<User>> {

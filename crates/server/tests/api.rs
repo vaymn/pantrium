@@ -25,6 +25,8 @@ fn state(pool: PgPool) -> AppState {
         trust_proxy: false,
         allowed_hosts: vec!["localhost".into()],
         login_limiter: Default::default(),
+        signup: true,
+        signup_limiter: Default::default(),
     }
 }
 
@@ -740,4 +742,150 @@ async fn weights_trend_and_observed_expenditure(pool: PgPool) {
         call(&app, "POST", "/weights", Some(future)).await.0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn signup_flow(pool: PgPool) {
+    let mut t = app(pool.clone()).await;
+    t.auth = None;
+    let (st, cfg) = call(&t, "GET", "/auth/config", None).await;
+    assert_eq!((st, cfg["signup"].as_bool()), (StatusCode::OK, Some(true)));
+
+    let body = |email: &str, password: &str| json!({ "email": email, "password": password, "first_name": "Marie" });
+    let res = raw(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(body("Marie@Exemple.fr", "une phrase assez longue")),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let set_cookie = res.headers()["set-cookie"].to_str().unwrap().to_string();
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Lax"));
+    t.cookie = Some(set_cookie.split(';').next().unwrap().to_string());
+    let (st, me) = call(&t, "GET", "/auth/me", None).await;
+    assert_eq!(
+        (st, me["email"].as_str()),
+        (StatusCode::OK, Some("marie@exemple.fr"))
+    );
+    // The new account sees default goals and none of the test user's data.
+    let (_, goals) = call(&t, "GET", "/goals", None).await;
+    assert_eq!(goals["kcal"], 2200.0);
+    t.cookie = None;
+
+    // Taken address (any case): 409; invalid input: 422 with a French message.
+    let (st, err) = call(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(body("MARIE@exemple.fr", "une autre phrase longue")),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(err["error"].as_str().unwrap().contains("existe déjà"));
+    let (st, err) = call(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(body("x@exemple.fr", "qwertyuiop")),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(err["error"].as_str().unwrap().contains("trop courant"));
+    // Unknown fields are refused.
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(json!({ "email": "y@exemple.fr", "password": "une phrase assez longue", "role": "admin" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // Five attempts reaching the database per IP and hour (two so far: created, taken). Refused
+    // input is answered first and not counted.
+    for _ in 0..4 {
+        let (st, _) = call(
+            &t,
+            "POST",
+            "/auth/signup",
+            Some(body("z@exemple.fr", "court")),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    for i in 0..3 {
+        let (st, _) = call(
+            &t,
+            "POST",
+            "/auth/signup",
+            Some(body(&format!("z{i}@exemple.fr"), "une phrase assez longue")),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "z{i}");
+    }
+    let res = raw(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(body("w@exemple.fr", "une phrase assez longue")),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(res.headers().contains_key("retry-after"));
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = 'w@exemple.fr'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn signup_can_be_closed(pool: PgPool) {
+    let mut s = state(pool.clone());
+    s.signup = false;
+    let t = T {
+        router: build_app(s, None),
+        auth: None,
+        cookie: None,
+    };
+    let (_, cfg) = call(&t, "GET", "/auth/config", None).await;
+    assert_eq!(cfg["signup"], false);
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/auth/signup",
+        Some(json!({ "email": "x@exemple.fr", "password": "une phrase assez longue" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn auth_writes_only_accept_json(pool: PgPool) {
+    // A cross-site HTML form can only send form or text bodies: refused before any work.
+    let t = app(pool).await;
+    for uri in ["/api/auth/signup", "/api/auth/login"] {
+        let res = t
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("host", "localhost")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(
+                        "email=x%40exemple.fr&password=une+phrase+assez+longue",
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE, "{uri}");
+    }
 }

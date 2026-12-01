@@ -161,6 +161,52 @@ pub async fn logout(State(s): State<AppState>, headers: HeaderMap) -> Result<Res
     Ok(r)
 }
 
+/// What the login page needs to know before anyone is logged in.
+pub async fn config(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "signup": s.signup }))
+}
+
+/// Creates an account and logs it in (201 + session cookie).
+pub async fn signup(
+    State(s): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(a): Json<auth::NewAccount>,
+) -> Result<Response, ApiError> {
+    if !s.signup {
+        return Err(ApiError::Forbidden("Les inscriptions sont fermées."));
+    }
+    let ip = client_ip(
+        &headers,
+        peer.map(|Extension(ConnectInfo(p))| p),
+        s.trust_proxy,
+    );
+    // Typos and refused passwords are answered before counting: only the attempts that reach
+    // the database (they may create an account, or reveal that an address is taken) count.
+    let a = a.validate()?;
+    s.signup_limiter
+        .attempt(&ip)
+        .map_err(ApiError::TooManyAttempts)?;
+    let session = {
+        // Same cap as the login on concurrent Argon2 runs (memory).
+        let _permit = s
+            .login_limiter
+            .checks
+            .acquire()
+            .await
+            .map_err(|_| ApiError::Unauthorized)?;
+        auth::signup(&s.pool, &a).await?
+    };
+    tracing::info!(user = %session.user.id, "account created");
+    let max_age = auth::SESSION_DAYS * 24 * 3600;
+    let mut r = (StatusCode::CREATED, Json(session.user)).into_response();
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        session_cookie(&s, &session.token, max_age),
+    );
+    Ok(r)
+}
+
 pub async fn me(AuthUser(u): AuthUser) -> Json<User> {
     Json(u)
 }
