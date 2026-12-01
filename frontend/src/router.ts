@@ -29,6 +29,11 @@ export const router = createRouter({
     { path: '/recettes/:id', name: 'recipe', component: Empty },
     { path: '/plats', name: 'dishes', component: Empty },
     { path: '/objectifs/questionnaire', name: 'onboarding', component: Empty },
+    // Account pages, opened from the menu (no tab of their own).
+    { path: '/compte', redirect: '/compte/profil' },
+    { path: '/compte/profil', name: 'account-profile', component: Empty },
+    { path: '/compte/parametres', name: 'account-settings', component: Empty },
+    { path: '/compte/:rest(.*)*', redirect: '/compte/profil' },
     // Logged out only (App.vue sends a logged-in user to /jour).
     { path: '/inscription', name: 'signup', component: Empty },
     { path: '/:rest(.*)*', redirect: '/jour' },

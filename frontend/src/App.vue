@@ -22,6 +22,7 @@ const HistoryView = defineAsyncComponent(() => import('./views/HistoryView.vue')
 const RecipesView = defineAsyncComponent(() => import('./views/RecipesView.vue'))
 const CalendarView = defineAsyncComponent(() => import('./views/CalendarView.vue'))
 const OnboardingView = defineAsyncComponent(() => import('./views/OnboardingView.vue'))
+const AccountView = defineAsyncComponent(() => import('./views/AccountView.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -43,19 +44,30 @@ const tabs: TabsItem[] = [
 ]
 
 // Bookmark names. The recipes view names its open recipe itself.
-const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire' }
+const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire', account: 'Compte' }
 watchEffect(() => {
   if (route.name === 'recipe') return
-  const what = route.name === 'day' && route.params.date ? longDate(String(route.params.date)) : TITLES[view.value]
+  const what =
+    route.name === 'day' && route.params.date
+      ? longDate(String(route.params.date))
+      : route.name === 'account-profile'
+        ? 'Profil'
+        : route.name === 'account-settings'
+          ? 'Paramètres'
+          : TITLES[view.value]
   document.title = user.value ? `${what} · Pantrium` : 'Pantrium'
 })
 
 const accountOpen = useSheet(false)
 const goalsOpen = useSheet(false)
 function questionnaire() {
-  accountOpen.value = false
   goalsOpen.value = false
   router.push('/objectifs/questionnaire')
+}
+// From the menu: close it first (an open sheet blocks navigation), then go.
+function openPage(path: string) {
+  accountOpen.value = false
+  router.push(path)
 }
 </script>
 
@@ -79,11 +91,12 @@ function questionnaire() {
         />
         <div class="flex items-center gap-2">
           <UButton class="hidden sm:inline-flex" variant="ghost" icon="i-iconoir-triangle-flag" @click="goalsOpen = true">Objectifs</UButton>
-          <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Compte et accès MCP" @click="accountOpen = true" />
+          <UButton variant="soft" color="neutral" icon="i-iconoir-menu" aria-label="Menu du compte" @click="accountOpen = true" />
         </div>
       </header>
 
       <OnboardingView v-if="view === 'onboarding'" />
+      <AccountView v-else-if="view === 'account'" />
       <HistoryView v-else-if="view === 'history'" />
       <RecipesView v-else-if="view === 'recipes'" />
       <CalendarView v-else-if="view === 'calendar'" />
@@ -91,7 +104,7 @@ function questionnaire() {
       <DayView v-else />
 
       <GoalsSheet v-if="goalsOpen" @close="goalsOpen = false" @saved="goalsOpen = false; changed()" @questionnaire="questionnaire" />
-      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @goals="accountOpen = false; goalsOpen = true" @questionnaire="questionnaire" />
+      <AccountSheet v-if="accountOpen" :user="user" @close="accountOpen = false" @logout="signedOut(true)" @open="openPage" />
     </main>
   </UApp>
 </template>
