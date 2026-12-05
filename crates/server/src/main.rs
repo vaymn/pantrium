@@ -31,8 +31,18 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("Mot de passe pour {user} (puis Entrée) :");
             let mut password = String::new();
             std::io::stdin().lock().read_line(&mut password)?;
-            pantrium_core::auth::set_password(&pool, user, password.trim_end_matches(['\r', '\n']))
-                .await?;
+            let r = pantrium_core::auth::set_password(
+                &pool,
+                user,
+                password.trim_end_matches(['\r', '\n']),
+            )
+            .await;
+            if matches!(r, Err(pantrium_core::Error::Validation(_))) && !user.contains('@') {
+                eprintln!(
+                    "« {user} » n'est pas une adresse : renomme d'abord le compte avec `pantrium-server set-email {user} <adresse>`."
+                );
+            }
+            r?;
             eprintln!("Mot de passe enregistré.");
             Ok(())
         }
