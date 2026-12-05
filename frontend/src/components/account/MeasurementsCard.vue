@@ -35,8 +35,17 @@ async function load() {
   }
 }
 onMounted(load)
-// Goals changed elsewhere (or a weigh-in): the weight and the comparison follow.
-watch(revision, () => api.goals().then((g) => (goals.value = g)).catch(() => {}))
+// Changed elsewhere (questionnaire redone, weigh-in, goals): the answers saved later start from
+// the latest ones, so fields this card does not show are not overwritten; the fields being
+// typed are left alone.
+watch(revision, () =>
+  Promise.all([api.profile(), api.goals()])
+    .then(([p, g]) => {
+      answers.value = p.answers
+      goals.value = g
+    })
+    .catch(() => {}),
+)
 
 const weight = computed(() => goals.value?.weight_kg ?? answers.value?.weight_kg ?? null)
 const weighing = useSheet(false)
