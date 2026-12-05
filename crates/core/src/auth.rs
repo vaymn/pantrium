@@ -456,6 +456,21 @@ pub async fn list_tokens(pool: &PgPool, user: Uuid) -> Result<Vec<ApiToken>> {
         .await?)
 }
 
+/// Renames a token of this user (1 to 80 characters, trimmed). Its secret is unchanged.
+pub async fn rename_token(pool: &PgPool, user: Uuid, id: Uuid, name: &str) -> Result<ApiToken> {
+    let name = check_name(name)?;
+    sqlx::query_as(
+        "UPDATE api_tokens SET name = $3 WHERE user_id = $1 AND id = $2
+         RETURNING id, name, created_at, last_used_at",
+    )
+    .bind(user)
+    .bind(id)
+    .bind(name)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::NotFound)
+}
+
 pub async fn revoke_token(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
     let r = sqlx::query("DELETE FROM api_tokens WHERE user_id = $1 AND id = $2")
         .bind(user)
