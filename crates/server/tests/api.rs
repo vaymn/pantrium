@@ -1476,6 +1476,21 @@ async fn admin_reset_forces_a_new_password(pool: PgPool) {
             .0,
         StatusCode::FORBIDDEN
     );
+    // Not even the MCP with a token created by the CLI meanwhile.
+    let (_, cli_secret) = pantrium_core::auth::create_token(&pool, id, "cli")
+        .await
+        .unwrap();
+    let cli = T {
+        router: t.router.clone(),
+        auth: Some(format!("Bearer {cli_secret}")),
+        cookie: None,
+    };
+    let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } } });
+    assert_eq!(
+        call(&cli, "POST", "/mcp", Some(init.clone())).await.0,
+        StatusCode::FORBIDDEN
+    );
     let (st, _) = call(
         &s,
         "POST",
@@ -1488,6 +1503,10 @@ async fn admin_reset_forces_a_new_password(pool: PgPool) {
     assert_eq!(
         (st, meals.as_array().map(|m| m.len())),
         (StatusCode::OK, Some(1))
+    );
+    assert_eq!(
+        call(&cli, "POST", "/mcp", Some(init)).await.0,
+        StatusCode::OK
     );
     // The admin cannot reset their own password here.
     let admin_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")

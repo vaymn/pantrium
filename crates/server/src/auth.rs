@@ -129,6 +129,9 @@ pub async fn mcp_auth(State(s): State<AppState>, mut req: Request, next: Next) -
         None => Ok(None),
     };
     match user {
+        // A temporary password not yet replaced: no MCP either (a reset deletes the tokens, but
+        // the CLI can still create one).
+        Ok(Some(u)) if u.must_change_password => ApiError::MustChangePassword.into_response(),
         Ok(Some(u)) => {
             req.extensions_mut().insert(McpUser(u.id));
             next.run(req).await

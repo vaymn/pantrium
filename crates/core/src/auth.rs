@@ -190,12 +190,17 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
     if !verify_blocking(password, &hash).await || disabled {
         return Ok(None);
     }
-    let user: User = sqlx::query_as(&format!(
-        "UPDATE users u SET last_login_at = now() WHERE email = $1 RETURNING {USER_COLUMNS}"
+    // Disabled in the meantime: no session.
+    let Some(user) = sqlx::query_as::<_, User>(&format!(
+        "UPDATE users u SET last_login_at = now() WHERE email = $1 AND disabled_at IS NULL
+         RETURNING {USER_COLUMNS}"
     ))
     .bind(&email)
-    .fetch_one(pool)
-    .await?;
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
     let mut conn = pool.acquire().await?;
     Ok(Some(new_session(&mut conn, user).await?))
 }

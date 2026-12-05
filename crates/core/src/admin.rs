@@ -71,6 +71,8 @@ async fn begin(
         .execute(&mut *tx)
         .await?;
     let a = account(&mut tx, target).await?;
+    // Through the API the acting admin is active and never the target, so this cannot trigger
+    // there (the self check above does the work); it protects every other caller of the core.
     if removes && a.role == "admin" {
         let others: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL AND id <> $1",
@@ -93,15 +95,19 @@ fn not_anonymized(a: &Account) -> Result<()> {
 }
 
 /// A temporary password, easy to read out: 4 groups of 4 letters and digits without look-alikes
-/// (about 95 bits).
+/// (31 symbols, about 79 bits), drawn without modulo bias.
 fn temporary_password() -> String {
     const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
-    let bytes = [Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes()].concat();
-    let chars: Vec<char> = bytes
-        .iter()
-        .take(16)
-        .map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char)
-        .collect();
+    // Bytes below the largest multiple of 31 only (248), so every symbol is equally likely.
+    let limit = (256 / ALPHABET.len() * ALPHABET.len()) as u8;
+    let mut chars = Vec::with_capacity(16);
+    while chars.len() < 16 {
+        for b in Uuid::new_v4().into_bytes() {
+            if b < limit && chars.len() < 16 {
+                chars.push(ALPHABET[b as usize % ALPHABET.len()] as char);
+            }
+        }
+    }
     chars
         .chunks(4)
         .map(|c| c.iter().collect::<String>())
