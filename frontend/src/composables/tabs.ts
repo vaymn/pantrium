@@ -1,9 +1,9 @@
 import { computed, ref } from 'vue'
 import { router } from '../router'
 
-export type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes' | 'onboarding' | 'account'
-const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', ingredients: 'recipes', recipe: 'recipes', dishes: 'dishes', onboarding: 'onboarding', 'account-profile': 'account', 'account-settings': 'account' }
-const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats', onboarding: '/objectifs/questionnaire', account: '/compte/profil' }
+export type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes' | 'onboarding' | 'account' | 'admin'
+const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', ingredients: 'recipes', recipe: 'recipes', dishes: 'dishes', onboarding: 'onboarding', 'account-profile': 'account', 'account-settings': 'account', admin: 'admin' }
+const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats', onboarding: '/objectifs/questionnaire', account: '/compte/profil', admin: '/admin' }
 const viewOf = (name: unknown): View => VIEW_OF[String(name)] ?? 'day'
 
 /** The view shown, read from the URL (router.ts). */

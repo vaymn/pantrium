@@ -17,8 +17,27 @@ use crate::{ApiError, AppState};
 
 pub const SESSION_COOKIE: &str = "pantrium_session";
 
-/// The authenticated user of a request. Rejects with 401 otherwise.
+/// The authenticated user of a request. Rejects with 401 otherwise, and with 403
+/// (`must_change_password`) while a password reset by an admin has not been followed by a change.
 pub struct AuthUser(pub User);
+
+/// Like [`AuthUser`], but also lets through a user who must change their password: only for
+/// `/auth/me` and `/auth/password`.
+pub struct AnyUser(pub User);
+
+/// An administrator, from a browser session only: API tokens (the MCP agent) never get admin
+/// rights. 401 without a session, 403 for anyone else.
+pub struct AdminUser(pub User);
+
+async fn request_user(parts: &Parts, s: &AppState) -> Result<Option<User>, ApiError> {
+    Ok(if let Some(t) = bearer(&parts.headers) {
+        auth::token_user(&s.pool, t).await?
+    } else if let Some(c) = cookie(&parts.headers, SESSION_COOKIE) {
+        auth::session_user(&s.pool, c).await?
+    } else {
+        None
+    })
+}
 
 /// `Authorization: Bearer <token>`; the scheme is case-insensitive (RFC 6750).
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -60,14 +79,46 @@ impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, s: &AppState) -> Result<Self, ApiError> {
-        let user = if let Some(t) = bearer(&parts.headers) {
-            auth::token_user(&s.pool, t).await?
-        } else if let Some(c) = cookie(&parts.headers, SESSION_COOKIE) {
-            auth::session_user(&s.pool, c).await?
-        } else {
-            None
-        };
-        user.map(AuthUser).ok_or(ApiError::Unauthorized)
+        let u = request_user(parts, s)
+            .await?
+            .ok_or(ApiError::Unauthorized)?;
+        if u.must_change_password {
+            return Err(ApiError::MustChangePassword);
+        }
+        Ok(AuthUser(u))
+    }
+}
+
+impl FromRequestParts<AppState> for AnyUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, s: &AppState) -> Result<Self, ApiError> {
+        let u = request_user(parts, s)
+            .await?
+            .ok_or(ApiError::Unauthorized)?;
+        Ok(AnyUser(u))
+    }
+}
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, s: &AppState) -> Result<Self, ApiError> {
+        if bearer(&parts.headers).is_some() {
+            return Err(ApiError::Forbidden("réservé aux administrateurs"));
+        }
+        let u = match cookie(&parts.headers, SESSION_COOKIE) {
+            Some(c) => auth::session_user(&s.pool, c).await?,
+            None => None,
+        }
+        .ok_or(ApiError::Unauthorized)?;
+        if u.must_change_password {
+            return Err(ApiError::MustChangePassword);
+        }
+        if !u.is_admin {
+            return Err(ApiError::Forbidden("réservé aux administrateurs"));
+        }
+        Ok(AdminUser(u))
     }
 }
 
@@ -207,7 +258,7 @@ pub async fn signup(
     Ok(r)
 }
 
-pub async fn me(AuthUser(u): AuthUser) -> Json<User> {
+pub async fn me(AnyUser(u): AnyUser) -> Json<User> {
     Json(u)
 }
 
@@ -230,7 +281,7 @@ pub struct PasswordBody {
 /// sessions are closed, the caller's stays open.
 pub async fn change_password(
     State(s): State<AppState>,
-    AuthUser(u): AuthUser,
+    AnyUser(u): AnyUser,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(b): Json<PasswordBody>,

@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 
 pub(crate) mod activities;
+pub(crate) mod admin;
 pub(crate) mod days;
 pub(crate) mod dishes;
 pub(crate) mod goals;

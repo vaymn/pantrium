@@ -66,7 +66,9 @@ fi
 # Through stdin, never on a command line (visible in ps).
 printf '%s\n' "$pw" | runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; exec /opt/pantrium/bin/pantrium-server set-password "$1"' _ "$app_user"
 unset pw pw2
-msg_ok "Created user ${app_user}"
+# The first account is the owner's: it administers the others (/admin).
+runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; exec /opt/pantrium/bin/pantrium-server set-admin "$1"' _ "$app_user" >/dev/null
+msg_ok "Created user ${app_user} (administrator)"
 if [[ -n "$generated" ]]; then
   echo -e "${TAB3}Mot de passe généré pour ${app_user} : ${generated}"
   echo -e "${TAB3}(à noter ; pour le changer : set-password, voir docs/deploy.md)"

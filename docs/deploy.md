@@ -72,6 +72,15 @@ commande réinitialise un mot de passe oublié) :
 runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-password moi@exemple.fr'
 ```
 
+Puis en faire l'administrateur (page `/admin` : comptes, réinitialisation de mot de passe,
+désactivation, anonymisation, suppression ; jamais les données des utilisateurs) :
+
+```sh
+runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server set-admin moi@exemple.fr'
+```
+
+Le script Proxmox (`ct/pantrium.sh`) le fait pour le compte qu'il crée.
+
 Changer l'adresse d'un compte : `pantrium-server set-email <ancienne> <nouvelle>` (même préfixe
 `runuser`). Depuis la version 0.10, l'identifiant doit être une adresse e-mail : un compte créé
 avant avec un simple nom se renomme ainsi.
