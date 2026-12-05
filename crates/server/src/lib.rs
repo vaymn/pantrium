@@ -5,7 +5,7 @@ mod auth;
 pub mod limit;
 mod routes;
 
-pub use auth::{AuthUser, SESSION_COOKIE};
+pub use auth::{AdminUser, AnyUser, AuthUser, SESSION_COOKIE};
 
 use axum::{
     http::StatusCode,
@@ -40,6 +40,8 @@ pub enum ApiError {
     /// Not allowed for this caller or in this configuration (403).
     Forbidden(&'static str),
     TooManyAttempts(std::time::Duration),
+    /// After an admin reset: only changing the password is allowed (403 with a flag).
+    MustChangePassword,
 }
 
 impl From<Error> for ApiError {
@@ -67,6 +69,16 @@ impl IntoResponse for ApiError {
                 return (
                     StatusCode::UNAUTHORIZED,
                     Json(serde_json::json!({ "error": "not authenticated" })),
+                )
+                    .into_response();
+            }
+            ApiError::MustChangePassword => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": "Choisis un nouveau mot de passe pour continuer.",
+                        "must_change_password": true
+                    })),
                 )
                     .into_response();
             }
@@ -154,6 +166,7 @@ pub fn router(state: AppState) -> Router {
             "/health",
             get(|| async { Json(serde_json::json!({ "ok": true, "version": version() })) }),
         )
+        .merge(routes::admin::routes())
         .merge(routes::meals::routes())
         .merge(routes::activities::routes())
         .merge(routes::goals::routes())

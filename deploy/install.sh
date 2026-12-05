@@ -100,6 +100,7 @@ systemctl enable --now pantrium.service pantrium-backup.timer
 systemctl restart pantrium.service
 if $first_install; then
   echo "OK. Créer l'utilisateur : runuser -u pantrium -- bash -c 'set -a; . $env_file; $prefix/bin/pantrium-server set-password <adresse e-mail>'"
+  echo "    puis en faire l'administrateur : même commande avec set-admin <adresse e-mail>"
 else
   echo "Mise à jour terminée ($(cat "$src/VERSION" 2>/dev/null || echo '?'))."
 fi

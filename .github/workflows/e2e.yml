@@ -44,6 +44,10 @@ jobs:
       - name: Start server
         run: |
           echo 'mot de passe e2e' | ./target/debug/pantrium-server set-password e2e@exemple.fr
+          # Administration (#144): an admin, and one account per project for it to reset.
+          echo 'mot de passe admin e2e' | ./target/debug/pantrium-server set-password admin-e2e@exemple.fr
+          ./target/debug/pantrium-server set-admin admin-e2e@exemple.fr
+          for p in desktop mobile-dark; do echo 'mot de passe cible e2e' | ./target/debug/pantrium-server set-password "cible-$p@exemple.fr"; done
           ./target/debug/pantrium-server > server.log 2>&1 &
           for _ in $(seq 30); do curl -sf localhost:8090/api/health && break; sleep 1; done
           curl -sf localhost:8090/api/health || { cat server.log; exit 1; }

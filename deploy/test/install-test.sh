@@ -61,6 +61,7 @@ x "$curl_in http://$domain/" | grep -q '<div id="app">' || fail "frontend not se
 step "user, login, token"
 run_app="runuser -u pantrium -- bash -c 'set -a; . /etc/pantrium.env; /opt/pantrium/bin/pantrium-server"
 echo 'mot de passe de test' | x "$run_app set-password moi@exemple.fr'"
+x "$run_app set-admin moi@exemple.fr'" >/dev/null || fail "set-admin failed"
 code=$(x "$curl_in -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{\"email\":\"moi@exemple.fr\",\"password\":\"mot de passe de test\"}' http://$domain/api/auth/login")
 [ "$code" = 200 ] || fail "login returned $code"
 token=$(x "$run_app create-token moi@exemple.fr test'")

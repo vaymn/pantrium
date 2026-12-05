@@ -5,6 +5,7 @@ use pantrium_server::{app, AppState};
 const USAGE: &str = "usage:
   pantrium-server                              run the server
   pantrium-server set-password <email>         create the user if needed and set its password (read from stdin)
+  pantrium-server set-admin <email>            make an existing account an administrator (/admin)
   pantrium-server set-email <old> <new>        change a user's login address
   pantrium-server create-token <email> <name>  create an API token (printed once)";
 
@@ -44,6 +45,11 @@ async fn main() -> anyhow::Result<()> {
             }
             r?;
             eprintln!("Mot de passe enregistré.");
+            Ok(())
+        }
+        ["set-admin", email] => {
+            pantrium_core::admin::set_admin(&pool, email).await?;
+            eprintln!("{email} est administrateur.");
             Ok(())
         }
         ["set-email", old, new] => {
