@@ -11,8 +11,9 @@ Deux transports :
 
 ## Token d'API
 
-Dans l'interface : menu ☰ → Paramètres → « Créer un token » (affiché une seule fois), ou en ligne de commande :
-`pantrium-server create-token <adresse e-mail> "Claude Code"`. Un token se révoque depuis la même page.
+Dans l'interface : menu ☰ → Paramètres (`/compte/parametres`) → « Créer un token » (affiché une seule fois, avec les
+exemples de configuration ci-dessous déjà remplis avec l'URL et le token, prêts à copier), ou en ligne de commande :
+`pantrium-server create-token <adresse e-mail> "Claude Code"`. Un token se renomme ou se révoque depuis la même page.
 Un token n'expire pas et reste valide après un changement de mot de passe : le révoquer s'il a fuité.
 
 ## HTTP distant
@@ -22,6 +23,20 @@ Claude Code :
 ```sh
 claude mcp add --transport http pantrium http://pantrium.maison.lan/mcp \
   --header "Authorization: Bearer pnt_…"
+```
+
+Client configuré par fichier JSON :
+
+```json
+{
+  "mcpServers": {
+    "pantrium": {
+      "type": "http",
+      "url": "http://pantrium.maison.lan/mcp",
+      "headers": { "Authorization": "Bearer pnt_…" }
+    }
+  }
+}
 ```
 
 Tout client MCP qui permet d'ajouter un en-tête `Authorization` fonctionne de la même façon.

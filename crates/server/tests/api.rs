@@ -1162,3 +1162,97 @@ async fn password_change_is_throttled_apart_from_login(pool: PgPool) {
     }
     assert_eq!(login("10.0.0.2").await.unwrap().status(), StatusCode::OK);
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn tokens_are_renamed_by_their_owner_only(pool: PgPool) {
+    let t = app(pool.clone()).await;
+    let (st, created) = call(&t, "POST", "/tokens", Some(json!({ "name": "Claude" }))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let id = created["id"].as_str().unwrap().to_string();
+    let secret = created["secret"].as_str().unwrap().to_string();
+    let uri = format!("/tokens/{id}");
+
+    let (st, r) = call(
+        &t,
+        "PATCH",
+        &uri,
+        Some(json!({ "name": "  Claude Code  " })),
+    )
+    .await;
+    assert_eq!(
+        (st, r["name"].as_str()),
+        (StatusCode::OK, Some("Claude Code"))
+    );
+    let (_, list) = call(&t, "GET", "/tokens", None).await;
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["id"] == id.as_str() && x["name"] == "Claude Code"));
+    // 1 to 80 characters, nothing else.
+    for bad in [json!({ "name": "  " }), json!({ "name": "x".repeat(81) })] {
+        assert_eq!(
+            call(&t, "PATCH", &uri, Some(bad)).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    assert_eq!(
+        call(
+            &t,
+            "PATCH",
+            &uri,
+            Some(json!({ "name": "a", "secret": "x" }))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &t,
+            "PATCH",
+            &format!("/tokens/{}", uuid::Uuid::new_v4()),
+            Some(json!({ "name": "x" }))
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    // The renamed token still works.
+    let renamed = T {
+        router: t.router.clone(),
+        auth: Some(format!("Bearer {secret}")),
+        cookie: None,
+    };
+    assert_eq!(
+        call(&renamed, "GET", "/auth/me", None).await.0,
+        StatusCode::OK
+    );
+
+    // Another user can neither rename nor see it: 404, and the name is unchanged.
+    let other =
+        pantrium_core::auth::set_password(&pool, "autre@exemple.fr", "une autre phrase longue")
+            .await
+            .unwrap();
+    let (_, other_secret) = pantrium_core::auth::create_token(&pool, other, "x")
+        .await
+        .unwrap();
+    let them = T {
+        router: t.router.clone(),
+        auth: Some(format!("Bearer {other_secret}")),
+        cookie: None,
+    };
+    assert_eq!(
+        call(&them, "PATCH", &uri, Some(json!({ "name": "pris" })))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, list) = call(&t, "GET", "/tokens", None).await;
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["name"] == "Claude Code"));
+    assert!(!list.as_array().unwrap().iter().any(|x| x["name"] == "pris"));
+}

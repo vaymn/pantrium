@@ -794,7 +794,7 @@ test('account: profile and settings pages, from the menu and by URL', async ({ p
   const menu = page.getByRole('dialog')
   await expect(menu.getByText(user)).toBeVisible()
   await expect(menu.getByRole('button', { name: 'Objectifs journaliers' })).toHaveCount(0)
-  await expect(menu.getByText('Accès MCP')).toHaveCount(0)
+  await expect(menu.getByText('Connexion MCP')).toHaveCount(0)
   await menu.getByRole('button', { name: 'Profil' }).click()
   await expect(menu).toBeHidden()
   await expect(page).toHaveURL(/\/compte\/profil$/)
@@ -813,8 +813,8 @@ test('account: profile and settings pages, from the menu and by URL', async ({ p
   await page.getByRole('dialog').getByRole('button', { name: 'Paramètres' }).click()
   await expect(page).toHaveURL(/\/compte\/parametres$/)
   await expect(page).toHaveTitle('Paramètres · Pantrium')
-  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
-  await expect(page.getByText(/\/mcp/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connexion MCP' })).toBeVisible()
+  await expect(page.getByTestId('mcp-url')).toBeVisible()
   await expect(subs.getByRole('tab', { name: 'Paramètres' })).toHaveAttribute('data-state', 'active')
   await expect(subs.getByRole('tab', { name: 'Profil' })).toHaveAttribute('data-state', 'inactive')
   await page.waitForTimeout(400)
@@ -825,7 +825,7 @@ test('account: profile and settings pages, from the menu and by URL', async ({ p
   await page.goBack()
   await expect(page).toHaveURL(/\/compte\/profil$/)
   await page.goto('/compte/parametres')
-  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connexion MCP' })).toBeVisible()
   await page.goto('/compte/nimporte')
   await expect(page).toHaveURL(/\/compte\/profil$/)
   await page.goto('/compte')
@@ -837,11 +837,11 @@ test('account: a page opened logged out comes back after login', async ({ page }
   await page.getByLabel('Adresse e-mail', { exact: true }).fill(user)
   await page.getByLabel('Mot de passe', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
-  await expect(page.getByRole('heading', { name: 'Accès MCP' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connexion MCP' })).toBeVisible()
   await expect(page).toHaveURL(/\/compte\/parametres$/)
 })
 
-test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => {
+test('settings: create a token, copy the examples, rename it, revoke it', async ({ page }, info) => {
   await login(page)
   await page.goto('/compte/parametres')
   const name = `Agent ${uid()}`
@@ -858,12 +858,35 @@ test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => 
     })
   expect((await mcp()).status()).toBe(200)
 
+  // The examples carry the real URL and, right after the creation, the real token.
+  const url = await page.getByTestId('mcp-url').textContent()
+  expect(url).toMatch(/\/mcp$/)
+  for (const id of ['config-claude-code', 'config-json']) {
+    const text = await page.getByTestId(id).textContent()
+    expect(text).toContain(url!)
+    expect(text).toContain(`Bearer ${secret}`)
+  }
+  await page.getByRole('button', { name: 'Copier le token' }).click()
+  await expect(page.getByText('Token copié', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('settings-token.png'), fullPage: true })
+
+  // Rename it: the token keeps working.
+  const renamed = `${name} bis`
+  await page.getByRole('button', { name: `Renommer ${name}` }).click()
+  await page.getByLabel('Nouveau nom du token').fill(renamed)
+  await page.getByRole('button', { name: 'OK', exact: true }).click()
+  await expect(page.getByText(renamed, { exact: true })).toBeVisible()
+  expect((await mcp()).status()).toBe(200)
+  // After a reload the secret is gone from the examples.
+  await page.reload()
+  await expect(page.getByTestId('config-json')).toContainText('Bearer <token>')
+
   // The token's row: its name and its button (Révoquer, then Confirmer).
-  const row = page.getByTestId('token-row').filter({ has: page.getByText(name, { exact: true }) })
+  const row = page.getByTestId('token-row').filter({ has: page.getByText(renamed, { exact: true }) })
   await expect(row).toHaveCount(1)
   await row.getByRole('button', { name: 'Révoquer' }).click()
   await row.getByRole('button', { name: 'Confirmer' }).click()
-  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  await expect(page.getByText(renamed, { exact: true })).toHaveCount(0)
   expect((await mcp()).status()).toBe(401)
 })
 
