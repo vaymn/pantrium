@@ -59,10 +59,10 @@ async function submit() {
         <UFormField label="Nom" hint="facultatif"><UInput v-model="f.last_name" autocomplete="family-name" maxlength="80" class="w-full" /></UFormField>
       </div>
       <UFormField label="Mot de passe" required :error="tooShort ? `Au moins ${MIN} caractères.` : undefined" :help="tooShort ? undefined : `Au moins ${MIN} caractères. Une phrase de plusieurs mots est plus sûre et facile à retenir.`">
-        <UInput v-model="f.password" type="password" autocomplete="new-password" maxlength="128" class="w-full" />
+        <UInput v-model="f.password" type="password" autocomplete="new-password" class="w-full" />
       </UFormField>
       <UFormField label="Confirmation" required :error="mismatch ? 'Les deux mots de passe diffèrent.' : undefined">
-        <UInput v-model="f.confirm" type="password" autocomplete="new-password" maxlength="128" class="w-full" />
+        <UInput v-model="f.confirm" type="password" autocomplete="new-password" class="w-full" />
       </UFormField>
       <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
       <UButton type="submit" block :loading="busy" :disabled="!ready">Créer mon compte</UButton>

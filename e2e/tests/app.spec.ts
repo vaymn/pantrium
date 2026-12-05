@@ -859,7 +859,7 @@ test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => 
   expect((await mcp()).status()).toBe(200)
 
   // The token's row: its name and its button (Révoquer, then Confirmer).
-  const row = page.locator('div.justify-between').filter({ has: page.getByText(name, { exact: true }) })
+  const row = page.getByTestId('token-row').filter({ has: page.getByText(name, { exact: true }) })
   await expect(row).toHaveCount(1)
   await row.getByRole('button', { name: 'Révoquer' }).click()
   await row.getByRole('button', { name: 'Confirmer' }).click()
