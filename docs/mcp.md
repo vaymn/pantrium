@@ -25,6 +25,20 @@ claude mcp add --transport http pantrium http://pantrium.maison.lan/mcp \
   --header "Authorization: Bearer pnt_…"
 ```
 
+Client configuré par fichier JSON :
+
+```json
+{
+  "mcpServers": {
+    "pantrium": {
+      "type": "http",
+      "url": "http://pantrium.maison.lan/mcp",
+      "headers": { "Authorization": "Bearer pnt_…" }
+    }
+  }
+}
+```
+
 Tout client MCP qui permet d'ajouter un en-tête `Authorization` fonctionne de la même façon.
 
 **claude.ai (connecteurs personnalisés)** : à notre connaissance, l'interface de claude.ai ne permet pas

@@ -1207,6 +1207,17 @@ async fn tokens_are_renamed_by_their_owner_only(pool: PgPool) {
         .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    assert_eq!(
+        call(
+            &t,
+            "PATCH",
+            &format!("/tokens/{}", uuid::Uuid::new_v4()),
+            Some(json!({ "name": "x" }))
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     // The renamed token still works.
     let renamed = T {
         router: t.router.clone(),
