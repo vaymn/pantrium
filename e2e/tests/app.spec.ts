@@ -866,3 +866,67 @@ test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => 
   await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   expect((await mcp()).status()).toBe(401)
 })
+
+test('profile: names, measurements with a proposed recalculation, password', async ({ page }, info) => {
+  // A fresh account, so the password change does not affect the other tests.
+  const email = `profil-${uid()}@exemple.fr`
+  const first = 'une phrase assez longue'
+  await page.goto('/inscription')
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(email)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(first)
+  await page.getByLabel('Confirmation', { exact: true }).fill(first)
+  await page.getByRole('button', { name: 'Créer mon compte' }).click()
+  await expect(page).toHaveURL(/\/jour$/)
+
+  await page.goto('/compte/profil')
+  // No questionnaire yet: invited to fill it.
+  await expect(page.getByRole('link', { name: 'Remplir le questionnaire' })).toBeVisible()
+
+  // Names: shown in the menu instead of the address.
+  await page.getByLabel('Prénom').fill('Marie')
+  await page.getByLabel('Nom', { exact: true }).fill('Durand')
+  await page.getByRole('heading', { name: 'Identité' }).locator('..').locator('..').getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByText('Nom enregistré', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Marie Durand' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Measurements: answers saved through the API (as after the questionnaire), then edited here.
+  const answers = { sex: 'female', birth_year: 1990, height_cm: 165, weight_kg: 60, body: 'unknown', work: 'seated', walking: 'medium', logs_sport: true, aim: 'maintain' }
+  expect((await page.request.put('/api/profile/answers', { data: { answers } })).status()).toBe(200)
+  const before = await (await page.request.get('/api/goals')).json()
+  await page.reload()
+  await page.getByLabel('Taille (cm)').fill('180')
+  await page.getByRole('heading', { name: 'Mensurations' }).locator('..').locator('..').getByRole('button', { name: 'Enregistrer' }).click()
+  const proposal = page.getByTestId('proposal')
+  await expect(proposal.getByText('Objectifs recalculés')).toBeVisible()
+  // Saving the measurements did not change the goals.
+  expect(await (await page.request.get('/api/goals')).json()).toEqual(before)
+  await page.screenshot({ path: info.outputPath('profile.png'), fullPage: true })
+  await proposal.getByRole('button', { name: 'Appliquer' }).click()
+  await expect(page.getByText('Objectifs mis à jour', { exact: true })).toBeVisible()
+  const after = await (await page.request.get('/api/goals')).json()
+  expect(after.kcal).not.toBe(before.kcal)
+  expect((await (await page.request.get('/api/profile')).json()).answers.height_cm).toBe(180)
+
+  // Password: the current one is checked, then the new one logs in.
+  const second = 'une autre phrase longue'
+  const card = page.getByRole('heading', { name: 'Mot de passe' }).locator('..').locator('..')
+  await card.getByLabel('Mot de passe actuel').fill('pas le bon du tout')
+  await card.getByLabel('Nouveau mot de passe').fill(second)
+  await card.getByLabel('Confirmation').fill(second)
+  await card.getByRole('button', { name: 'Changer le mot de passe' }).click()
+  await expect(card.getByText('Mot de passe actuel incorrect.', { exact: true })).toBeVisible()
+  await card.getByLabel('Mot de passe actuel').fill(first)
+  await card.getByRole('button', { name: 'Changer le mot de passe' }).click()
+  await expect(page.getByText('Mot de passe changé', { exact: true })).toBeVisible()
+  // Still logged in here.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Identité' })).toBeVisible()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Se déconnecter' }).click()
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(email)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(second)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+})

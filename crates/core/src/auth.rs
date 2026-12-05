@@ -152,6 +152,9 @@ pub async fn set_password(pool: &PgPool, email: &str, password: &str) -> Result<
 pub struct User {
     pub id: Uuid,
     pub email: String,
+    /// Optional, separate from the login address.
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
 }
 
 pub struct Session {
@@ -165,12 +168,15 @@ pub struct Session {
 /// same time, for unknown or malformed addresses and wrong passwords).
 pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<Session>> {
     let email = email.trim().to_lowercase();
-    let row: Option<(Uuid, String, Option<String>)> =
-        sqlx::query_as("SELECT id, email, password_hash FROM users WHERE email = $1")
-            .bind(&email)
-            .fetch_optional(pool)
-            .await?;
-    let Some((id, email, Some(hash))) = row else {
+    #[allow(clippy::type_complexity)]
+    let row: Option<(Uuid, String, Option<String>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT id, email, password_hash, first_name, last_name FROM users WHERE email = $1",
+        )
+        .bind(&email)
+        .fetch_optional(pool)
+        .await?;
+    let Some((id, email, Some(hash), first_name, last_name)) = row else {
         // Spend the same time as a real check so unknown addresses are not detectable.
         let _ = verify_blocking(password, &DUMMY_HASH).await;
         return Ok(None);
@@ -179,7 +185,13 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
         return Ok(None);
     }
     let mut conn = pool.acquire().await?;
-    Ok(Some(new_session(&mut conn, User { id, email }).await?))
+    let user = User {
+        id,
+        email,
+        first_name,
+        last_name,
+    };
+    Ok(Some(new_session(&mut conn, user).await?))
 }
 
 /// Opens a new session (a fresh random secret every time: never reused). Takes a connection so
@@ -279,14 +291,104 @@ pub async fn signup(pool: &PgPool, a: &ValidAccount) -> Result<Session> {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let session = new_session(&mut tx, User { id, email }).await?;
+    let user = User {
+        id,
+        email,
+        first_name: first.clone(),
+        last_name: last.clone(),
+    };
+    let session = new_session(&mut tx, user).await?;
     tx.commit().await?;
     Ok(session)
 }
 
+/// Names to change: absent = unchanged; `null` or empty = cleared.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamesPatch {
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    pub first_name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "crate::model::nullable")]
+    pub last_name: Option<Option<String>>,
+}
+
+/// Changes the first and last name; returns the updated user.
+pub async fn update_names(pool: &PgPool, user: Uuid, p: NamesPatch) -> Result<User> {
+    let first = p.first_name.map(|n| clean_name(n.as_deref())).transpose()?;
+    let last = p.last_name.map(|n| clean_name(n.as_deref())).transpose()?;
+    sqlx::query_as(
+        "UPDATE users SET
+            first_name = CASE WHEN $2 THEN $3 ELSE first_name END,
+            last_name = CASE WHEN $4 THEN $5 ELSE last_name END
+         WHERE id = $1 RETURNING id, email, first_name, last_name",
+    )
+    .bind(user)
+    .bind(first.is_some())
+    .bind(first.flatten())
+    .bind(last.is_some())
+    .bind(last.flatten())
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::NotFound)
+}
+
+/// Why a password change was refused, so the caller can throttle wrong current passwords.
+pub enum PasswordChange {
+    Done,
+    WrongCurrent,
+}
+
+/// Changes the password after checking the current one. Every other browser session of the
+/// user is closed; `keep` (the caller's own session secret, if any) stays open. API tokens are
+/// left alone: they survive password changes by design.
+pub async fn change_password(
+    pool: &PgPool,
+    user: Uuid,
+    current: &str,
+    new: &str,
+    keep: Option<&str>,
+) -> Result<PasswordChange> {
+    let (email, hash): (String, Option<String>) =
+        sqlx::query_as("SELECT email, password_hash FROM users WHERE id = $1")
+            .bind(user)
+            .fetch_optional(pool)
+            .await?
+            .ok_or(Error::NotFound)?;
+    let ok = match &hash {
+        Some(h) => verify_blocking(current, h).await,
+        None => {
+            let _ = verify_blocking(current, &DUMMY_HASH).await;
+            false
+        }
+    };
+    if !ok {
+        return Ok(PasswordChange::WrongCurrent);
+    }
+    check_password(new, &email)?;
+    let p = new.to_string();
+    let hash = tokio::task::spawn_blocking(move || hash_password(&p))
+        .await
+        .map_err(|e| Error::Internal(format!("password hashing task: {e}")))??;
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(user)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM sessions WHERE user_id = $1 AND ($2::bytea IS NULL OR token_hash <> $2)",
+    )
+    .bind(user)
+    .bind(keep.map(digest))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(PasswordChange::Done)
+}
+
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<User>> {
     Ok(sqlx::query_as(
-        "SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+        "SELECT u.id, u.email, u.first_name, u.last_name FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )
     .bind(digest(token))
@@ -373,7 +475,7 @@ pub async fn token_user(pool: &PgPool, secret: &str) -> Result<Option<User>> {
     }
     Ok(sqlx::query_as(
         "UPDATE api_tokens t SET last_used_at = now() FROM users u
-         WHERE t.token_hash = $1 AND u.id = t.user_id RETURNING u.id, u.email",
+         WHERE t.token_hash = $1 AND u.id = t.user_id RETURNING u.id, u.email, u.first_name, u.last_name",
     )
     .bind(digest(secret))
     .fetch_optional(pool)

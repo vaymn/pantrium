@@ -889,3 +889,276 @@ async fn auth_writes_only_accept_json(pool: PgPool) {
         assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE, "{uri}");
     }
 }
+
+/// Logs `email` in through the API and returns the session cookie (`name=value`).
+async fn session_cookie(t: &T, email: &str, password: &str) -> String {
+    let anon = T {
+        router: t.router.clone(),
+        auth: None,
+        cookie: None,
+    };
+    let res = raw(
+        &anon,
+        "POST",
+        "/auth/login",
+        Some(json!({ "email": email, "password": password })),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    res.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn names_are_patched(pool: PgPool) {
+    let t = app(pool).await;
+    let (st, me) = call(&t, "GET", "/auth/me", None).await;
+    assert_eq!((st, &me["first_name"]), (StatusCode::OK, &Value::Null));
+    let (st, me) = call(
+        &t,
+        "PATCH",
+        "/auth/me",
+        Some(json!({ "first_name": "  Marie ", "last_name": "Durand" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{me}");
+    assert_eq!(
+        (me["first_name"].as_str(), me["last_name"].as_str()),
+        (Some("Marie"), Some("Durand"))
+    );
+    // Absent = unchanged, null or empty = cleared; the login address never changes here.
+    let (_, me) = call(&t, "PATCH", "/auth/me", Some(json!({ "last_name": "" }))).await;
+    assert_eq!(
+        (me["first_name"].as_str(), &me["last_name"]),
+        (Some("Marie"), &Value::Null)
+    );
+    let (_, me) = call(&t, "PATCH", "/auth/me", Some(json!({ "first_name": null }))).await;
+    assert_eq!(me["first_name"], Value::Null);
+    assert_eq!(me["email"], "test@exemple.fr");
+    let (st, _) = call(
+        &t,
+        "PATCH",
+        "/auth/me",
+        Some(json!({ "email": "autre@exemple.fr" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = call(
+        &t,
+        "PATCH",
+        "/auth/me",
+        Some(json!({ "first_name": "a".repeat(81) })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn password_change_closes_other_sessions_only(pool: PgPool) {
+    let t = app(pool).await;
+    // Two browser sessions; the change is made from the first one.
+    let mine = session_cookie(&t, "test@exemple.fr", "mot de passe test").await;
+    let other = session_cookie(&t, "test@exemple.fr", "mot de passe test").await;
+    let as_cookie = |c: &str| T {
+        router: t.router.clone(),
+        auth: None,
+        cookie: Some(c.to_string()),
+    };
+    let me = as_cookie(&mine);
+
+    let (st, e) = call(
+        &me,
+        "POST",
+        "/auth/password",
+        Some(json!({ "current": "pas le bon", "new": "une nouvelle phrase longue" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["error"].as_str().unwrap().contains("actuel incorrect"));
+    let (st, e) = call(
+        &me,
+        "POST",
+        "/auth/password",
+        Some(json!({ "current": "mot de passe test", "new": "qwertyuiop" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["error"].as_str().unwrap().contains("facile à deviner"));
+    // Nothing changed yet: the other session still works.
+    assert_eq!(
+        call(&as_cookie(&other), "GET", "/auth/me", None).await.0,
+        StatusCode::OK
+    );
+
+    let (st, _) = call(
+        &me,
+        "POST",
+        "/auth/password",
+        Some(json!({ "current": "mot de passe test", "new": "une nouvelle phrase longue" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(call(&me, "GET", "/auth/me", None).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&as_cookie(&other), "GET", "/auth/me", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // The API token still works; the new password logs in, the old one no longer.
+    assert_eq!(call(&t, "GET", "/auth/me", None).await.0, StatusCode::OK);
+    session_cookie(&t, "test@exemple.fr", "une nouvelle phrase longue").await;
+    let anon = T {
+        router: t.router.clone(),
+        auth: None,
+        cookie: None,
+    };
+    let (st, _) = call(
+        &anon,
+        "POST",
+        "/auth/login",
+        Some(json!({ "email": "test@exemple.fr", "password": "mot de passe test" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn answers_are_saved_without_changing_goals(pool: PgPool) {
+    let t = app(pool).await;
+    let answers = json!({
+        "sex": "female", "birth_year": 1990, "height_cm": 165, "weight_kg": 60, "body": "unknown",
+        "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain"
+    });
+    let (_, before) = call(&t, "GET", "/goals", None).await;
+    let (st, p) = call(
+        &t,
+        "PUT",
+        "/profile/answers",
+        Some(json!({ "answers": answers })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["answers"]["height_cm"], 165.0);
+    assert_eq!(call(&t, "GET", "/goals", None).await.1, before);
+
+    // With a weigh-in, the saved weight is the goals' one (the trend), not the typed one.
+    let (st, _) = call(&t, "POST", "/weights", Some(json!({ "kg": 58.4 }))).await;
+    assert!(st.is_success(), "{st}");
+    let (_, p) = call(
+        &t,
+        "PUT",
+        "/profile/answers",
+        Some(json!({ "answers": answers })),
+    )
+    .await;
+    assert_eq!(p["answers"]["weight_kg"], 58.4);
+    // Invalid answers are refused, nothing saved.
+    let mut bad = answers.clone();
+    bad["height_cm"] = json!(20);
+    let (st, _) = call(
+        &t,
+        "PUT",
+        "/profile/answers",
+        Some(json!({ "answers": bad })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&t, "GET", "/profile", None).await.1["answers"]["height_cm"],
+        165.0
+    );
+}
+
+/// Wrong current passwords are throttled under their own key: the caller's IP gets blocked,
+/// but the account can still log in from elsewhere.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn password_change_is_throttled_apart_from_login(pool: PgPool) {
+    pantrium_core::auth::set_password(&pool, "test@exemple.fr", "mot de passe test")
+        .await
+        .unwrap();
+    let router = build_app(
+        AppState {
+            trust_proxy: true,
+            ..state(pool)
+        },
+        None,
+    );
+    let send = |uri: &str, ip: &str, cookie: Option<&str>, body: Value| {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", ip);
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        router
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+    };
+    let login = |ip: &'static str| {
+        send(
+            "/api/auth/login",
+            ip,
+            None,
+            json!({ "email": "test@exemple.fr", "password": "mot de passe test" }),
+        )
+    };
+    let res = login("10.0.0.1").await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let cookie = res.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let change = |current: &str| {
+        send(
+            "/api/auth/password",
+            "10.0.0.1",
+            Some(&cookie),
+            json!({ "current": current, "new": "une nouvelle phrase longue" }),
+        )
+    };
+    let mut blocked = false;
+    for _ in 0..10 {
+        let st = change("pas le bon").await.unwrap().status();
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            blocked = true;
+            break;
+        }
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(blocked, "wrong current passwords are never throttled");
+    // Even the right one is refused while blocked.
+    assert_eq!(
+        change("mot de passe test").await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // The account itself is not locked: even past the per-account login limit (20 failures),
+    // spread over addresses so that none of them is blocked, logging in still works with the
+    // unchanged password.
+    for i in 0..25 {
+        let st = send(
+            "/api/auth/password",
+            &format!("10.0.1.{i}"),
+            Some(&cookie),
+            json!({ "current": "pas le bon", "new": "une nouvelle phrase longue" }),
+        )
+        .await
+        .unwrap()
+        .status();
+        // Password changes for this account end up blocked themselves: that is fine.
+        assert!(
+            st == StatusCode::UNPROCESSABLE_ENTITY || st == StatusCode::TOO_MANY_REQUESTS,
+            "{st}"
+        );
+    }
+    assert_eq!(login("10.0.0.2").await.unwrap().status(), StatusCode::OK);
+}

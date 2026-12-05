@@ -152,7 +152,9 @@ export type DishPatch = Partial<Macros & { name: string; description: string; po
   default_slot?: Slot | null
 }
 
-export interface User { id: string; email: string }
+export interface User { id: string; email: string; first_name: string | null; last_name: string | null }
+/** "Marie Durand", or the address when no name is set. */
+export const displayName = (u: User) => [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email
 export interface ApiToken { id: string; name: string; created_at: string; last_used_at: string | null }
 
 export interface NewMeal extends Macros {
@@ -243,6 +245,8 @@ export const api = {
   login: (email: string, password: string) => req<User>('POST', '/auth/login', { email, password }),
   signup: (a: { email: string; password: string; first_name?: string; last_name?: string }) => req<User>('POST', '/auth/signup', a),
   authConfig: () => req<{ signup: boolean }>('GET', '/auth/config'),
+  updateMe: (p: { first_name?: string | null; last_name?: string | null }) => req<User>('PATCH', '/auth/me', p),
+  changePassword: (current: string, next: string) => req<{ ok: boolean }>('POST', '/auth/password', { current, new: next }),
   logout: () => req<void>('POST', '/auth/logout'),
   tokens: () => req<ApiToken[]>('GET', '/tokens'),
   createToken: (name: string) => req<ApiToken & { secret: string }>('POST', '/tokens', { name }),
@@ -257,6 +261,7 @@ export const api = {
   estimate: (a: Answers) => req<Estimate>('POST', '/profile/estimate', a),
   applyProfile: (p: Macros & { answers: Answers }) => req<Goals>('POST', '/profile/apply', p),
   dismissProfile: () => req<Profile>('POST', '/profile/dismiss'),
+  saveAnswers: (answers: Answers) => req<Profile>('PUT', '/profile/answers', { answers }),
   weights: (from: string, to: string) => req<WeightPoint[]>('GET', `/weights?from=${from}&to=${to}`),
   logWeight: (w: { day: string; kg: number; note: string | null }) => req<Omit<WeightPoint, 'trend'>>('POST', '/weights', w),
   deleteWeight: (day: string) => req<void>('DELETE', `/weights/${day}`),

@@ -13,6 +13,9 @@ declare module 'vue' {
   export interface GlobalComponents {
     CookingMode: typeof import('./src/components/CookingMode.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
+    IdentityCard: typeof import('./src/components/account/IdentityCard.vue')['default']
+    MeasurementsCard: typeof import('./src/components/account/MeasurementsCard.vue')['default']
+    PasswordCard: typeof import('./src/components/account/PasswordCard.vue')['default']
     ProfilePanel: typeof import('./src/components/account/ProfilePanel.vue')['default']
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

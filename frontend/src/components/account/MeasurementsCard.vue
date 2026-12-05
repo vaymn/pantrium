@@ -1,0 +1,165 @@
+<script setup lang="ts">
+// Measurements (#140): the questionnaire's answers about the body, edited without redoing it.
+// Saving keeps the goals; a recalculation is then proposed and only applied on request. The
+// weight is the weigh-in trend, changed by logging a weigh-in (one source for the weight).
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useToast } from '@nuxt/ui/composables/useToast'
+import { api, type Answers, type Estimate, type Goals } from '../../api'
+import { changed, revision } from '../../composables/revision'
+import { useSheet } from '../../composables/sheets'
+import { now } from '../../composables/today'
+import { fmt, fmt1 } from '../../format'
+import { num, valid } from '../../numbers'
+import { bodyItems, sexItems } from '../../onboarding'
+import WeightSheet from '../../sheets/WeightSheet.vue'
+
+const toast = useToast()
+const answers = ref<Answers | null>(null)
+const goals = ref<Goals | null>(null)
+const loaded = ref(false)
+const error = ref('')
+// Fields as typed (numbers may be '' while editing).
+const f = reactive({ sex: 'male' as Answers['sex'], birth_year: '' as number | '', height_cm: '' as number | '', body: 'unknown' as Answers['body'], body_fat_pct: '' as number | '' })
+
+async function load() {
+  try {
+    const [p, g] = await Promise.all([api.profile(), api.goals()])
+    answers.value = p.answers
+    goals.value = g
+    if (p.answers) Object.assign(f, { sex: p.answers.sex, birth_year: p.answers.birth_year, height_cm: p.answers.height_cm, body: p.answers.body, body_fat_pct: p.answers.body_fat_pct ?? '' })
+    error.value = ''
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Échec du chargement.'
+  } finally {
+    loaded.value = true
+  }
+}
+onMounted(load)
+// Changed elsewhere (questionnaire redone, weigh-in, goals): the answers saved later start from
+// the latest ones, so fields this card does not show are not overwritten; the fields being
+// typed are left alone.
+watch(revision, () =>
+  Promise.all([api.profile(), api.goals()])
+    .then(([p, g]) => {
+      answers.value = p.answers
+      goals.value = g
+    })
+    .catch(() => {}),
+)
+
+const weight = computed(() => goals.value?.weight_kg ?? answers.value?.weight_kg ?? null)
+const weighing = useSheet(false)
+
+// After saving: the goals computed from the new answers, to apply or not.
+const proposal = ref<{ answers: Answers; estimate: Estimate } | null>(null)
+const busy = ref(false)
+
+async function save() {
+  if (!answers.value) return
+  const fat = f.body_fat_pct === '' ? null : num(f.body_fat_pct)
+  const [birth, height] = [f.birth_year, f.height_cm].map(num)
+  if (!valid(birth) || !valid(height) || (fat !== null && !valid(fat))) {
+    error.value = 'Vérifie l’année de naissance, la taille et la masse grasse.'
+    return
+  }
+  busy.value = true
+  error.value = ''
+  proposal.value = null
+  try {
+    const next: Answers = { ...answers.value, sex: f.sex, birth_year: birth!, height_cm: height!, body: f.body, body_fat_pct: fat }
+    const saved = await api.saveAnswers(next)
+    answers.value = saved.answers
+    const estimate = await api.estimate(saved.answers!)
+    proposal.value = { answers: saved.answers!, estimate }
+    toast.add({ title: 'Mensurations enregistrées', icon: 'i-iconoir-check-circle', color: 'success' })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
+  } finally {
+    busy.value = false
+  }
+}
+
+const rows = computed(() => {
+  const e = proposal.value?.estimate
+  const g = goals.value
+  if (!e || !g) return []
+  return [
+    { label: 'Calories', unit: 'kcal', now: g.kcal, next: e.kcal },
+    { label: 'Protéines', unit: 'g', now: g.protein, next: e.protein },
+    { label: 'Glucides', unit: 'g', now: g.carbs, next: e.carbs },
+    { label: 'Lipides', unit: 'g', now: g.fat, next: e.fat },
+  ]
+})
+const same = computed(() => rows.value.every((r) => Math.round(r.now) === Math.round(r.next)))
+
+async function apply() {
+  const p = proposal.value
+  if (!p) return
+  busy.value = true
+  try {
+    const { kcal, protein, carbs, fat } = p.estimate
+    goals.value = await api.applyProfile({ answers: p.answers, kcal, protein, carbs, fat })
+    proposal.value = null
+    changed()
+    toast.add({ title: 'Objectifs mis à jour', icon: 'i-iconoir-check-circle', color: 'success' })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
+  } finally {
+    busy.value = false
+  }
+}
+function weighed() {
+  weighing.value = false
+  changed()
+}
+</script>
+
+<template>
+  <UCard>
+    <template #header><h2 class="font-bold text-highlighted">Mensurations</h2></template>
+    <p v-if="!loaded" class="text-sm text-muted">Chargement…</p>
+    <div v-else-if="!answers" class="flex flex-col items-start gap-3">
+      <p class="text-sm text-muted">Le questionnaire n'a pas encore été rempli : il demande tes mensurations et ton activité pour te proposer des objectifs.</p>
+      <UButton to="/objectifs/questionnaire" icon="i-iconoir-list">Remplir le questionnaire</UButton>
+    </div>
+    <form v-else class="flex flex-col gap-4" @submit.prevent="save">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <UFormField label="Sexe" class="col-span-2 sm:col-span-1"><USelect v-model="f.sex" :items="sexItems" class="w-full" /></UFormField>
+        <UFormField label="Année de naissance"><UInput v-model="f.birth_year" type="number" inputmode="numeric" class="w-full" /></UFormField>
+        <UFormField label="Taille (cm)"><UInput v-model="f.height_cm" type="number" inputmode="numeric" class="w-full" /></UFormField>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <UFormField label="Silhouette"><USelect v-model="f.body" :items="bodyItems" class="w-full" /></UFormField>
+        <UFormField label="Masse grasse (%)" hint="facultatif"><UInput v-model="f.body_fat_pct" type="number" inputmode="decimal" step="0.1" class="w-full" /></UFormField>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-elevated/50 px-3 py-2">
+        <div>
+          <p class="text-sm text-muted">Poids (tendance des pesées)</p>
+          <p class="font-bold text-highlighted num">{{ weight !== null ? `${fmt1(weight)} kg` : '–' }}</p>
+        </div>
+        <UButton variant="ghost" icon="i-iconoir-scale-frame-enlarge" @click="weighing = true">Noter mon poids</UButton>
+      </div>
+      <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
+      <UButton type="submit" variant="soft" class="self-start" :loading="busy">Enregistrer</UButton>
+    </form>
+
+    <div v-if="proposal" class="mt-4 flex flex-col gap-3 border-t border-default pt-4" data-testid="proposal">
+      <p class="font-semibold text-highlighted">{{ same ? 'Tes objectifs restent adaptés.' : 'Objectifs recalculés avec ces mensurations' }}</p>
+      <div v-if="!same" class="goalcmp text-sm">
+        <span />
+        <span class="text-muted">Actuel</span>
+        <span class="text-muted">Proposé</span>
+        <template v-for="r in rows" :key="r.label">
+          <span>{{ r.label }}</span>
+          <span class="num text-muted">{{ fmt(r.now) }} {{ r.unit }}</span>
+          <span class="num font-bold text-highlighted">{{ fmt(r.next) }} {{ r.unit }}</span>
+        </template>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <UButton v-if="!same" icon="i-iconoir-check" :loading="busy" @click="apply">Appliquer</UButton>
+        <UButton variant="ghost" color="neutral" @click="proposal = null">{{ same ? 'Fermer' : 'Garder mes objectifs' }}</UButton>
+      </div>
+    </div>
+  </UCard>
+  <WeightSheet v-if="weighing" :day="now" :kg="weight" @close="weighing = false" @saved="weighed" />
+</template>

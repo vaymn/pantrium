@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Profile: the goals and the questionnaire (#139). Names, measurements and password come with #140.
+// Profile (#139, #140): name, measurements, goals and password.
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type Goals } from '../../api'
@@ -7,6 +7,9 @@ import { changed, revision } from '../../composables/revision'
 import { useSheet } from '../../composables/sheets'
 import { fmt } from '../../format'
 import GoalsSheet from '../../sheets/GoalsSheet.vue'
+import IdentityCard from './IdentityCard.vue'
+import MeasurementsCard from './MeasurementsCard.vue'
+import PasswordCard from './PasswordCard.vue'
 
 const router = useRouter()
 const goals = ref<Goals | null>(null)
@@ -30,6 +33,8 @@ function questionnaire() {
 </script>
 
 <template>
+  <IdentityCard />
+  <MeasurementsCard />
   <UCard>
     <template #header><h2 class="font-bold text-highlighted">Objectifs</h2></template>
     <div class="flex flex-col gap-4">
@@ -46,5 +51,6 @@ function questionnaire() {
       </div>
     </div>
   </UCard>
+  <PasswordCard />
   <GoalsSheet v-if="editing" @close="editing = false" @saved="editing = false; changed()" @questionnaire="questionnaire" />
 </template>
