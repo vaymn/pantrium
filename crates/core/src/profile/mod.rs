@@ -59,11 +59,14 @@ pub async fn save_answers(
     mut answers: Answers,
     today: NaiveDate,
 ) -> Result<Profile> {
-    let weight: Option<f64> = sqlx::query_scalar("SELECT weight_kg FROM goals WHERE user_id = $1")
-        .bind(user)
-        .fetch_optional(pool)
-        .await?
-        .flatten();
+    // One transaction: the weight read is the one saved, even if a weigh-in comes in between.
+    let mut tx = pool.begin().await?;
+    let weight: Option<f64> =
+        sqlx::query_scalar("SELECT weight_kg FROM goals WHERE user_id = $1 FOR SHARE")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
     if let Some(w) = weight {
         answers.weight_kg = w;
     }
@@ -74,8 +77,9 @@ pub async fn save_answers(
     )
     .bind(user)
     .bind(sqlx::types::Json(&answers))
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     get(pool, user).await
 }
 

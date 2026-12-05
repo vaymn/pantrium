@@ -240,8 +240,11 @@ pub async fn change_password(
         peer.map(|Extension(ConnectInfo(p))| p),
         s.trust_proxy,
     );
+    // Its own key: wrong current passwords typed from a stolen session must not lock the
+    // real user out of logging in.
+    let key = format!("password-change:{}", u.email);
     s.login_limiter
-        .check(&ip, &u.email)
+        .check(&ip, &key)
         .map_err(ApiError::TooManyAttempts)?;
     let keep = cookie(&headers, SESSION_COOKIE);
     let r = {
@@ -250,18 +253,18 @@ pub async fn change_password(
             .checks
             .acquire()
             .await
-            .map_err(|_| ApiError::Unauthorized)?;
+            .map_err(|_| pantrium_core::Error::Internal("login semaphore closed".into()))?;
         auth::change_password(&s.pool, u.id, &b.current, &b.new, keep).await?
     };
     match r {
         auth::PasswordChange::WrongCurrent => {
-            s.login_limiter.failure(&ip, &u.email);
+            s.login_limiter.failure(&ip, &key);
             Err(ApiError::Core(pantrium_core::Error::Validation(
                 "Mot de passe actuel incorrect.".into(),
             )))
         }
         auth::PasswordChange::Done => {
-            s.login_limiter.success(&ip, &u.email);
+            s.login_limiter.success(&ip, &key);
             tracing::info!(user = %u.id, "password changed");
             Ok(Json(serde_json::json!({ "ok": true })))
         }

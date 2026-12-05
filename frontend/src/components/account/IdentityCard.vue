@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // First and last name, separate from the login address (#140).
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api } from '../../api'
 import { user } from '../../composables/session'
 
 const toast = useToast()
-const f = ref({ first_name: user.value?.first_name ?? '', last_name: user.value?.last_name ?? '' })
+const f = ref({ first_name: '', last_name: '' })
+// Follows the session user (loaded later, or changed elsewhere).
+watch(user, (u) => (f.value = { first_name: u?.first_name ?? '', last_name: u?.last_name ?? '' }), { immediate: true })
 const error = ref('')
 const busy = ref(false)
 

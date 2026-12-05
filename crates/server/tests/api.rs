@@ -1072,3 +1072,93 @@ async fn answers_are_saved_without_changing_goals(pool: PgPool) {
         165.0
     );
 }
+
+/// Wrong current passwords are throttled under their own key: the caller's IP gets blocked,
+/// but the account can still log in from elsewhere.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn password_change_is_throttled_apart_from_login(pool: PgPool) {
+    pantrium_core::auth::set_password(&pool, "test@exemple.fr", "mot de passe test")
+        .await
+        .unwrap();
+    let router = build_app(
+        AppState {
+            trust_proxy: true,
+            ..state(pool)
+        },
+        None,
+    );
+    let send = |uri: &str, ip: &str, cookie: Option<&str>, body: Value| {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", ip);
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        router
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+    };
+    let login = |ip: &'static str| {
+        send(
+            "/api/auth/login",
+            ip,
+            None,
+            json!({ "email": "test@exemple.fr", "password": "mot de passe test" }),
+        )
+    };
+    let res = login("10.0.0.1").await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let cookie = res.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let change = |current: &str| {
+        send(
+            "/api/auth/password",
+            "10.0.0.1",
+            Some(&cookie),
+            json!({ "current": current, "new": "une nouvelle phrase longue" }),
+        )
+    };
+    let mut blocked = false;
+    for _ in 0..10 {
+        let st = change("pas le bon").await.unwrap().status();
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            blocked = true;
+            break;
+        }
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(blocked, "wrong current passwords are never throttled");
+    // Even the right one is refused while blocked.
+    assert_eq!(
+        change("mot de passe test").await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // The account itself is not locked: even past the per-account login limit (20 failures),
+    // spread over addresses so that none of them is blocked, logging in still works with the
+    // unchanged password.
+    for i in 0..25 {
+        let st = send(
+            "/api/auth/password",
+            &format!("10.0.1.{i}"),
+            Some(&cookie),
+            json!({ "current": "pas le bon", "new": "une nouvelle phrase longue" }),
+        )
+        .await
+        .unwrap()
+        .status();
+        // Password changes for this account end up blocked themselves: that is fine.
+        assert!(
+            st == StatusCode::UNPROCESSABLE_ENTITY || st == StatusCode::TOO_MANY_REQUESTS,
+            "{st}"
+        );
+    }
+    assert_eq!(login("10.0.0.2").await.unwrap().status(), StatusCode::OK);
+}
