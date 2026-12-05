@@ -791,7 +791,7 @@ async fn signup_flow(pool: PgPool) {
     )
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(err["error"].as_str().unwrap().contains("trop courant"));
+    assert!(err["error"].as_str().unwrap().contains("facile à deviner"));
     // Unknown fields are refused.
     let (st, _) = call(
         &t,

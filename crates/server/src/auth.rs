@@ -194,7 +194,7 @@ pub async fn signup(
             .checks
             .acquire()
             .await
-            .map_err(|_| ApiError::Unauthorized)?;
+            .map_err(|_| pantrium_core::Error::Internal("login semaphore closed".into()))?;
         auth::signup(&s.pool, &a).await?
     };
     tracing::info!(user = %session.user.id, "account created");

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Settings: how to connect an agent through MCP, and the API tokens (moved from the menu, #139).
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { api, type ApiToken } from '../../api'
+import { revision } from '../../composables/revision'
 
 const tokens = ref<ApiToken[]>([])
 const name = ref('Claude')
@@ -14,11 +15,13 @@ const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString('fr-FR', {
 async function refresh() {
   try {
     tokens.value = await api.tokens()
+    error.value = ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec.'
   }
 }
 onMounted(refresh)
+watch(revision, refresh)
 
 async function create() {
   error.value = ''
@@ -32,7 +35,9 @@ async function create() {
 async function revoke(t: ApiToken) {
   if (confirmId.value !== t.id) {
     confirmId.value = t.id
-    setTimeout(() => (confirmId.value = null), 3000)
+    setTimeout(() => {
+      if (confirmId.value === t.id) confirmId.value = null
+    }, 3000)
     return
   }
   confirmId.value = null
@@ -51,7 +56,7 @@ async function revoke(t: ApiToken) {
     <template #header><h2 class="font-bold text-highlighted">Accès MCP</h2></template>
     <div class="flex flex-col gap-3">
       <p class="text-sm text-muted">URL du serveur MCP : <code class="break-all">{{ mcpUrl }}</code>, avec l'en-tête <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-      <div v-for="t in tokens" :key="t.id" class="flex items-center justify-between gap-3">
+      <div v-for="t in tokens" :key="t.id" data-testid="token-row" class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="font-bold text-highlighted">{{ t.name }}</div>
           <div class="text-xs text-muted num">créé le {{ fmtDate(t.created_at) }} · dernier usage : {{ fmtDate(t.last_used_at) }}</div>

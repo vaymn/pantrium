@@ -770,11 +770,11 @@ test('signup: from the login page to the day view, with the questionnaire offere
   const email = `nouveau-${uid()}@exemple.fr`
   await page.getByLabel('Adresse e-mail', { exact: true }).fill(email)
   await page.getByLabel('Prénom').fill('Marie')
-  // A common password is refused by the server, with its message.
+  // A guessable password is refused by the server, with its message.
   await page.getByLabel('Mot de passe', { exact: true }).fill('qwertyuiop')
   await page.getByLabel('Confirmation', { exact: true }).fill('qwertyuiop')
   await page.getByRole('button', { name: 'Créer mon compte' }).click()
-  await expect(page.getByText('trop courant')).toBeVisible()
+  await expect(page.getByText('facile à deviner')).toBeVisible()
   await page.screenshot({ path: info.outputPath('signup.png'), fullPage: true })
 
   await page.getByLabel('Mot de passe', { exact: true }).fill('une phrase assez longue')
@@ -859,7 +859,7 @@ test('settings: create a token, use it on /mcp, revoke it', async ({ page }) => 
   expect((await mcp()).status()).toBe(200)
 
   // The token's row: its name and its button (Révoquer, then Confirmer).
-  const row = page.locator('div.justify-between').filter({ has: page.getByText(name, { exact: true }) })
+  const row = page.getByTestId('token-row').filter({ has: page.getByText(name, { exact: true }) })
   await expect(row).toHaveCount(1)
   await row.getByRole('button', { name: 'Révoquer' }).click()
   await row.getByRole('button', { name: 'Confirmer' }).click()

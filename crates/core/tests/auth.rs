@@ -229,12 +229,27 @@ fn password_rules() {
     assert!(auth::check_password("une phrase assez longue", email).is_ok());
     // Length: 10 to 128 characters (counted as characters, not bytes).
     assert!(auth::check_password("123456789", email).is_err());
-    assert!(auth::check_password("éàèùçéàèùç", email).is_ok());
-    assert!(auth::check_password(&"a".repeat(129), email).is_err());
-    assert!(auth::check_password(&"ab".repeat(64), email).is_ok());
-    // Common passwords, whatever the case.
-    for common in ["1234567890", "qwertyuiop", "QwertyUiop", "basketball"] {
-        assert!(auth::check_password(common, email).is_err(), "{common}");
+    assert!(auth::check_password("ç€ù§ëïôÿæœ", email).is_ok());
+    // No repeating pattern, so only the length decides.
+    let long = |n: usize| -> String {
+        (0..n)
+            .map(|i| char::from(b'!' + ((i * 7 + i / 13) % 94) as u8))
+            .collect()
+    };
+    assert!(auth::check_password(&long(128), email).is_ok());
+    assert!(auth::check_password(&long(129), email).is_err());
+    // Easy to guess (zxcvbn): common passwords whatever the case, keyboard walks, a word plus
+    // digits, a variation of the address.
+    for weak in [
+        "1234567890",
+        "qwertyuiop",
+        "QwertyUiop",
+        "basketball",
+        "azerty1234",
+        "default1234",
+        "marie.durand2024",
+    ] {
+        assert!(auth::check_password(weak, email).is_err(), "{weak}");
     }
     // Not the address, nor its local part.
     assert!(auth::check_password("Marie.Durand@exemple.fr", email).is_err());
