@@ -87,6 +87,8 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
         trust_proxy,
         allowed_hosts,
         login_limiter: Default::default(),
+        signup: std::env::var("PANTRIUM_SIGNUP").map_or(true, |v| v != "false"),
+        signup_limiter: Default::default(),
     };
 
     let app = app(state, Some(&static_dir)).layer(tower_http::trace::TraceLayer::new_for_http());
