@@ -13,9 +13,11 @@ declare module 'vue' {
   export interface GlobalComponents {
     CookingMode: typeof import('./src/components/CookingMode.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
+    ProfilePanel: typeof import('./src/components/account/ProfilePanel.vue')['default']
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SettingsPanel: typeof import('./src/components/account/SettingsPanel.vue')['default']
     SummaryCard: typeof import('./src/components/SummaryCard.vue')['default']
     UAlert: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/Alert.vue')['default']
     UApp: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/App.vue')['default']
