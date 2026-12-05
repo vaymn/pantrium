@@ -50,6 +50,35 @@ pub async fn dismiss(pool: &PgPool, user: Uuid) -> Result<Profile> {
     get(pool, user).await
 }
 
+/// Saves the answers without touching the goals (the profile page; a recalculation is then
+/// proposed through `estimate` and only `apply` changes the goals). The weight is the goals'
+/// one when known, since it follows the weigh-ins: the profile never becomes a second source.
+pub async fn save_answers(
+    pool: &PgPool,
+    user: Uuid,
+    mut answers: Answers,
+    today: NaiveDate,
+) -> Result<Profile> {
+    let weight: Option<f64> = sqlx::query_scalar("SELECT weight_kg FROM goals WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(pool)
+        .await?
+        .flatten();
+    if let Some(w) = weight {
+        answers.weight_kg = w;
+    }
+    estimate(&answers, today)?;
+    sqlx::query(
+        "INSERT INTO profiles (user_id, answers, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (user_id) DO UPDATE SET answers = $2, updated_at = now()",
+    )
+    .bind(user)
+    .bind(sqlx::types::Json(&answers))
+    .execute(pool)
+    .await?;
+    get(pool, user).await
+}
+
 /// What the user saves after reviewing the proposal: the answers, and the goals they kept
 /// (possibly edited by hand).
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

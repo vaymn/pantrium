@@ -16,6 +16,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/profile/estimate", post(estimate_profile))
         .route("/profile/apply", post(apply_profile))
         .route("/profile/dismiss", post(dismiss_profile))
+        .route("/profile/answers", axum::routing::put(save_answers))
 }
 
 async fn get_goals(State(s): State<AppState>, AuthUser(user): AuthUser) -> ApiResult<goals::Goals> {
@@ -50,6 +51,20 @@ async fn apply_profile(
 ) -> ApiResult<goals::Goals> {
     Ok(Json(
         profile::apply(&s.pool, user.id, p, clock::today(s.tz)).await?,
+    ))
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveAnswers {
+    answers: profile::Answers,
+}
+async fn save_answers(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(b): Json<SaveAnswers>,
+) -> ApiResult<profile::Profile> {
+    Ok(Json(
+        profile::save_answers(&s.pool, user.id, b.answers, clock::today(s.tz)).await?,
     ))
 }
 async fn dismiss_profile(
