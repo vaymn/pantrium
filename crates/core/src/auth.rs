@@ -21,11 +21,9 @@ const MAX_PASSWORD_LEN: usize = 128;
 /// Longest first or last name.
 const MAX_NAME_LEN: usize = 80;
 
-/// Common passwords of at least `MIN_PASSWORD_LEN` characters, lowercase: the entries of the
-/// NCSC "100k most used passwords" list (SecLists, MIT licence) long enough to pass the length
-/// rule. Shorter ones are refused by the length anyway.
-static COMMON_PASSWORDS: std::sync::LazyLock<std::collections::HashSet<&'static str>> =
-    std::sync::LazyLock::new(|| include_str!("common_passwords.txt").lines().collect());
+/// Lowest zxcvbn score accepted (0–4): 3 = "safely unguessable" (about 10^8 guesses), which
+/// refuses common passwords, dictionary words, keyboard walks and dates, among others.
+const MIN_PASSWORD_SCORE: u8 = 3;
 
 /// A real hash to verify against when the user does not exist (constant-time-ish login).
 static DUMMY_HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -47,7 +45,7 @@ fn digest(secret: &str) -> Vec<u8> {
 }
 
 /// Rules for a new password (signup, change, CLI). The messages are shown as is to the user,
-/// hence in French. No composition rules: length and not a known password matter more.
+/// hence in French. No composition rules: length and a zxcvbn strength score matter more.
 pub fn check_password(password: &str, email: &str) -> Result<()> {
     let n = password.chars().count();
     if n < MIN_PASSWORD_LEN {
@@ -61,13 +59,19 @@ pub fn check_password(password: &str, email: &str) -> Result<()> {
         ));
     }
     let lower = password.to_lowercase();
-    if COMMON_PASSWORDS.contains(lower.as_str()) {
-        return invalid("Ce mot de passe est trop courant : choisis-en un autre.");
-    }
     let email = email.trim().to_lowercase();
     let local = email.split('@').next().unwrap_or_default();
     if lower == email || (!local.is_empty() && lower == local) {
         return invalid("Le mot de passe ne doit pas reprendre l'adresse e-mail.");
+    }
+    // The address is passed as a user input so that variations of it score low too.
+    let score: u8 = zxcvbn::zxcvbn(password, &[email.as_str(), local])
+        .score()
+        .into();
+    if score < MIN_PASSWORD_SCORE {
+        return invalid(
+            "Ce mot de passe est trop facile à deviner : allonge-le ou mélange des mots sans rapport.",
+        );
     }
     Ok(())
 }
