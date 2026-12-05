@@ -11,10 +11,14 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let database_url = std::env::var("DATABASE_URL")?;
-    let user_name = std::env::var("PANTRIUM_DEFAULT_USER").unwrap_or_else(|_| "default".into());
+    // The login address of the user this local server acts as (created if needed).
+    let email = std::env::var("PANTRIUM_DEFAULT_USER").map_err(|_| {
+        anyhow::anyhow!("PANTRIUM_DEFAULT_USER must be set to a login e-mail address")
+    })?;
+    let email = pantrium_core::auth::normalize_email(&email)?;
     let tz = pantrium_core::clock::tz_from_env()?;
     let pool = pantrium_core::connect(&database_url).await?;
-    let user = pantrium_core::users::ensure_user(&pool, &user_name).await?;
+    let user = pantrium_core::users::ensure_user(&pool, &email).await?;
 
     let service = Pantrium::new(pool, Some(user), tz).serve(stdio()).await?;
     service.waiting().await?;

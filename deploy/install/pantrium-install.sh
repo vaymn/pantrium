@@ -40,7 +40,14 @@ msg_info "Installing Pantrium (latest release)"
 PANTRIUM_DOMAIN="$domain" $STD pantrium-update
 msg_ok "Installed Pantrium $(cat /opt/pantrium/VERSION)"
 
-app_user="$(ask "Utilisateur de l'application" moi)"
+# The login is an e-mail address: asked again until it looks like one (the server checks it too).
+for _ in 1 2 3; do
+  app_user="$(ask "Adresse e-mail du compte de l'application" moi@pantrium.local)"
+  [[ "$app_user" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$ ]] && break
+  echo -e "${TAB3}Adresse e-mail invalide."
+  app_user=""
+done
+[[ -n "$app_user" ]] || { msg_error "No valid e-mail address given"; exit 1; }
 pw="" generated=""
 if [[ -n "$tty_src" ]]; then
   for _ in 1 2 3; do

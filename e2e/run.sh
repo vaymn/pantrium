@@ -18,7 +18,7 @@ psql_admin "DROP DATABASE IF EXISTS $db" && psql_admin "CREATE DATABASE $db"
 (cd frontend && npm run build >/dev/null)
 cargo build -q -p pantrium-server
 server="${CARGO_TARGET_DIR:-target}/debug/pantrium-server"
-echo 'mot de passe e2e' | "$server" set-password e2e 2>/dev/null
+echo 'mot de passe e2e' | "$server" set-password e2e@exemple.fr 2>/dev/null
 # A server left over on :8090 would answer instead of this build: refuse to test it.
 if curl -sf localhost:8090/api/health >/dev/null; then echo "port 8090 already in use" >&2; exit 1; fi
 "$server" 2>e2e/server.log & pid=$!

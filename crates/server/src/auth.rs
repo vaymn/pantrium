@@ -103,7 +103,7 @@ fn session_cookie(s: &AppState, value: &str, max_age: i64) -> HeaderValue {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Login {
-    name: String,
+    email: String,
     password: String,
 }
 
@@ -119,8 +119,10 @@ pub async fn login(
         peer.map(|Extension(ConnectInfo(p))| p),
         s.trust_proxy,
     );
+    // The throttling key is the address as the server will look it up.
+    let key = l.email.trim().to_lowercase();
     s.login_limiter
-        .check(&ip, &l.name)
+        .check(&ip, &key)
         .map_err(ApiError::TooManyAttempts)?;
     let session = {
         let _permit = s
@@ -129,17 +131,17 @@ pub async fn login(
             .acquire()
             .await
             .map_err(|_| ApiError::Unauthorized)?;
-        auth::login(&s.pool, &l.name, &l.password).await?
+        auth::login(&s.pool, &l.email, &l.password).await?
     };
     let Some(session) = session else {
-        s.login_limiter.failure(&ip, &l.name);
+        s.login_limiter.failure(&ip, &key);
         return Ok((
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": "nom ou mot de passe incorrect" })),
+            Json(serde_json::json!({ "error": "adresse e-mail ou mot de passe incorrect" })),
         )
             .into_response());
     };
-    s.login_limiter.success(&ip, &l.name);
+    s.login_limiter.success(&ip, &key);
     let max_age = auth::SESSION_DAYS * 24 * 3600;
     let mut r = Json(session.user).into_response();
     r.headers_mut().insert(
