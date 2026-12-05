@@ -211,6 +211,63 @@ pub async fn me(AuthUser(u): AuthUser) -> Json<User> {
     Json(u)
 }
 
+pub async fn update_me(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+    Json(p): Json<auth::NamesPatch>,
+) -> Result<Json<User>, ApiError> {
+    Ok(Json(auth::update_names(&s.pool, u.id, p).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordBody {
+    current: String,
+    new: String,
+}
+
+/// Changes the password: the current one is checked and throttled like a login; the other
+/// sessions are closed, the caller's stays open.
+pub async fn change_password(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(b): Json<PasswordBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let ip = client_ip(
+        &headers,
+        peer.map(|Extension(ConnectInfo(p))| p),
+        s.trust_proxy,
+    );
+    s.login_limiter
+        .check(&ip, &u.email)
+        .map_err(ApiError::TooManyAttempts)?;
+    let keep = cookie(&headers, SESSION_COOKIE);
+    let r = {
+        let _permit = s
+            .login_limiter
+            .checks
+            .acquire()
+            .await
+            .map_err(|_| ApiError::Unauthorized)?;
+        auth::change_password(&s.pool, u.id, &b.current, &b.new, keep).await?
+    };
+    match r {
+        auth::PasswordChange::WrongCurrent => {
+            s.login_limiter.failure(&ip, &u.email);
+            Err(ApiError::Core(pantrium_core::Error::Validation(
+                "Mot de passe actuel incorrect.".into(),
+            )))
+        }
+        auth::PasswordChange::Done => {
+            s.login_limiter.success(&ip, &u.email);
+            tracing::info!(user = %u.id, "password changed");
+            Ok(Json(serde_json::json!({ "ok": true })))
+        }
+    }
+}
+
 pub async fn list_tokens(
     State(s): State<AppState>,
     AuthUser(u): AuthUser,

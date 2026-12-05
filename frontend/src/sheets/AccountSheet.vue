@@ -2,7 +2,7 @@
 // The menu (☰): who is logged in, the account pages, the theme and logging out (#139).
 import { onMounted, ref } from 'vue'
 import { useColorMode } from '@vueuse/core'
-import { api, type User } from '../api'
+import { api, displayName, type User } from '../api'
 
 defineProps<{ user: User }>()
 const emit = defineEmits<{ close: []; logout: []; open: [path: string] }>()
@@ -26,7 +26,7 @@ async function logout() {
 </script>
 
 <template>
-  <USlideover :open="true" :title="user.email" description="Compte" @update:open="(v: boolean) => !v && emit('close')">
+  <USlideover :open="true" :title="displayName(user)" :description="displayName(user) === user.email ? 'Compte' : user.email" @update:open="(v: boolean) => !v && emit('close')">
     <template #body>
       <div class="flex flex-col gap-6">
         <nav class="flex flex-col gap-2" aria-label="Compte">
