@@ -12,6 +12,7 @@ const tokens = ref<ApiToken[]>([])
 const name = ref('Claude')
 // The secret of the token just created: shown once, and put into the examples.
 const created = ref<string | null>(null)
+const createdId = ref<string | null>(null)
 const error = ref('')
 const confirmId = ref<string | null>(null)
 const renaming = ref<{ id: string; name: string } | null>(null)
@@ -43,7 +44,9 @@ watch(revision, refresh)
 async function create() {
   error.value = ''
   try {
-    created.value = (await api.createToken(name.value)).secret
+    const t = await api.createToken(name.value)
+    created.value = t.secret
+    createdId.value = t.id
     await refresh()
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Échec.'
@@ -75,6 +78,8 @@ async function revoke(t: ApiToken) {
   error.value = ''
   try {
     await api.revokeToken(t.id)
+    // The secret shown (and put into the examples) no longer works.
+    if (createdId.value === t.id) created.value = createdId.value = null
   } catch (e) {
     error.value = e instanceof Error ? `Révocation impossible : ${e.message}` : 'Révocation impossible.'
   }
