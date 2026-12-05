@@ -32,6 +32,7 @@ async function logout() {
         <nav class="flex flex-col gap-2" aria-label="Compte">
           <UButton block variant="soft" icon="i-iconoir-user" class="justify-start" @click="emit('open', '/compte/profil')">Profil</UButton>
           <UButton block variant="soft" icon="i-iconoir-settings" class="justify-start" @click="emit('open', '/compte/parametres')">Paramètres</UButton>
+          <UButton v-if="user.is_admin" block variant="soft" icon="i-iconoir-shield-check" class="justify-start" @click="emit('open', '/admin')">Administration</UButton>
         </nav>
         <section class="flex flex-col gap-2">
           <h3 class="font-bold text-highlighted">Thème</h3>

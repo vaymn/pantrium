@@ -33,14 +33,14 @@ static DUMMY_HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-fn secret() -> String {
+pub(crate) fn secret() -> String {
     let mut bytes = [0u8; 32];
     bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
     bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn digest(secret: &str) -> Vec<u8> {
+pub(crate) fn digest(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
@@ -76,7 +76,7 @@ pub fn check_password(password: &str, email: &str) -> Result<()> {
     Ok(())
 }
 
-fn hash_password(password: &str) -> Result<String> {
+pub(crate) fn hash_password(password: &str) -> Result<String> {
     Argon2::default()
         .hash_password(password.as_bytes())
         .map(|h| h.to_string())
@@ -135,7 +135,7 @@ pub async fn set_password(pool: &PgPool, email: &str, password: &str) -> Result<
     check_password(password, &email)?;
     let hash = hash_password(password)?;
     let id = crate::users::ensure_user(pool, &email).await?;
-    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1")
         .bind(id)
         .bind(hash)
         .execute(pool)
@@ -155,7 +155,15 @@ pub struct User {
     /// Optional, separate from the login address.
     pub first_name: Option<String>,
     pub last_name: Option<String>,
+    /// Administrators manage accounts (#144), never their data.
+    pub is_admin: bool,
+    /// Set by an admin password reset: everything but changing it is refused until then.
+    pub must_change_password: bool,
 }
+
+/// The `User` columns, for a query aliasing `users` as `u`.
+const USER_COLUMNS: &str =
+    "u.id, u.email, u.first_name, u.last_name, u.role = 'admin' AS is_admin, u.must_change_password";
 
 pub struct Session {
     /// Secret to put in the cookie; never stored.
@@ -168,29 +176,27 @@ pub struct Session {
 /// same time, for unknown or malformed addresses and wrong passwords).
 pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<Session>> {
     let email = email.trim().to_lowercase();
-    #[allow(clippy::type_complexity)]
-    let row: Option<(Uuid, String, Option<String>, Option<String>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT id, email, password_hash, first_name, last_name FROM users WHERE email = $1",
-        )
-        .bind(&email)
-        .fetch_optional(pool)
-        .await?;
-    let Some((id, email, Some(hash), first_name, last_name)) = row else {
+    let row: Option<(Option<String>, bool)> =
+        sqlx::query_as("SELECT password_hash, disabled_at IS NOT NULL FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(pool)
+            .await?;
+    let Some((Some(hash), disabled)) = row else {
         // Spend the same time as a real check so unknown addresses are not detectable.
         let _ = verify_blocking(password, &DUMMY_HASH).await;
         return Ok(None);
     };
-    if !verify_blocking(password, &hash).await {
+    // A disabled account gets the same answer as a wrong password, after the same work.
+    if !verify_blocking(password, &hash).await || disabled {
         return Ok(None);
     }
+    let user: User = sqlx::query_as(&format!(
+        "UPDATE users u SET last_login_at = now() WHERE email = $1 RETURNING {USER_COLUMNS}"
+    ))
+    .bind(&email)
+    .fetch_one(pool)
+    .await?;
     let mut conn = pool.acquire().await?;
-    let user = User {
-        id,
-        email,
-        first_name,
-        last_name,
-    };
     Ok(Some(new_session(&mut conn, user).await?))
 }
 
@@ -296,6 +302,8 @@ pub async fn signup(pool: &PgPool, a: &ValidAccount) -> Result<Session> {
         email,
         first_name: first.clone(),
         last_name: last.clone(),
+        is_admin: false,
+        must_change_password: false,
     };
     let session = new_session(&mut tx, user).await?;
     tx.commit().await?;
@@ -316,12 +324,12 @@ pub struct NamesPatch {
 pub async fn update_names(pool: &PgPool, user: Uuid, p: NamesPatch) -> Result<User> {
     let first = p.first_name.map(|n| clean_name(n.as_deref())).transpose()?;
     let last = p.last_name.map(|n| clean_name(n.as_deref())).transpose()?;
-    sqlx::query_as(
-        "UPDATE users SET
+    sqlx::query_as(&format!(
+        "UPDATE users u SET
             first_name = CASE WHEN $2 THEN $3 ELSE first_name END,
             last_name = CASE WHEN $4 THEN $5 ELSE last_name END
-         WHERE id = $1 RETURNING id, email, first_name, last_name",
-    )
+         WHERE id = $1 RETURNING {USER_COLUMNS}"
+    ))
     .bind(user)
     .bind(first.is_some())
     .bind(first.flatten())
@@ -370,7 +378,7 @@ pub async fn change_password(
         .await
         .map_err(|e| Error::Internal(format!("password hashing task: {e}")))??;
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1")
         .bind(user)
         .bind(hash)
         .execute(&mut *tx)
@@ -387,10 +395,11 @@ pub async fn change_password(
 }
 
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<User>> {
-    Ok(sqlx::query_as(
-        "SELECT u.id, u.email, u.first_name, u.last_name FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = $1 AND s.expires_at > now()",
-    )
+    // A disabled account's sessions are refused, not deleted: they work again once enabled.
+    Ok(sqlx::query_as(&format!(
+        "SELECT {USER_COLUMNS} FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL"
+    ))
     .bind(digest(token))
     .fetch_optional(pool)
     .await?)
@@ -488,10 +497,12 @@ pub async fn token_user(pool: &PgPool, secret: &str) -> Result<Option<User>> {
     if !secret.starts_with(TOKEN_PREFIX) {
         return Ok(None);
     }
-    Ok(sqlx::query_as(
+    // Same for tokens: refused while the account is disabled.
+    Ok(sqlx::query_as(&format!(
         "UPDATE api_tokens t SET last_used_at = now() FROM users u
-         WHERE t.token_hash = $1 AND u.id = t.user_id RETURNING u.id, u.email, u.first_name, u.last_name",
-    )
+         WHERE t.token_hash = $1 AND u.id = t.user_id AND u.disabled_at IS NULL
+         RETURNING {USER_COLUMNS}"
+    ))
     .bind(digest(secret))
     .fetch_optional(pool)
     .await?)

@@ -34,6 +34,8 @@ export const router = createRouter({
     { path: '/compte/profil', name: 'account-profile', component: Empty },
     { path: '/compte/parametres', name: 'account-settings', component: Empty },
     { path: '/compte/:rest(.*)*', redirect: '/compte/profil' },
+    // Administrators only (App.vue sends anyone else to /jour).
+    { path: '/admin', name: 'admin', component: Empty },
     // Logged out only (App.vue sends a logged-in user to /jour).
     { path: '/inscription', name: 'signup', component: Empty },
     { path: '/:rest(.*)*', redirect: '/jour' },

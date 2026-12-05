@@ -5,6 +5,7 @@ import { computed, defineAsyncComponent, onMounted, watch, watchEffect } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { fr } from '@nuxt/ui/locale'
 import type { TabsItem } from '@nuxt/ui'
+import { api } from './api'
 import { changed } from './composables/revision'
 import { checkSession, loggedIn, signedOut, user } from './composables/session'
 import { useSheet } from './composables/sheets'
@@ -23,6 +24,8 @@ const RecipesView = defineAsyncComponent(() => import('./views/RecipesView.vue')
 const CalendarView = defineAsyncComponent(() => import('./views/CalendarView.vue'))
 const OnboardingView = defineAsyncComponent(() => import('./views/OnboardingView.vue'))
 const AccountView = defineAsyncComponent(() => import('./views/AccountView.vue'))
+const AdminView = defineAsyncComponent(() => import('./views/AdminView.vue'))
+const PasswordCard = defineAsyncComponent(() => import('./components/account/PasswordCard.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +35,8 @@ onMounted(checkSession)
 // The signup page is for logged-out visitors only.
 watch([user, () => route.name], ([u, name]) => {
   if (u && name === 'signup') router.replace('/jour')
+  // Administration is for admins (the server refuses anyone else anyway).
+  if (u && name === 'admin' && !u.is_admin) router.replace('/jour')
 })
 
 const tab = computed({ get: () => view.value, set: (v: View) => void openTab(v) })
@@ -44,7 +49,7 @@ const tabs: TabsItem[] = [
 ]
 
 // Bookmark names. The recipes view names its open recipe itself.
-const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire', account: 'Compte' }
+const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire', account: 'Compte', admin: 'Administration' }
 watchEffect(() => {
   if (route.name === 'recipe') return
   const what =
@@ -77,6 +82,13 @@ function openPage(path: string) {
       <SignupView v-if="route.name === 'signup'" @logged="loggedIn" />
       <LoginView v-else @logged="loggedIn" />
     </main>
+    <!-- After an admin reset: nothing but choosing a new password (the server refuses the rest). -->
+    <main v-else-if="user?.must_change_password" class="page">
+      <section class="mx-auto flex w-full max-w-md flex-col gap-4 pt-8">
+        <PasswordCard forced />
+        <UButton variant="ghost" color="neutral" icon="i-iconoir-log-out" class="self-center" @click="api.logout().finally(() => signedOut(true))">Se déconnecter</UButton>
+      </section>
+    </main>
     <main v-else-if="user" class="page">
       <header class="flex items-center justify-between gap-3">
         <!-- The active tab carries its own pill: the library's indicator is positioned from a JS
@@ -97,6 +109,7 @@ function openPage(path: string) {
 
       <OnboardingView v-if="view === 'onboarding'" />
       <AccountView v-else-if="view === 'account'" />
+      <AdminView v-else-if="view === 'admin' && user.is_admin" />
       <HistoryView v-else-if="view === 'history'" />
       <RecipesView v-else-if="view === 'recipes'" />
       <CalendarView v-else-if="view === 'calendar'" />

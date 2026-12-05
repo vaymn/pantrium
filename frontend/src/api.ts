@@ -152,7 +152,9 @@ export type DishPatch = Partial<Macros & { name: string; description: string; po
   default_slot?: Slot | null
 }
 
-export interface User { id: string; email: string; first_name: string | null; last_name: string | null }
+export interface User { id: string; email: string; first_name: string | null; last_name: string | null; is_admin: boolean; must_change_password: boolean }
+/** What an admin sees of an account (#144), and nothing else. */
+export interface AdminAccount { id: string; email: string; created_at: string; last_login_at: string | null; state: 'active' | 'disabled' | 'anonymized'; role: 'user' | 'admin' }
 /** "Marie Durand", or the address when no name is set. */
 export const displayName = (u: User) => [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email
 export interface ApiToken { id: string; name: string; created_at: string; last_used_at: string | null }
@@ -241,6 +243,12 @@ export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f }
 
 export const api = {
   me: () => req<User>('GET', '/auth/me'),
+  adminUsers: () => req<AdminAccount[]>('GET', '/admin/users'),
+  adminResetPassword: (id: string) => req<{ password: string }>('POST', `/admin/users/${id}/reset-password`),
+  adminDisable: (id: string) => req<AdminAccount>('POST', `/admin/users/${id}/disable`),
+  adminEnable: (id: string) => req<AdminAccount>('POST', `/admin/users/${id}/enable`),
+  adminAnonymize: (id: string) => req<AdminAccount>('POST', `/admin/users/${id}/anonymize`),
+  adminDelete: (id: string, email: string) => req<void>('DELETE', `/admin/users/${id}`, { email }),
   health: () => req<{ ok: boolean; version: string }>('GET', '/health'),
   login: (email: string, password: string) => req<User>('POST', '/auth/login', { email, password }),
   signup: (a: { email: string; password: string; first_name?: string; last_name?: string }) => req<User>('POST', '/auth/signup', a),

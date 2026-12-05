@@ -953,3 +953,51 @@ test('profile: names, measurements with a proposed recalculation, password', asy
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
 })
+
+test('admin: accounts listed, a password reset forces a new one; users do not see /admin', async ({ page }, info) => {
+  // A plain user: no link in the menu, and /admin sends back to the day view.
+  await login(page)
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await expect(page.getByRole('button', { name: 'Administration' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/jour$/)
+  expect((await page.request.get('/api/admin/users')).status()).toBe(403)
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Se déconnecter' }).click()
+
+  // The admin: menu link, accounts with their state, nothing else.
+  const target = `cible-${info.project.name}@exemple.fr`
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill('admin-e2e@exemple.fr')
+  await page.getByLabel('Mot de passe', { exact: true }).fill('mot de passe admin e2e')
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Administration' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  const card = page.getByTestId('admin-account').filter({ has: page.getByText(target, { exact: true }) })
+  await expect(card).toHaveCount(1)
+  await expect(card.getByText('Actif', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Réinitialiser le mot de passe' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Réinitialiser', exact: true }).click()
+  const shown = page.getByTestId('temporary-password')
+  await expect(shown).toBeVisible()
+  const temporary = (await shown.textContent())!.trim()
+  expect(temporary).toMatch(/^[a-z0-9]{4}(-[a-z0-9]{4}){3}$/)
+  await page.screenshot({ path: info.outputPath('admin.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Se déconnecter' }).click()
+
+  // The user logs in with it and must choose a new password before anything else.
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(target)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(temporary)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page.getByRole('heading', { name: 'Choisis un nouveau mot de passe' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('forced-password.png'), fullPage: true })
+  const next = `nouvelle phrase ${uid()} choisie`
+  await page.getByLabel('Mot de passe provisoire').fill(temporary)
+  await page.getByLabel('Nouveau mot de passe').fill(next)
+  await page.getByLabel('Confirmation').fill(next)
+  await page.getByRole('button', { name: 'Changer le mot de passe' }).click()
+  await expect(page.getByRole('tab', { name: 'Jour', exact: true })).toBeVisible()
+})
