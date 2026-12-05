@@ -146,7 +146,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/signup", post(auth::signup))
         .route("/auth/config", get(auth::config))
         .route("/tokens", get(auth::list_tokens).post(auth::create_token))
-        .route("/tokens/{id}", axum::routing::delete(auth::revoke_token))
+        .route(
+            "/tokens/{id}",
+            axum::routing::delete(auth::revoke_token).patch(auth::rename_token),
+        )
         .route(
             "/health",
             get(|| async { Json(serde_json::json!({ "ok": true, "version": version() })) }),

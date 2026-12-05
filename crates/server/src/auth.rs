@@ -301,6 +301,15 @@ pub async fn create_token(
     Ok((StatusCode::CREATED, Json(CreatedToken { token, secret })))
 }
 
+pub async fn rename_token(
+    State(s): State<AppState>,
+    AuthUser(u): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(n): Json<NewToken>,
+) -> Result<Json<ApiToken>, ApiError> {
+    Ok(Json(auth::rename_token(&s.pool, u.id, id, &n.name).await?))
+}
+
 pub async fn revoke_token(
     State(s): State<AppState>,
     AuthUser(u): AuthUser,

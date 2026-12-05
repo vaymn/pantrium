@@ -250,6 +250,7 @@ export const api = {
   logout: () => req<void>('POST', '/auth/logout'),
   tokens: () => req<ApiToken[]>('GET', '/tokens'),
   createToken: (name: string) => req<ApiToken & { secret: string }>('POST', '/tokens', { name }),
+  renameToken: (id: string, name: string) => req<ApiToken>('PATCH', `/tokens/${id}`, { name }),
   revokeToken: (id: string) => req<void>('DELETE', `/tokens/${id}`),
   day: (day: string) => req<DaySummary>('GET', `/days/${day}`),
   range: (from: string, to: string) => req<DayTotal[]>('GET', `/days?from=${from}&to=${to}`),
