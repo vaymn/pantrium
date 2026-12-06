@@ -398,5 +398,15 @@ async fn reference_foods_tools(pool: PgPool) {
     )
     .await;
     assert!(err && msg.to_string().contains("not both"), "{msg}");
+    let (err, msg) = call(
+        &c,
+        "import_recipe",
+        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Pomme", "unit": "piece", "quantity": 1, "piece_grams": 150, "kcal": 80, "protein": 0, "carbs": 20, "fat": 0 }] }),
+    )
+    .await;
+    assert!(
+        err && msg.to_string().contains("only used with food_id"),
+        "{msg}"
+    );
     c.cancel().await.unwrap();
 }
