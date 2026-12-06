@@ -1,5 +1,5 @@
 -- Reference foods (Anses Ciqual table), shared by every user and read-only for them.
--- Filled at startup from data/ciqual.tsv (foods::sync), not by this migration.
+-- Filled at startup from crates/core/data/ciqual.tsv (foods::sync), not by this migration.
 
 CREATE TABLE foods (
     id INTEGER PRIMARY KEY,               -- Ciqual code (alim_code)

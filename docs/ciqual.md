@@ -11,8 +11,8 @@ l'année) est affichée par l'application à côté des résultats.
 ## Mettre à jour les données
 
 1. Télécharger l'export **XML** sur https://ciqual.anses.fr (ou data.gouv.fr) et le dézipper.
-2. `tools/ciqual-convert.py <dossier> "Anses, Table Ciqual <année>" > data/ciqual.tsv`
-3. Committer `data/ciqual.tsv` et publier une version.
+2. `tools/ciqual-convert.py <dossier> "Anses, Table Ciqual <année>" > crates/core/data/ciqual.tsv`
+3. Committer `crates/core/data/ciqual.tsv` et publier une version.
 
 Le fichier est intégré au binaire et chargé dans la table `foods` au démarrage, seulement s'il a
 changé (empreinte SHA-256 dans `food_source`). Les valeurs sont gardées telles que Ciqual les
