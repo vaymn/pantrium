@@ -112,8 +112,9 @@ pub fn parse(data: &str) -> std::result::Result<Table, String> {
 }
 
 /// Loads `data` into `foods` unless it is already the loaded file. Foods gone from the file are
-/// deleted (ingredients made from them keep their values and lose the link). Safe to run from
-/// several processes at once.
+/// deleted (ingredients made from them keep their values and lose the link), but a file that
+/// would remove more than a fifth of the loaded foods (empty, truncated, or an older binary) is
+/// refused and the current data kept. Safe to run from several processes at once.
 pub async fn load(pool: &PgPool, data: &str) -> anyhow::Result<bool> {
     let digest = hex(&Sha256::digest(data.as_bytes()));
     let mut tx = pool.begin().await?;
@@ -128,6 +129,17 @@ pub async fn load(pool: &PgPool, data: &str) -> anyhow::Result<bool> {
     }
     let table = parse(data).map_err(|e| anyhow::anyhow!("food data: {e}"))?;
     let ids: Vec<i32> = table.foods.iter().map(|f| f.id).collect();
+    let (loaded, removed): (i64, i64) =
+        sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE id <> ALL($1)) FROM foods")
+            .bind(&ids)
+            .fetch_one(&mut *tx)
+            .await?;
+    if removed * 5 > loaded {
+        eprintln!(
+            "reference foods: the embedded file would remove {removed} of {loaded} foods; kept the loaded data"
+        );
+        return Ok(false);
+    }
     sqlx::query("DELETE FROM foods WHERE id <> ALL($1)")
         .bind(&ids)
         .execute(&mut *tx)
@@ -265,6 +277,8 @@ mod tests {
 
     #[test]
     fn embedded_file_parses() {
-        parse(DATA).unwrap();
+        let t = parse(DATA).unwrap();
+        // Data and attribution go together.
+        assert_eq!(t.foods.is_empty(), t.label.is_none());
     }
 }
