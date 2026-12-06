@@ -50,8 +50,15 @@ pub struct ImportIngredient {
     pub unit: Unit,
     /// Quantity in the unit, a whole number: grams, or pieces (round to the nearest one).
     pub quantity: f64,
+    /// For a new ingredient: reference food code (from search_foods) to copy its values from,
+    /// instead of giving macros. Ignored when the ingredient exists.
+    #[serde(default)]
+    pub food_id: Option<i32>,
+    /// With food_id and unit piece: weight of one piece in grams (e.g. 50 for an egg).
+    #[serde(default)]
+    pub piece_grams: Option<f64>,
     /// Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new
-    /// ingredient (ignored when it exists).
+    /// ingredient without food_id (ignored when it exists).
     pub kcal: Option<f64>,
     /// Protein in grams, per 100 g or per piece. Needed only for a new ingredient.
     pub protein: Option<f64>,
@@ -123,6 +130,11 @@ pub struct Reused {
 
 pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result<ImportResult> {
     let mut tx = pool.begin().await?;
+    // Same lock as ingredients::create_from_food: concurrent creations of a name reuse it.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     let mut known = ingredients::by_normalized_name(&mut *tx, user).await?;
     // Ingredient id for each normalised name of this import.
     let mut ids: HashMap<String, Uuid> = HashMap::new();
@@ -137,6 +149,12 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
             return invalid(format!(
                 "ingredient {}: \"{}\" is already listed; give each ingredient once with its total quantity",
                 n + 1,
+                i.name.trim()
+            ));
+        }
+        if i.piece_grams.is_some() && i.food_id.is_none() {
+            return invalid(format!(
+                "\"{}\": piece_grams is only used with food_id",
                 i.name.trim()
             ));
         }
@@ -159,12 +177,36 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                 });
                 existing.id
             }
+            None if i.food_id.is_some() => {
+                if [i.kcal, i.protein, i.carbs, i.fat]
+                    .iter()
+                    .any(Option::is_some)
+                {
+                    return invalid(format!(
+                        "\"{}\": give either food_id or macros, not both",
+                        i.name.trim()
+                    ));
+                }
+                let from = ingredients::NewIngredientFromFood {
+                    food_id: i.food_id.unwrap_or_default(),
+                    name: None,
+                    unit: i.unit,
+                    piece_grams: i.piece_grams,
+                };
+                let name = crate::model::check_name(&i.name).map_err(|e| prefix(e, &i.name))?;
+                let ing = ingredients::insert_from_food(&mut tx, user, &name, &from)
+                    .await
+                    .map_err(|e| prefix(e, &i.name))?;
+                known.insert(key.clone(), ing.clone());
+                created.push(ing.clone());
+                ing.id
+            }
             None => {
                 let (Some(kcal), Some(protein), Some(carbs), Some(fat)) =
                     (i.kcal, i.protein, i.carbs, i.fat)
                 else {
                     return invalid(format!(
-                        "\"{}\" is a new ingredient: give its kcal, protein, carbs and fat (per 100 g, or per piece with unit \"piece\")",
+                        "\"{}\" is a new ingredient: give a food_id (search_foods) or its kcal, protein, carbs and fat (per 100 g, or per piece with unit \"piece\")",
                         i.name.trim()
                     ));
                 };

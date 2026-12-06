@@ -1,6 +1,6 @@
 //! Ingredients, recipes, importing and cooking them.
 
-use pantrium_core::{import, ingredients, recipes};
+use pantrium_core::{foods, import, ingredients, recipes};
 use rmcp::{
     handler::server::wrapper::Parameters,
     model::CallToolResult,
@@ -29,6 +29,17 @@ pub struct UpdateRecipe {
     pub changes: recipes::RecipePatch,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFoods {
+    /// Food name in French, e.g. "riz basmati cuit", "oeuf". Every word must appear in the name
+    /// (case and accents ignored): use few, plain words.
+    pub query: String,
+    /// Maximum results (default 10, at most 50).
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+
 #[tool_router(router = recipe_tools, vis = "pub(crate)")]
 impl Pantrium {
     #[tool(
@@ -50,6 +61,29 @@ impl Pantrium {
         Parameters(i): Parameters<ingredients::NewIngredient>,
     ) -> Result<CallToolResult, McpError> {
         reply(ingredients::create(&self.pool, self.uid(&ctx)?, i).await)
+    }
+
+    #[tool(
+        description = "Search the reference food table (Anses Ciqual, French generic foods): code, name, group, kcal/protein/carbs/fat per 100 g, and `incomplete` when Ciqual lacks a value (counted as 0). Use it before estimating the macros of a generic ingredient."
+    )]
+    async fn search_foods(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(a): Parameters<SearchFoods>,
+    ) -> Result<CallToolResult, McpError> {
+        self.uid(&ctx)?;
+        reply(foods::search(&self.pool, &a.query, a.limit.unwrap_or(10)).await)
+    }
+
+    #[tool(
+        description = "Create an ingredient from a reference food (search_foods): its values are copied (per 100 g, or per piece with unit piece and piece_grams). Returns the user's ingredient of the same name instead when there is one."
+    )]
+    async fn create_ingredient_from_food(
+        &self,
+        ctx: RequestContext<RoleServer>,
+        Parameters(i): Parameters<ingredients::NewIngredientFromFood>,
+    ) -> Result<CallToolResult, McpError> {
+        reply(ingredients::create_from_food(&self.pool, self.uid(&ctx)?, i).await)
     }
 
     #[tool(description = "Change some fields of an ingredient. Recipes using it are recomputed.")]

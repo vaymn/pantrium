@@ -30,6 +30,8 @@ trap 'kill $pid 2>/dev/null' EXIT
 for _ in $(seq 30); do curl -sf localhost:8090/api/health >/dev/null && break; sleep 0.5; done
 kill -0 "$pid" 2>/dev/null && curl -sf localhost:8090/api/health >/dev/null \
   || { echo "server did not start:" >&2; cat e2e/server.log >&2; exit 1; }
+# Reference foods for the tests, once the server has loaded the embedded file.
+docker exec -i "$db_container" psql -U pantrium -d "$db" -q < e2e/foods.sql
 
 (cd e2e && npm ci --silent)
 # Run as the current user so results/ and report/ are not owned by root.

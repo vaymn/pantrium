@@ -243,11 +243,14 @@ test('an ingredient created from the recipe editor is saved and added to the rec
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
   await recipe.getByLabel('Nom', { exact: true }).fill(`Omelette ${id}`)
-  await recipe.getByRole('button', { name: 'Nouvel ingrédient…' }).click()
+  // Typed in the ingredient search, then "Créer": the ingredient sheet opens with that name.
+  await recipe.getByLabel('Ingrédient 1', { exact: true }).click()
+  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill(`Œuf maison ${id}`)
+  await page.getByRole('option', { name: `Créer "Œuf maison ${id}"` }).click()
 
   // Two windows are open: the ingredient's own Save button must save the ingredient.
   const ingredient = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
-  await ingredient.getByLabel('Nom', { exact: true }).fill(`Œuf ${id}`)
+  await expect(ingredient.getByLabel('Nom', { exact: true })).toHaveValue(`Œuf maison ${id}`)
   await ingredient.getByLabel('kcal', { exact: true }).fill('145')
   await ingredient.getByLabel('Protéines g', { exact: true }).fill('12.5')
   await ingredient.getByLabel('Glucides g', { exact: true }).fill('0.7')
@@ -256,7 +259,63 @@ test('an ingredient created from the recipe editor is saved and added to the rec
   await expect(ingredient).toBeHidden()
 
   await expect(recipe).toBeVisible()
-  await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf ${id}`)
+  await expect(recipe.getByLabel('Nom', { exact: true })).toHaveValue(`Omelette ${id}`)
+  await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf maison ${id}`)
+})
+
+test('recipe: an existing ingredient, a reference food and a new one, without leaving the editor', async ({ page }, info) => {
+  await login(page)
+  const id = uid()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
+  // The ingredient sheet fills itself from a reference food.
+  await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
+  await sheet.getByLabel('Aliment de référence').click()
+  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('carotte')
+  await page.getByRole('option', { name: /Carotte, crue.*100 g/ }).click()
+  await expect(sheet.getByLabel('kcal', { exact: true })).toHaveValue('36')
+  await sheet.getByLabel('Nom', { exact: true }).fill(`Carotte ${id}`)
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.locator('.ingrow', { hasText: `Carotte ${id}` })).toContainText('36 kcal')
+
+  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
+  const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
+  await recipe.getByLabel('Nom', { exact: true }).fill(`Riz sauté ${id}`)
+  await recipe.getByLabel('Portions', { exact: true }).fill('2')
+  // 1. One of mine, found by typing without accents.
+  await recipe.getByLabel('Ingrédient 1', { exact: true }).click()
+  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill(`carotte ${id}`)
+  await page.getByRole('option', { name: `Carotte ${id}`, exact: true }).click()
+  await recipe.getByLabel("Quantité de l'ingrédient 1").fill('100')
+  // 2. A reference food, by weight.
+  await recipe.getByRole('button', { name: 'Ingrédient', exact: true }).click()
+  await recipe.getByLabel('Ingrédient 2', { exact: true }).click()
+  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('riz cuit')
+  await expect(page.getByText(/Aliments de référence/)).toBeVisible()
+  await page.screenshot({ path: `results/ingredient-search-${info.project.name}.png` })
+  await page.getByRole('option', { name: /Riz basmati, cuit.*100 g/ }).click()
+  await recipe.getByLabel("Quantité de l'ingrédient 2").fill('300')
+  // 3. A reference food by piece: 50 g eggs.
+  await recipe.getByRole('button', { name: 'Ingrédient', exact: true }).click()
+  await recipe.getByLabel('Ingrédient 3', { exact: true }).click()
+  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('OEUF')
+  await page.getByRole('option', { name: /Œuf, cru.*100 g/ }).click()
+  await choose(page, 'Compter Œuf, cru', 'À la pièce')
+  await recipe.getByLabel("Poids d'une pièce de Œuf, cru").fill('50')
+  await recipe.getByLabel("Quantité de l'ingrédient 3").fill('2')
+  // 36 + 390 + 2 × 70 = 566 kcal, 283 per portion.
+  await expect(recipe.getByText('Par portion : 283 kcal')).toBeVisible()
+  await page.screenshot({ path: `results/recipe-foods-${info.project.name}.png` })
+  await recipe.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(recipe).toBeHidden()
+  await expect(page.locator('.recipe', { hasText: `Riz sauté ${id}` })).toContainText('283 kcal / portion')
+
+  // The foods became ingredients, linked to their source.
+  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
+  await page.locator('.ingrow', { hasText: 'Œuf, cru' }).first().click()
+  await expect(page.getByText('Valeurs venues de : Œuf, cru (50 g la pièce)')).toBeVisible()
 })
 
 test('calendar: month grid, day summary, open a day', async ({ page }, info) => {

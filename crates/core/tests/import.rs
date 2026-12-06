@@ -11,6 +11,8 @@ fn known(name: &str, quantity: f64) -> ImportIngredient {
         name: name.into(),
         unit: Default::default(),
         quantity,
+        food_id: None,
+        piece_grams: None,
         kcal: None,
         protein: None,
         carbs: None,
