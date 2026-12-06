@@ -22,8 +22,10 @@ const f = reactive({
 })
 // A line holds one of the user's ingredients, or a reference food (`food:<code>`) that becomes an
 // ingredient when the recipe is saved: its unit and piece weight are chosen on the line.
-type Line = { ingredient_id: string; quantity: number | ''; food?: Food; unit: Unit; piece_grams: number | '' }
-const items = ref<Line[]>((rec?.items ?? []).map((i) => ({ ingredient_id: i.ingredient_id, quantity: round2(i.quantity), unit: 'g', piece_grams: '' })))
+type Line = { key: number; ingredient_id: string; quantity: number | ''; food?: Food; unit: Unit; piece_grams: number | '' }
+// Lines carry a stable key, like steps: removing one does not shift the pickers' state.
+let lineKey = 0
+const items = ref<Line[]>((rec?.items ?? []).map((i) => ({ key: lineKey++, ingredient_id: i.ingredient_id, quantity: round2(i.quantity), unit: 'g', piece_grams: '' })))
 // Steps carry a stable key so moving one keeps its textarea (and focus) attached.
 let stepKey = 0
 type StepLink = { ingredient_id: string; quantity: number | '' }
@@ -138,7 +140,7 @@ const total = computed(() =>
 )
 const portions = computed(() => num(f.portions))
 
-const addItem = () => items.value.push({ ingredient_id: '', quantity: '', unit: 'g', piece_grams: '' })
+const addItem = () => items.value.push({ key: lineKey++, ingredient_id: '', quantity: '', unit: 'g', piece_grams: '' })
 if (!items.value.length) addItem()
 function picked(l: Line, v: string) {
   l.ingredient_id = v
@@ -146,8 +148,8 @@ function picked(l: Line, v: string) {
 }
 // "Créer “…”": the ingredient sheet opens over the recipe; the new ingredient fills that line.
 let createFor = -1
-function createIngredient(n: number, name: string) {
-  createFor = n
+function createIngredient(key: number, name: string) {
+  createFor = key
   emit('newIngredient', name)
 }
 
@@ -155,9 +157,9 @@ watch(
   () => props.created,
   (ing) => {
     if (!ing) return
-    const line = items.value[createFor]
+    const line = items.value.find((l) => l.key === createFor)
     if (line) Object.assign(line, { ingredient_id: ing.id, food: undefined })
-    else items.value.push({ ingredient_id: ing.id, quantity: '', unit: 'g', piece_grams: '' })
+    else items.value.push({ key: lineKey++, ingredient_id: ing.id, quantity: '', unit: 'g', piece_grams: '' })
   },
 )
 
@@ -182,6 +184,8 @@ function save() {
   items.value = items.value.filter((it) => it.ingredient_id || String(it.quantity).trim() !== '')
   const pieceless = items.value.find((it) => it.food && it.unit === 'piece' && !(num(it.piece_grams) > 0))
   if (pieceless) return void (error.value = `${pieceless.food!.name} : indique le poids d'une pièce en grammes.`)
+  const twice = items.value.find((a, i) => a.food && items.value.some((b, j) => j !== i && b.ingredient_id === a.ingredient_id && (b.unit !== a.unit || num(b.piece_grams) !== num(a.piece_grams))))
+  if (twice) return void (error.value = `${twice.food!.name} est sur deux lignes comptées différemment : garde une seule façon de le compter.`)
   const list = items.value.map((it) => ({ ingredient_id: it.ingredient_id, quantity: num(it.quantity) }))
   if (list.some((it) => !it.ingredient_id || !(it.quantity > 0))) return void (error.value = 'Chaque ligne doit avoir un ingrédient et une quantité positive.')
   const frac = list.find((it) => !Number.isInteger(it.quantity))
@@ -203,20 +207,20 @@ function save() {
   if (stepList.length > 100) return void (error.value = '100 étapes au plus.')
   run(async () => {
     // Reference foods become the user's ingredients first (an existing one of that name is reused).
+    // Each line is pointed at its ingredient as soon as it exists, so a retry after an error
+    // does not create it again.
     const made = new Map<string, string>()
-    for (const l of items.value) {
-      if (!l.food || made.has(l.ingredient_id)) continue
+    for (const l of [...items.value]) {
+      if (!l.food) continue
+      const tmp = l.ingredient_id
       const ing = await api.createIngredientFromFood({
         food_id: l.food.id,
         unit: l.unit,
         ...(l.unit === 'piece' ? { piece_grams: num(l.piece_grams) } : {}),
       })
-      made.set(l.ingredient_id, ing.id)
-    }
-    if (made.size) {
-      // Lines now point at the ingredients, so a retry after an error does not create them again.
-      for (const l of items.value) if (made.has(l.ingredient_id)) Object.assign(l, { ingredient_id: made.get(l.ingredient_id)!, food: undefined })
-      for (const st of steps.value) for (const l of st.items) l.ingredient_id = made.get(l.ingredient_id) ?? l.ingredient_id
+      made.set(tmp, ing.id)
+      for (const x of items.value) if (x.ingredient_id === tmp) Object.assign(x, { ingredient_id: ing.id, food: undefined })
+      for (const st of steps.value) for (const x of st.items) if (x.ingredient_id === tmp) x.ingredient_id = ing.id
       emit('ingredientsChanged')
     }
     const id = (x: string) => made.get(x) ?? x
@@ -253,7 +257,7 @@ function remove() {
 
     <UFormField label="Ingrédients">
       <div class="flex flex-col gap-2">
-        <div v-for="(it, n) in items" :key="n" class="flex flex-col gap-1">
+        <div v-for="(it, n) in items" :key="it.key" class="flex flex-col gap-1">
           <div class="itemrow">
             <IngredientPicker
               :model-value="it.ingredient_id || undefined"
@@ -263,7 +267,7 @@ function remove() {
               :aria-label="`Ingrédient ${n + 1}`"
               @update:model-value="(v: string) => picked(it, v)"
               @food="(food: Food) => (it.food = food)"
-              @create="(name: string) => createIngredient(n, name)"
+              @create="(name: string) => createIngredient(it.key, name)"
             />
             <UInput
               v-model="it.quantity"

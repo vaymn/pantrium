@@ -35,6 +35,8 @@ let seq = 0
 watch(term, (t) => {
   clearTimeout(timer)
   if (key(t).length < 2) {
+    seq++ // a search still running must not bring results back
+    loading.value = false
     foods.value = []
     return
   }
