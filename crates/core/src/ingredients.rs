@@ -187,29 +187,48 @@ pub async fn create_from_food(
     user: Uuid,
     i: NewIngredientFromFood,
 ) -> Result<Ingredient> {
-    let food = match crate::foods::get(pool, i.food_id).await {
-        Err(Error::NotFound) => return invalid(format!("unknown food {}", i.food_id)),
-        r => r?,
-    };
-    let name = check_name(i.name.as_deref().unwrap_or(&food.name))?;
     let mut tx = pool.begin().await?;
-    // Serialise creations by name for this user, so two calls do not both create it.
+    // Serialise creations for this user, so two calls do not both create the same name.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
         .bind(user)
         .execute(&mut *tx)
         .await?;
+    let name = match &i.name {
+        Some(n) => check_name(n)?,
+        None => food_or_invalid(&mut *tx, i.food_id).await?.name,
+    };
     if let Some(existing) = by_normalized_name(&mut *tx, user)
         .await?
         .remove(&normalize_name(&name))
     {
         return Ok(existing);
     }
+    let ing = insert_from_food(&mut tx, user, &name, &i).await?;
+    tx.commit().await?;
+    Ok(ing)
+}
+
+async fn food_or_invalid(db: impl PgExecutor<'_>, id: i32) -> Result<crate::foods::Food> {
+    match crate::foods::get(db, id).await {
+        Err(Error::NotFound) => invalid(format!("unknown food {id} (see the food search)")),
+        r => r,
+    }
+}
+
+/// Inserts an ingredient made from a food (composable in a transaction); `name` is already checked.
+pub(crate) async fn insert_from_food(
+    db: &mut sqlx::PgConnection,
+    user: Uuid,
+    name: &str,
+    i: &NewIngredientFromFood,
+) -> Result<Ingredient> {
+    let food = food_or_invalid(&mut *db, i.food_id).await?;
     let (m, piece_grams) = food_macros(&food, i.unit, i.piece_grams)?;
     let q = format!(
         "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat, food_id, piece_grams)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLS}"
     );
-    let ing = sqlx::query_as(&q)
+    sqlx::query_as(&q)
         .bind(user)
         .bind(name)
         .bind(i.unit)
@@ -219,11 +238,9 @@ pub async fn create_from_food(
         .bind(m[3])
         .bind(food.id)
         .bind(piece_grams)
-        .fetch_one(&mut *tx)
+        .fetch_one(db)
         .await
-        .map_err(conflict)?;
-    tx.commit().await?;
-    Ok(ing)
+        .map_err(conflict)
 }
 
 /// Copies the values of the ingredient's reference food again (for its unit and piece weight).

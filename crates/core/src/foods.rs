@@ -214,11 +214,11 @@ pub async fn search(pool: &PgPool, query: &str, limit: i64) -> Result<Vec<Food>>
         .await?)
 }
 
-pub async fn get(pool: &PgPool, id: i32) -> Result<Food> {
+pub async fn get(db: impl sqlx::PgExecutor<'_>, id: i32) -> Result<Food> {
     let q = format!("SELECT {COLS} FROM foods WHERE id = $1");
     sqlx::query_as(&q)
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await?
         .ok_or(crate::Error::NotFound)
 }

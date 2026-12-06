@@ -50,8 +50,15 @@ pub struct ImportIngredient {
     pub unit: Unit,
     /// Quantity in the unit, a whole number: grams, or pieces (round to the nearest one).
     pub quantity: f64,
+    /// For a new ingredient: reference food code (from search_foods) to copy its values from,
+    /// instead of giving macros. Ignored when the ingredient exists.
+    #[serde(default)]
+    pub food_id: Option<i32>,
+    /// With food_id and unit piece: weight of one piece in grams (e.g. 50 for an egg).
+    #[serde(default)]
+    pub piece_grams: Option<f64>,
     /// Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new
-    /// ingredient (ignored when it exists).
+    /// ingredient without food_id (ignored when it exists).
     pub kcal: Option<f64>,
     /// Protein in grams, per 100 g or per piece. Needed only for a new ingredient.
     pub protein: Option<f64>,
@@ -159,12 +166,36 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                 });
                 existing.id
             }
+            None if i.food_id.is_some() => {
+                if [i.kcal, i.protein, i.carbs, i.fat]
+                    .iter()
+                    .any(Option::is_some)
+                {
+                    return invalid(format!(
+                        "\"{}\": give either food_id or macros, not both",
+                        i.name.trim()
+                    ));
+                }
+                let from = ingredients::NewIngredientFromFood {
+                    food_id: i.food_id.unwrap_or_default(),
+                    name: None,
+                    unit: i.unit,
+                    piece_grams: i.piece_grams,
+                };
+                let name = crate::model::check_name(&i.name).map_err(|e| prefix(e, &i.name))?;
+                let ing = ingredients::insert_from_food(&mut tx, user, &name, &from)
+                    .await
+                    .map_err(|e| prefix(e, &i.name))?;
+                known.insert(key.clone(), ing.clone());
+                created.push(ing.clone());
+                ing.id
+            }
             None => {
                 let (Some(kcal), Some(protein), Some(carbs), Some(fat)) =
                     (i.kcal, i.protein, i.carbs, i.fat)
                 else {
                     return invalid(format!(
-                        "\"{}\" is a new ingredient: give its kcal, protein, carbs and fat (per 100 g, or per piece with unit \"piece\")",
+                        "\"{}\" is a new ingredient: give a food_id (search_foods) or its kcal, protein, carbs and fat (per 100 g, or per piece with unit \"piece\")",
                         i.name.trim()
                     ));
                 };
