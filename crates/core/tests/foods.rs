@@ -53,13 +53,21 @@ async fn load_and_search(pool: PgPool) {
     assert!(cake.incomplete);
     assert_eq!(cake.kcal, 4.0 * 3.0 + 4.0 * 20.0 + 9.0 * 2.0);
 
-    // A new file replaces the data: changed values, removed foods gone.
-    foods::load(
-        &pool,
-        "# source: v2\n1\tRiz basmati, cuit\tcéréales\t131\t3\t28\t0,3\n",
-    )
-    .await
-    .unwrap();
+    // A file removing too many foods (empty, truncated) is refused: the data stays.
+    assert!(!foods::load(&pool, "# source: \n").await.unwrap());
+    let one = "# source: v2\n1\tRiz basmati, cuit\tcéréales\t131\t3\t28\t0,3\n";
+    assert!(!foods::load(&pool, one).await.unwrap());
+    assert_eq!(foods::get(&pool, 1).await.unwrap().kcal, 130.0);
+    assert_eq!(
+        foods::source(&pool).await.unwrap().as_deref(),
+        Some("Test Ciqual")
+    );
+    // A new file replaces the data: changed values, a removed food gone (1 of 5 is allowed).
+    let v2 = DATA
+        .replace("# source: Test Ciqual", "# source: v2")
+        .replace("\t130\t", "\t131\t")
+        .replace("2\tRiz, cru\tcéréales\t350\t7\t77\t1\n", "");
+    assert!(foods::load(&pool, &v2).await.unwrap());
     assert_eq!(foods::get(&pool, 1).await.unwrap().kcal, 131.0);
     assert!(foods::get(&pool, 2).await.is_err());
     assert_eq!(foods::source(&pool).await.unwrap().as_deref(), Some("v2"));
@@ -161,27 +169,18 @@ mod from_food {
             ));
         }
 
-        // Edited values stay the user's; refresh takes the food's again; the food is untouched.
-        let edited = ingredients::update(
-            &pool,
-            u,
-            riz.id,
-            IngredientPatch {
-                kcal: Some(140.0),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(edited.kcal, 140.0);
-        assert_eq!(foods::get(&pool, 1).await.unwrap().kcal, 130.0);
-        assert_eq!(
-            ingredients::refresh_from_food(&pool, u, riz.id)
-                .await
-                .unwrap()
-                .kcal,
-            130.0
-        );
+        // Saving unchanged values (forms send every field) keeps the link.
+        let same = IngredientPatch {
+            name: Some("Riz".into()),
+            kcal: Some(130.0),
+            unit: Some(Unit::G),
+            ..Default::default()
+        };
+        assert!(ingredients::update(&pool, u, riz.id, same)
+            .await
+            .unwrap()
+            .food
+            .is_some());
         assert_eq!(
             ingredients::refresh_from_food(&pool, u, oeuf.id)
                 .await
@@ -195,19 +194,50 @@ mod from_food {
                 .is_err(),
             "other user's ingredient"
         );
+        // Values edited by hand are the user's: the link goes; the food is untouched.
+        let edited = ingredients::update(
+            &pool,
+            u,
+            riz.id,
+            IngredientPatch {
+                kcal: Some(140.0),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(edited.kcal, 140.0);
+        assert!(edited.food.is_none());
+        assert_eq!(foods::get(&pool, 1).await.unwrap().kcal, 130.0);
+        assert!(matches!(
+            ingredients::refresh_from_food(&pool, u, riz.id).await,
+            Err(Error::Validation(_))
+        ));
+        // Same name, another unit: refused instead of reusing it.
+        let pieces = NewIngredientFromFood {
+            unit: Unit::Piece,
+            piece_grams: Some(30.0),
+            name: Some("riz".into()),
+            ..req(2)
+        };
+        assert!(matches!(
+            ingredients::create_from_food(&pool, u, pieces).await,
+            Err(Error::Validation(_))
+        ));
 
         // A new data file without the food: the link goes, the values stay.
         foods::load(
             &pool,
-            "# source: v2\n3\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n",
+            &super::DATA.replace("1\tRiz basmati, cuit\tcéréales\t130\t3\t28\t0,3\n", ""),
         )
         .await
         .unwrap();
-        let riz = ingredients::get(&pool, u, riz.id).await.unwrap();
-        assert!(riz.food.is_none());
-        assert_eq!(riz.kcal, 130.0);
+        // The other user's copy was still linked: it loses the link, keeps its values.
+        let theirs = ingredients::get(&pool, other, theirs.id).await.unwrap();
+        assert!(theirs.food.is_none());
+        assert_eq!(theirs.kcal, 130.0);
         assert!(matches!(
-            ingredients::refresh_from_food(&pool, u, riz.id).await,
+            ingredients::refresh_from_food(&pool, other, theirs.id).await,
             Err(Error::Validation(_))
         ));
 

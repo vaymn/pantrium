@@ -130,6 +130,11 @@ pub struct Reused {
 
 pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result<ImportResult> {
     let mut tx = pool.begin().await?;
+    // Same lock as ingredients::create_from_food: concurrent creations of a name reuse it.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     let mut known = ingredients::by_normalized_name(&mut *tx, user).await?;
     // Ingredient id for each normalised name of this import.
     let mut ids: HashMap<String, Uuid> = HashMap::new();
@@ -144,6 +149,12 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
             return invalid(format!(
                 "ingredient {}: \"{}\" is already listed; give each ingredient once with its total quantity",
                 n + 1,
+                i.name.trim()
+            ));
+        }
+        if i.piece_grams.is_some() && i.food_id.is_none() {
+            return invalid(format!(
+                "\"{}\": piece_grams is only used with food_id",
                 i.name.trim()
             ));
         }
