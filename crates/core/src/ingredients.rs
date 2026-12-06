@@ -202,8 +202,20 @@ pub async fn create_from_food(
         .await?
         .remove(&normalize_name(&name))
     {
+        // Reused only when counted the same way: 2 eggs must not become 2 g of egg.
+        if existing.unit != i.unit {
+            let has = match existing.unit {
+                Unit::G => "by weight",
+                Unit::Piece => "by piece",
+            };
+            return invalid(format!(
+                "\"{}\" already exists, counted {has}: use it, or give another name",
+                existing.name
+            ));
+        }
         return Ok(existing);
     }
+
     let (m, piece_grams) = food_macros(&food, i.unit, i.piece_grams)?;
     let q = format!(
         "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat, food_id, piece_grams)
@@ -234,10 +246,11 @@ pub async fn refresh_from_food(pool: &PgPool, user: Uuid, id: Uuid) -> Result<In
     };
     let food = crate::foods::get(pool, food.id).await?;
     let (m, _) = food_macros(&food, cur.unit, cur.piece_grams)?;
-    update(
+    update_with(
         pool,
         user,
         id,
+        true,
         IngredientPatch {
             kcal: Some(m[0]),
             protein: Some(m[1]),
@@ -364,7 +377,18 @@ pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Ingredient>> {
     Ok(sqlx::query_as(&q).bind(user).fetch_all(pool).await?)
 }
 
+/// Values edited by hand, or a new unit, are no longer the reference food's: the link goes.
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> Result<Ingredient> {
+    update_with(pool, user, id, false, p).await
+}
+
+async fn update_with(
+    pool: &PgPool,
+    user: Uuid,
+    id: Uuid,
+    from_food: bool,
+    p: IngredientPatch,
+) -> Result<Ingredient> {
     let mut tx = pool.begin().await?;
     let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 AND id = $2 FOR UPDATE");
     let cur: Ingredient = sqlx::query_as(&q)
@@ -374,6 +398,14 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
         .await?
         .ok_or(Error::NotFound)?;
     let unit = p.unit.unwrap_or(cur.unit);
+    // Forms send every field: only a changed value counts as an edit.
+    let same = |v: Option<f64>, c: f64| v.is_none_or(|v| (v - c).abs() < 1e-9);
+    let keep_link = from_food
+        || (unit == cur.unit
+            && same(p.kcal, cur.kcal)
+            && same(p.protein, cur.protein)
+            && same(p.carbs, cur.carbs)
+            && same(p.fat, cur.fat));
     if unit != cur.unit {
         let used: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM recipe_items WHERE ingredient_id = $1)",
@@ -395,7 +427,8 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
     };
     let q = format!(
         "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8,
-           piece_grams = CASE WHEN unit = $4 THEN piece_grams END
+           piece_grams = CASE WHEN unit = $4 THEN piece_grams END,
+           food_id = CASE WHEN $9 THEN food_id END
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
     let ing = sqlx::query_as(&q)
@@ -410,6 +443,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
         .bind(pick("protein", p.protein, cur.protein)?)
         .bind(pick("carbs", p.carbs, cur.carbs)?)
         .bind(pick("fat", p.fat, cur.fat)?)
+        .bind(keep_link)
         .fetch_one(&mut *tx)
         .await
         .map_err(conflict)?;
