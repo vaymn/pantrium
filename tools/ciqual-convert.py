@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Converts the Anses Ciqual XML export into data/ciqual.tsv (embedded in pantrium-core).
+"""Converts the Anses Ciqual XML export into crates/core/data/ciqual.tsv (embedded in pantrium-core).
 
-Usage: tools/ciqual-convert.py <dir with the Ciqual XML files> "<label>" > data/ciqual.tsv
-  e.g. tools/ciqual-convert.py ~/ciqual-2025 "Anses, Table Ciqual 2025" > data/ciqual.tsv
+Usage: tools/ciqual-convert.py <dir with the Ciqual XML files> "<label>" > crates/core/data/ciqual.tsv
+  e.g. tools/ciqual-convert.py ~/ciqual-2025 "Anses, Table Ciqual 2025" > crates/core/data/ciqual.tsv
 
 Download the "XML" export from https://ciqual.anses.fr (or data.gouv.fr) and unzip it: the
 directory holds alim_*.xml, alim_grp_*.xml, compo_*.xml and const_*.xml. Values are copied as

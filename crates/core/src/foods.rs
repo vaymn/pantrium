@@ -1,6 +1,6 @@
 //! Reference foods: the Anses Ciqual table, shared by every user and read-only.
 //!
-//! The data ships in the binary (`data/ciqual.tsv`, produced by `tools/ciqual-convert.py`) and is
+//! The data ships in the binary (`crates/core/data/ciqual.tsv`, produced by `tools/ciqual-convert.py`) and is
 //! loaded into `foods` at startup by [`sync`], only when the file changed. Values are kept as
 //! Ciqual writes them in the file ("traces", "< 0,5", "-") and parsed here, so the rules are tested.
 
@@ -12,7 +12,7 @@ use crate::ingredients::normalize_name;
 use crate::Result;
 
 /// The data file embedded at build time.
-pub const DATA: &str = include_str!("../../../data/ciqual.tsv");
+pub const DATA: &str = include_str!("../data/ciqual.tsv");
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct Food {
