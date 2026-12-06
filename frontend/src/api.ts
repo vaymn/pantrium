@@ -181,9 +181,35 @@ export interface Ingredient extends Macros {
   id: string
   name: string
   unit: Unit
+  /** Reference food the values were copied from. */
+  food: { id: number; name: string } | null
+  /** Weight of one piece in grams (unit piece made from a food). */
+  piece_grams: number | null
   created_at: string
 }
 export type NewIngredient = Macros & { name: string; unit: Unit }
+/** An ingredient from a reference food; an existing one of the same name is returned instead. */
+export interface NewIngredientFromFood {
+  food_id: number
+  name?: string
+  unit?: Unit
+  /** Required with unit piece. */
+  piece_grams?: number
+}
+
+/** Reference food (Ciqual), values per 100 g. */
+export interface Food extends Macros {
+  id: number
+  name: string
+  group: string
+  /** A value was missing in the source (counted as 0). */
+  incomplete: boolean
+}
+export interface FoodSearch {
+  /** Attribution to show with the results, null without data. */
+  source: string | null
+  foods: Food[]
+}
 
 export interface StepItem {
   ingredient_id: string
@@ -279,6 +305,10 @@ export const api = {
   createIngredient: (i: NewIngredient) => req<Ingredient>('POST', '/ingredients', i),
   updateIngredient: (id: string, i: Partial<NewIngredient>) => req<Ingredient>('PATCH', `/ingredients/${id}`, i),
   deleteIngredient: (id: string) => req<void>('DELETE', `/ingredients/${id}`),
+  createIngredientFromFood: (i: NewIngredientFromFood) => req<Ingredient>('POST', '/ingredients/from-food', i),
+  refreshIngredientFromFood: (id: string) => req<Ingredient>('POST', `/ingredients/${id}/refresh-from-food`),
+  searchFoods: (q: string, limit = 20) =>
+    req<FoodSearch>('GET', `/foods?q=${encodeURIComponent(q)}&limit=${limit}`),
   recipes: () => req<Recipe[]>('GET', '/recipes'),
   createRecipe: (r: RecipeInput) => req<Recipe>('POST', '/recipes', r),
   updateRecipe: (id: string, r: Partial<RecipeInput>) => req<Recipe>('PATCH', `/recipes/${id}`, r),

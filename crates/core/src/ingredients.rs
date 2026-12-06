@@ -58,7 +58,17 @@ pub struct Ingredient {
     pub protein: f64,
     pub carbs: f64,
     pub fat: f64,
+    /// Reference food the values were copied from, if any.
+    pub food: Option<sqlx::types::Json<FoodRef>>,
+    /// Weight of one piece in grams (unit piece made from a food).
+    pub piece_grams: Option<f64>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FoodRef {
+    pub id: i32,
+    pub name: String,
 }
 
 impl Ingredient {
@@ -124,7 +134,124 @@ pub struct IngredientPatch {
     pub fat: Option<f64>,
 }
 
-const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, created_at";
+/// An ingredient made from a reference food (Ciqual): its values are copied.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewIngredientFromFood {
+    /// Reference food code (from the food search).
+    pub food_id: i32,
+    /// Name; default: the food's name. An ingredient of the user with the same name (ignoring
+    /// case and accents) is returned instead of creating a duplicate.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// "g" (default): macros per 100 g. "piece": give piece_grams.
+    #[serde(default)]
+    pub unit: Unit,
+    /// Weight of one piece in grams (required with unit piece), e.g. 50 for an egg.
+    #[serde(default)]
+    pub piece_grams: Option<f64>,
+}
+
+/// Macros of a food for the unit: per 100 g, or per piece of `piece_grams`.
+fn food_macros(
+    food: &crate::foods::Food,
+    unit: Unit,
+    piece_grams: Option<f64>,
+) -> Result<([f64; 4], Option<f64>)> {
+    let k = match (unit, piece_grams) {
+        (Unit::G, None) => 1.0,
+        (Unit::G, Some(_)) => return invalid("piece_grams is only for unit piece"),
+        (Unit::Piece, None) => {
+            return invalid("give piece_grams, the weight of one piece in grams")
+        }
+        (Unit::Piece, Some(w)) => {
+            let w = check_amount("piece_grams", w)?;
+            if w <= 0.0 || w > 5000.0 {
+                return invalid("piece_grams must be between 0 and 5000");
+            }
+            w / 100.0
+        }
+    };
+    let m = [
+        check_macro("kcal", food.kcal * k, unit)?,
+        check_macro("protein", food.protein * k, unit)?,
+        check_macro("carbs", food.carbs * k, unit)?,
+        check_macro("fat", food.fat * k, unit)?,
+    ];
+    Ok((m, piece_grams))
+}
+
+/// Creates an ingredient from a reference food, or returns the user's ingredient of that name.
+pub async fn create_from_food(
+    pool: &PgPool,
+    user: Uuid,
+    i: NewIngredientFromFood,
+) -> Result<Ingredient> {
+    let food = match crate::foods::get(pool, i.food_id).await {
+        Err(Error::NotFound) => return invalid(format!("unknown food {}", i.food_id)),
+        r => r?,
+    };
+    let name = check_name(i.name.as_deref().unwrap_or(&food.name))?;
+    let mut tx = pool.begin().await?;
+    // Serialise creations by name for this user, so two calls do not both create it.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(existing) = by_normalized_name(&mut *tx, user)
+        .await?
+        .remove(&normalize_name(&name))
+    {
+        return Ok(existing);
+    }
+    let (m, piece_grams) = food_macros(&food, i.unit, i.piece_grams)?;
+    let q = format!(
+        "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat, food_id, piece_grams)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLS}"
+    );
+    let ing = sqlx::query_as(&q)
+        .bind(user)
+        .bind(name)
+        .bind(i.unit)
+        .bind(m[0])
+        .bind(m[1])
+        .bind(m[2])
+        .bind(m[3])
+        .bind(food.id)
+        .bind(piece_grams)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(conflict)?;
+    tx.commit().await?;
+    Ok(ing)
+}
+
+/// Copies the values of the ingredient's reference food again (for its unit and piece weight).
+pub async fn refresh_from_food(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Ingredient> {
+    let cur = get(pool, user, id).await?;
+    let Some(food) = &cur.food else {
+        return invalid("this ingredient was not made from a reference food");
+    };
+    let food = crate::foods::get(pool, food.id).await?;
+    let (m, _) = food_macros(&food, cur.unit, cur.piece_grams)?;
+    update(
+        pool,
+        user,
+        id,
+        IngredientPatch {
+            kcal: Some(m[0]),
+            protein: Some(m[1]),
+            carbs: Some(m[2]),
+            fat: Some(m[3]),
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, piece_grams, created_at,
+    (SELECT json_build_object('id', f.id, 'name', f.name) FROM foods f
+     WHERE f.id = ingredients.food_id) AS food";
 
 /// A macro value for the unit's reference quantity (100 g or one piece).
 fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
@@ -267,7 +394,8 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
         None => Ok(d),
     };
     let q = format!(
-        "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8
+        "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8,
+           piece_grams = CASE WHEN unit = $4 THEN piece_grams END
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
     let ing = sqlx::query_as(&q)
