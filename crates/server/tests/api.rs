@@ -1792,6 +1792,49 @@ async fn foods_search(pool: PgPool) {
     assert_eq!(r["foods"][0]["name"], "Œuf, cru");
     assert_eq!(r["foods"][0]["group"], "oeufs");
     assert_eq!(r["foods"][0]["protein"], 12.5);
+
+    let body = json!({ "food_id": 1, "unit": "piece", "piece_grams": 50 });
+    let (st, ing) = call(&t, "POST", "/ingredients/from-food", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{ing}");
+    assert_eq!(
+        (ing["kcal"].clone(), ing["piece_grams"].clone()),
+        (json!(70.0), json!(50.0))
+    );
+    assert_eq!(ing["food"]["name"], "Œuf, cru");
+    let id = ing["id"].as_str().unwrap();
+    let (st, ing) = call(
+        &t,
+        "POST",
+        &format!("/ingredients/{id}/refresh-from-food"),
+        None,
+    )
+    .await;
+    assert_eq!((st, ing["kcal"].clone()), (StatusCode::OK, json!(70.0)));
+    // Edited by hand: no longer linked, so no refresh.
+    call(
+        &t,
+        "PATCH",
+        &format!("/ingredients/{id}"),
+        Some(json!({ "kcal": 80 })),
+    )
+    .await;
+    let (st, _) = call(
+        &t,
+        "POST",
+        &format!("/ingredients/{id}/refresh-from-food"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // Macros are not accepted here (unknown field).
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/ingredients/from-food",
+        Some(json!({ "food_id": 1, "kcal": 3 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     let anon = T { auth: None, ..t };
     assert_eq!(
         call(&anon, "GET", "/foods?q=oeuf", None).await.0,

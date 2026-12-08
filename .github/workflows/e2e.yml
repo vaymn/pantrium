@@ -51,6 +51,8 @@ jobs:
           ./target/debug/pantrium-server > server.log 2>&1 &
           for _ in $(seq 30); do curl -sf localhost:8090/api/health && break; sleep 1; done
           curl -sf localhost:8090/api/health || { cat server.log; exit 1; }
+          # Reference foods for the tests, once the server has loaded the embedded file.
+          psql "$DATABASE_URL" -q -f e2e/foods.sql
       - run: cd e2e && npm ci && npx playwright install --with-deps chromium
       - run: cd e2e && npx playwright test
       - if: failure()

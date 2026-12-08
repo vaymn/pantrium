@@ -78,3 +78,181 @@ async fn embedded_data_loads(pool: PgPool) {
     foods::sync(&pool).await.unwrap();
     assert!(!foods::sync(&pool).await.unwrap());
 }
+
+mod from_food {
+    use pantrium_core::ingredients::{self, IngredientPatch, NewIngredientFromFood, Unit};
+    use pantrium_core::{foods, users, Error};
+    use sqlx::PgPool;
+
+    fn req(food_id: i32) -> NewIngredientFromFood {
+        NewIngredientFromFood {
+            food_id,
+            name: None,
+            unit: Unit::G,
+            piece_grams: None,
+        }
+    }
+
+    #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+    async fn copies_values_and_reuses_names(pool: PgPool) {
+        foods::load(&pool, super::DATA).await.unwrap();
+        let u = users::ensure_user(&pool, "a@exemple.fr").await.unwrap();
+        let other = pantrium_core::auth::set_password(&pool, "b@exemple.fr", "mot de passe long b")
+            .await
+            .unwrap();
+
+        let riz = ingredients::create_from_food(&pool, u, req(1))
+            .await
+            .unwrap();
+        assert_eq!(riz.name, "Riz basmati, cuit");
+        assert_eq!(
+            (riz.unit, riz.kcal, riz.protein, riz.carbs, riz.fat),
+            (Unit::G, 130.0, 3.0, 28.0, 0.3)
+        );
+        assert_eq!(riz.food.as_ref().unwrap().name, "Riz basmati, cuit");
+
+        // Same name (ignoring case/accents): the existing one, no duplicate.
+        let again = ingredients::create_from_food(
+            &pool,
+            u,
+            NewIngredientFromFood {
+                name: Some("RIZ BASMATI, CUIT".into()),
+                ..req(2)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(again.id, riz.id);
+        assert_eq!(ingredients::list(&pool, u).await.unwrap().len(), 1);
+        // Another user gets their own copy.
+        let theirs = ingredients::create_from_food(&pool, other, req(1))
+            .await
+            .unwrap();
+        assert_ne!(theirs.id, riz.id);
+
+        // By piece: 50 g egg = half the per-100 g values.
+        let oeuf = ingredients::create_from_food(
+            &pool,
+            u,
+            NewIngredientFromFood {
+                unit: Unit::Piece,
+                piece_grams: Some(50.0),
+                name: Some("Œuf".into()),
+                ..req(3)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((oeuf.kcal, oeuf.protein, oeuf.fat), (70.0, 6.25, 5.0));
+        assert_eq!(oeuf.piece_grams, Some(50.0));
+        for bad in [
+            NewIngredientFromFood {
+                unit: Unit::Piece,
+                ..req(3)
+            },
+            NewIngredientFromFood {
+                piece_grams: Some(50.0),
+                name: Some("x".into()),
+                ..req(3)
+            },
+            NewIngredientFromFood {
+                unit: Unit::Piece,
+                piece_grams: Some(0.0),
+                name: Some("y".into()),
+                ..req(3)
+            },
+            req(999),
+        ] {
+            assert!(matches!(
+                ingredients::create_from_food(&pool, u, bad).await,
+                Err(Error::Validation(_))
+            ));
+        }
+
+        // Saving unchanged values (forms send every field) keeps the link.
+        let same = IngredientPatch {
+            name: Some("Riz".into()),
+            kcal: Some(130.0),
+            unit: Some(Unit::G),
+            ..Default::default()
+        };
+        assert!(ingredients::update(&pool, u, riz.id, same)
+            .await
+            .unwrap()
+            .food
+            .is_some());
+        assert_eq!(
+            ingredients::refresh_from_food(&pool, u, oeuf.id)
+                .await
+                .unwrap()
+                .kcal,
+            70.0
+        );
+        assert!(
+            ingredients::refresh_from_food(&pool, other, riz.id)
+                .await
+                .is_err(),
+            "other user's ingredient"
+        );
+        // Values edited by hand are the user's: the link goes; the food is untouched.
+        let edited = ingredients::update(
+            &pool,
+            u,
+            riz.id,
+            IngredientPatch {
+                kcal: Some(140.0),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(edited.kcal, 140.0);
+        assert!(edited.food.is_none());
+        assert_eq!(foods::get(&pool, 1).await.unwrap().kcal, 130.0);
+        assert!(matches!(
+            ingredients::refresh_from_food(&pool, u, riz.id).await,
+            Err(Error::Validation(_))
+        ));
+        // Same name, another unit: refused instead of reusing it.
+        let pieces = NewIngredientFromFood {
+            unit: Unit::Piece,
+            piece_grams: Some(30.0),
+            name: Some("riz".into()),
+            ..req(2)
+        };
+        assert!(matches!(
+            ingredients::create_from_food(&pool, u, pieces).await,
+            Err(Error::Validation(_))
+        ));
+
+        // A new data file without the food: the link goes, the values stay.
+        foods::load(
+            &pool,
+            &super::DATA.replace("1\tRiz basmati, cuit\tcéréales\t130\t3\t28\t0,3\n", ""),
+        )
+        .await
+        .unwrap();
+        // The other user's copy was still linked: it loses the link, keeps its values.
+        let theirs = ingredients::get(&pool, other, theirs.id).await.unwrap();
+        assert!(theirs.food.is_none());
+        assert_eq!(theirs.kcal, 130.0);
+        assert!(matches!(
+            ingredients::refresh_from_food(&pool, other, theirs.id).await,
+            Err(Error::Validation(_))
+        ));
+
+        // Changing the unit drops the piece weight.
+        let g = ingredients::update(
+            &pool,
+            u,
+            oeuf.id,
+            IngredientPatch {
+                unit: Some(Unit::G),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(g.piece_grams, None);
+    }
+}

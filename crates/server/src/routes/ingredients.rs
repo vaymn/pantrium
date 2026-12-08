@@ -3,7 +3,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use pantrium_core::ingredients;
@@ -16,6 +16,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/ingredients",
             get(list_ingredients).post(create_ingredient),
+        )
+        .route("/ingredients/from-food", post(create_from_food))
+        .route(
+            "/ingredients/{id}/refresh-from-food",
+            post(refresh_from_food),
         )
         .route(
             "/ingredients/{id}",
@@ -63,4 +68,22 @@ async fn delete_ingredient(
 ) -> Result<StatusCode, ApiError> {
     ingredients::delete(&s.pool, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+async fn create_from_food(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(i): Json<ingredients::NewIngredientFromFood>,
+) -> ApiResult<ingredients::Ingredient> {
+    Ok(Json(
+        ingredients::create_from_food(&s.pool, user.id, i).await?,
+    ))
+}
+async fn refresh_from_food(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<ingredients::Ingredient> {
+    Ok(Json(
+        ingredients::refresh_from_food(&s.pool, user.id, id).await?,
+    ))
 }
