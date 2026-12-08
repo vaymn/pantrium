@@ -7,6 +7,7 @@ pub mod auth;
 pub mod clock;
 pub mod dishes;
 pub mod error;
+pub mod foods;
 pub mod goals;
 pub mod import;
 pub mod ingredients;
@@ -28,6 +29,7 @@ pub async fn connect(database_url: &str) -> anyhow::Result<PgPool> {
         .connect(database_url)
         .await?;
     MIGRATOR.run(&pool).await?;
+    foods::sync(&pool).await?;
     Ok(pool)
 }
 

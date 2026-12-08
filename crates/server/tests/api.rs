@@ -1776,3 +1776,25 @@ async fn admin_guards_on_oneself_and_the_last_admin(pool: PgPool) {
         .await
         .is_err());
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn foods_search(pool: PgPool) {
+    pantrium_core::foods::load(
+        &pool,
+        "# source: Test\n1\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n",
+    )
+    .await
+    .unwrap();
+    let t = app(pool).await;
+    let (st, r) = call(&t, "GET", "/foods?q=oeuf", None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["source"], "Test");
+    assert_eq!(r["foods"][0]["name"], "Œuf, cru");
+    assert_eq!(r["foods"][0]["group"], "oeufs");
+    assert_eq!(r["foods"][0]["protein"], 12.5);
+    let anon = T { auth: None, ..t };
+    assert_eq!(
+        call(&anon, "GET", "/foods?q=oeuf", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
