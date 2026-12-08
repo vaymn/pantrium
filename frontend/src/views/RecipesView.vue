@@ -61,6 +61,8 @@ const removeGuard = router.beforeEach((to) => {
 onBeforeUnmount(removeGuard)
 // Last ingredient created from the recipe editor, handed to it so it lands in the recipe.
 const created = ref<Ingredient | null>(null)
+// Name typed in the recipe editor's search, to prefill the new ingredient.
+const newName = ref('')
 
 async function load() {
   try {
@@ -98,6 +100,7 @@ function edit(r: Recipe) {
 async function onIngredientSaved(ing: Ingredient | null) {
   const fromEditor = ingredientOpen.value === null && recipeOpen.value !== undefined
   ingredientOpen.value = undefined
+  newName.value = ''
   await load()
   if (fromEditor && ing) created.value = ing
 }
@@ -110,7 +113,7 @@ async function onIngredientSaved(ing: Ingredient | null) {
     <div class="flex items-center justify-between gap-3">
       <UTabs v-model="sub" :items="subs" :content="false" variant="pill" size="md" role="group" aria-label="Recettes ou ingrédients" :ui="{ indicator: 'hidden', trigger: 'grow-0 px-4 rounded-full data-[state=active]:bg-primary data-[state=active]:text-inverted' }" />
       <UButton v-if="sub === 'recipes'" variant="ghost" size="sm" icon="i-iconoir-plus" @click="recipeOpen = null">Nouvelle</UButton>
-      <UButton v-else variant="ghost" size="sm" icon="i-iconoir-plus" @click="ingredientOpen = null">Nouveau</UButton>
+      <UButton v-else variant="ghost" size="sm" icon="i-iconoir-plus" @click="newName = ''; ingredientOpen = null">Nouveau</UButton>
     </div>
 
     <div v-if="sub === 'recipes'" class="recipes-list">
@@ -145,8 +148,16 @@ async function onIngredientSaved(ing: Ingredient | null) {
       :created="created"
       @close="recipeOpen = undefined"
       @saved="recipeOpen = undefined; load()"
-      @new-ingredient="created = null; ingredientOpen = null"
+      @new-ingredient="(name: string) => { created = null; newName = name; ingredientOpen = null }"
+      @ingredients-changed="load"
     />
-    <IngredientSheet v-if="ingredientOpen !== undefined" :key="ingredientOpen?.id ?? 'new'" :ingredient="ingredientOpen" @close="ingredientOpen = undefined" @saved="onIngredientSaved" />
+    <IngredientSheet
+      v-if="ingredientOpen !== undefined"
+      :key="ingredientOpen?.id ?? 'new'"
+      :ingredient="ingredientOpen"
+      :name="ingredientOpen ? undefined : newName"
+      @close="ingredientOpen = undefined; newName = ''"
+      @saved="onIngredientSaved"
+    />
   </section>
 </template>
