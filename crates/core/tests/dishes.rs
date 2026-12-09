@@ -318,4 +318,24 @@ async fn portions_and_per_portion_macros_are_bounded(pool: PgPool) {
         dishes::create(&pool, u, big).await,
         Err(pantrium_core::Error::Validation(_))
     ));
+    // Patches and eating are bounded too.
+    let d = dishes::create(&pool, u, soup(4.0)).await.unwrap();
+    let patch = |kcal, portions_left| dishes::DishPatch {
+        kcal,
+        portions_left,
+        ..Default::default()
+    };
+    dishes::update(&pool, u, d.id, patch(Some(20_000.0), None))
+        .await
+        .unwrap();
+    for bad in [patch(Some(20_001.0), None), patch(None, Some(1000.5))] {
+        assert!(matches!(
+            dishes::update(&pool, u, d.id, bad).await,
+            Err(pantrium_core::Error::Validation(_))
+        ));
+    }
+    assert!(matches!(
+        dishes::eat(&pool, u, eat(d.id, 1000.5)).await,
+        Err(pantrium_core::Error::Validation(_))
+    ));
 }

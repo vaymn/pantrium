@@ -297,7 +297,7 @@ fn fmt_quantity_en(q: f64, unit: Unit) -> String {
 
 /// A recipe quantity in the ingredient's unit: a whole number of grams or pieces, > 0.
 fn check_quantity(q: f64) -> Result<f64> {
-    let q = check_max("quantity", q, 100_000.0, "g")?;
+    let q = check_max("quantity", q, 100_000.0, "(g or pieces)")?;
     if q <= 0.0 {
         return invalid("quantity must be > 0");
     }
