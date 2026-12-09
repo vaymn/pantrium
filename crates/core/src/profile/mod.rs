@@ -108,7 +108,7 @@ pub async fn apply(
     today: NaiveDate,
 ) -> Result<crate::goals::Goals> {
     let e = estimate(&p.answers, today)?;
-    let amount = |f: &str, v: f64| crate::model::check_amount(f, v);
+    let amount = crate::goals::check_goal;
     let (kcal, protein, carbs, fat) = (
         amount("kcal", p.kcal)?.round(),
         amount("protein", p.protein)?,

@@ -3,8 +3,22 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::error::invalid;
 use crate::error::{Error, Result};
-use crate::model::{check_amount, Macros};
+use crate::model::{check_max, Macros};
+
+/// A daily goal: kcal 800–10 000, each macro ≤ 1 000 g. Shared with the questionnaire.
+pub(crate) fn check_goal(field: &str, v: f64) -> Result<f64> {
+    if field == "kcal" {
+        let v = check_max(field, v, 10_000.0, "kcal")?;
+        if v < 800.0 {
+            return invalid("kcal must be at least 800");
+        }
+        Ok(v.round())
+    } else {
+        check_max(field, v, 1_000.0, "g")
+    }
+}
 
 pub const BONUS_SHARE: f64 = 0.5;
 pub const BONUS_CAP_KCAL: f64 = 400.0;
@@ -78,7 +92,7 @@ impl Goals {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoalsPatch {
-    /// Daily energy goal, in kcal.
+    /// Daily energy goal, in kcal (800–10 000).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
@@ -94,7 +108,7 @@ pub struct GoalsPatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub fat: Option<f64>,
-    /// Body weight, in kg. `null` clears it.
+    /// Body weight, in kg (30–300). `null` clears it.
     #[serde(default, deserialize_with = "crate::model::nullable")]
     #[schemars(with = "Option<f64>")]
     pub weight_kg: Option<Option<f64>>,
@@ -121,7 +135,7 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
     .await?
     .ok_or(Error::NotFound)?;
     let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
-        v.map(|v| check_amount(f, v))
+        v.map(|v| check_goal(f, v))
             .transpose()
             .map(|v| v.unwrap_or(d))
     };
@@ -131,7 +145,7 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
         carbs: pick("carbs", p.carbs, cur.carbs)?,
         fat: pick("fat", p.fat, cur.fat)?,
         weight_kg: match p.weight_kg {
-            Some(Some(w)) => Some(check_amount("weight_kg", w)?),
+            Some(Some(w)) => Some(crate::weights::check_kg(w)?),
             Some(None) => None,
             None => cur.weight_kg,
         },

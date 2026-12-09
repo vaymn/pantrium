@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::db::{delete_owned, fetch_owned, Lock};
 use crate::error::{invalid, Result};
 use crate::meals::{self, Meal, NewMeal};
-use crate::model::{check_amount, check_name, Macros, Slot};
+use crate::model::{check_amount, check_max, check_meal_macro, check_name, Macros, Slot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "dish_kind", rename_all = "lowercase")]
@@ -69,12 +69,12 @@ pub struct NewDish {
     pub description: String,
     /// Usual moment of the day, used when eating it without a slot.
     pub default_slot: Option<Slot>,
-    /// Batch only (required): number of portions made.
+    /// Batch only (required): number of portions made (at most 1 000).
     pub portions: Option<f64>,
     /// Whether kcal/protein/carbs/fat below are for one portion (default) or the whole batch.
     #[serde(default)]
     pub macros_for: MacrosFor,
-    /// Energy, in kcal.
+    /// Energy, in kcal (at most 20 000 per portion).
     pub kcal: f64,
     /// Protein, in grams.
     pub protein: f64,
@@ -108,7 +108,7 @@ pub struct DishPatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub portions_left: Option<f64>,
-    /// Energy per portion, in kcal.
+    /// Energy per portion, in kcal (at most 20 000).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
@@ -151,7 +151,7 @@ const COLS: &str = "id, kind, name, description, default_slot, portions, portion
                     created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available, recipe_id";
 
 fn check_portions(field: &str, v: f64) -> Result<f64> {
-    let v = check_amount(field, v)?;
+    let v = check_max(field, v, 1000.0, "portions")?;
     if (v * 2.0).fract() != 0.0 {
         return invalid(format!("{field} must be a multiple of 0.5"));
     }
@@ -182,7 +182,8 @@ pub(crate) async fn insert(
         (MacrosFor::Total, Some(p)) => p,
         (MacrosFor::Total, None) => return invalid("macros_for = total needs a batch dish"),
     };
-    let per = |f: &str, v: f64| check_amount(f, v).map(|v| v / div);
+    // Totals are checked as given, then per portion.
+    let per = |f: &str, v: f64| check_amount(f, v).and_then(|v| check_meal_macro(f, v / div));
     let q = format!(
         "INSERT INTO dishes (user_id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, recipe_id)
          VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11) RETURNING {COLS}"
@@ -247,7 +248,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
         None => cur.portions_left.zip(portions).map(|(l, t)| l.min(t)),
     };
     let amount = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
-        Ok(v.map(|v| check_amount(f, v)).transpose()?.unwrap_or(d))
+        Ok(v.map(|v| check_meal_macro(f, v)).transpose()?.unwrap_or(d))
     };
     let q = format!(
         "UPDATE dishes SET name = $3, description = $4, default_slot = $5, portions = $6, portions_left = $7,

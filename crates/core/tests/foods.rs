@@ -222,7 +222,7 @@ mod from_food {
         };
         assert!(matches!(
             ingredients::create_from_food(&pool, u, pieces).await,
-            Err(Error::Validation(_))
+            Err(Error::Conflict(_))
         ));
 
         // A new data file without the food: the link goes, the values stay.

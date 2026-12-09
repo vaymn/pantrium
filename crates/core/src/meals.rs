@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::db::{fetch_owned, Lock};
 use crate::error::{Error, Result};
-use crate::model::{check_amount, check_name, clean_note, r1, Macros, Slot};
+use crate::model::{check_meal_macro, check_name, clean_note, r1, Macros, Slot};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Meal {
@@ -48,7 +48,7 @@ pub struct NewMeal {
     /// What was eaten, free text.
     #[serde(default)]
     pub description: String,
-    /// Energy of the meal, in kcal.
+    /// Energy of the meal, in kcal (at most 20 000).
     pub kcal: f64,
     /// Protein, in grams.
     pub protein: f64,
@@ -80,7 +80,7 @@ pub struct MealPatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub description: Option<String>,
-    /// Energy of the meal, in kcal.
+    /// Energy of the meal, in kcal (at most 20 000).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
@@ -127,10 +127,10 @@ pub(crate) async fn insert(
         .bind(m.slot)
         .bind(name)
         .bind(m.description.trim())
-        .bind(check_amount("kcal", m.kcal)?.round())
-        .bind(r1(check_amount("protein", m.protein)?))
-        .bind(r1(check_amount("carbs", m.carbs)?))
-        .bind(r1(check_amount("fat", m.fat)?))
+        .bind(check_meal_macro("kcal", m.kcal)?.round())
+        .bind(r1(check_meal_macro("protein", m.protein)?))
+        .bind(r1(check_meal_macro("carbs", m.carbs)?))
+        .bind(r1(check_meal_macro("fat", m.fat)?))
         .bind(clean_note(m.note))
         .bind(dish.map(|d| d.0))
         .bind(dish.map(|d| d.1))
@@ -146,7 +146,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
     let mut tx = pool.begin().await?;
     let cur: Meal = fetch_owned(&mut *tx, "meals", COLS, user, id, Lock::ForUpdate).await?;
     let opt = |f: &str, v: Option<f64>, d: f64| {
-        v.map(|v| check_amount(f, v))
+        v.map(|v| check_meal_macro(f, v))
             .transpose()
             .map(|v| v.unwrap_or(d))
     };
