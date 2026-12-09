@@ -1,0 +1,2252 @@
+[
+  {
+    "description": "Add or remove portions from a batch's stock without logging a meal (e.g. portions given away or thrown out). Clamped between 0 and the total.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "description": "Portions to add to the stock (negative to remove), in steps of 0.5.",
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "delta"
+      ],
+      "type": "object"
+    },
+    "name": "adjust_dish_stock"
+  },
+  {
+    "description": "Save onboarding answers and the goals the user accepted (from estimate_goals, possibly edited), in one go: this also sets the weight and whether usual sport is in the goal (which turns the activity bonus off). Only with the user's explicit agreement.",
+    "input_schema": {
+      "$defs": {
+        "Aim": {
+          "enum": [
+            "lose",
+            "maintain",
+            "gain"
+          ],
+          "type": "string"
+        },
+        "Answers": {
+          "description": "The questionnaire's answers. Also stored as JSONB (`profiles.answers`): no\n`deny_unknown_fields`, and any field added later needs `#[serde(default)]`, so rows saved by an\nolder version still decode.",
+          "properties": {
+            "adjust_pct": {
+              "default": 0,
+              "description": "Personal adjustment of the estimated expenditure, in %: −20 to +20, step 5.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "aim": {
+              "$ref": "#/$defs/Aim"
+            },
+            "birth_year": {
+              "description": "Year of birth (adults only).",
+              "format": "int32",
+              "type": "integer"
+            },
+            "body": {
+              "$ref": "#/$defs/Body"
+            },
+            "body_fat_pct": {
+              "default": null,
+              "description": "Measured body fat, in % (scale, DXA). Replaces `body` when given.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "conditions": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Condition"
+              },
+              "type": "array"
+            },
+            "height_cm": {
+              "description": "Height, in cm.",
+              "format": "double",
+              "type": "number"
+            },
+            "logs_sport": {
+              "description": "The user logs their sport sessions (default). If false, usual sport goes into the goal\nand the per-session activity bonus is off.",
+              "type": "boolean"
+            },
+            "pace_kg_week": {
+              "default": 0.0,
+              "description": "Pace for lose / gain, in kg per week (ignored for maintain).",
+              "format": "double",
+              "type": "number"
+            },
+            "sex": {
+              "$ref": "#/$defs/Sex"
+            },
+            "sports": {
+              "default": [],
+              "description": "Usual sport, used only when `logs_sport` is false.",
+              "items": {
+                "$ref": "#/$defs/Sport"
+              },
+              "type": "array"
+            },
+            "walking": {
+              "$ref": "#/$defs/Walking"
+            },
+            "weight_kg": {
+              "description": "Current body weight, in kg.",
+              "format": "double",
+              "type": "number"
+            },
+            "work": {
+              "$ref": "#/$defs/Work"
+            }
+          },
+          "required": [
+            "sex",
+            "birth_year",
+            "height_cm",
+            "weight_kg",
+            "body",
+            "work",
+            "walking",
+            "logs_sport",
+            "aim"
+          ],
+          "type": "object"
+        },
+        "Body": {
+          "description": "Self-described body shape, mapped to a body-fat percentage.",
+          "oneOf": [
+            {
+              "enum": [
+                "average"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "very_lean",
+              "description": "Very lean, muscles clearly visible.",
+              "type": "string"
+            },
+            {
+              "const": "lean",
+              "description": "Lean, rather athletic.",
+              "type": "string"
+            },
+            {
+              "const": "overweight",
+              "description": "A little overweight.",
+              "type": "string"
+            },
+            {
+              "const": "obese",
+              "description": "Clearly overweight.",
+              "type": "string"
+            },
+            {
+              "const": "unknown",
+              "description": "\"Je ne sais pas\": body fat estimated from BMI, age and sex (Deurenberg 1991).",
+              "type": "string"
+            }
+          ]
+        },
+        "Condition": {
+          "description": "Health situations that change what is proposed (no loss goal, or a warning).",
+          "oneOf": [
+            {
+              "const": "pregnant",
+              "description": "Pregnant or breastfeeding: needs go up, no loss goal.",
+              "type": "string"
+            },
+            {
+              "const": "diabetes",
+              "description": "Treated diabetes.",
+              "type": "string"
+            },
+            {
+              "const": "kidney",
+              "description": "Kidney disease: no high protein.",
+              "type": "string"
+            },
+            {
+              "const": "eating_disorder",
+              "description": "History of eating disorder.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sex": {
+          "oneOf": [
+            {
+              "enum": [
+                "male",
+                "female"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "unspecified",
+              "description": "Not stated: the mean of the male and female equations.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sport": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/SportKind"
+            },
+            "minutes": {
+              "description": "Minutes per session.",
+              "format": "double",
+              "type": "number"
+            },
+            "sessions_per_week": {
+              "description": "Sessions per week.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "sessions_per_week",
+            "minutes"
+          ],
+          "type": "object"
+        },
+        "SportKind": {
+          "enum": [
+            "walking",
+            "cycling",
+            "running",
+            "swimming",
+            "strength",
+            "team_sport",
+            "other"
+          ],
+          "type": "string"
+        },
+        "Walking": {
+          "description": "Walking outside work.",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        },
+        "Work": {
+          "description": "Physical activity at work and in daily life, **excluding sport**.",
+          "oneOf": [
+            {
+              "const": "seated",
+              "description": "Seated: office, remote work, driving.",
+              "type": "string"
+            },
+            {
+              "const": "seated_moving",
+              "description": "Seated with moving around: teacher, office + commuting on foot or by bike.",
+              "type": "string"
+            },
+            {
+              "const": "standing",
+              "description": "Standing, walking: sales, care, service, kitchen.",
+              "type": "string"
+            },
+            {
+              "const": "manual",
+              "description": "Manual: craftsperson, warehouse, gardener.",
+              "type": "string"
+            },
+            {
+              "const": "heavy_manual",
+              "description": "Heavy manual: construction, farming, removals.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "answers": {
+          "$ref": "#/$defs/Answers"
+        },
+        "carbs": {
+          "description": "Daily carbohydrate goal, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "fat": {
+          "description": "Daily fat goal, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "kcal": {
+          "description": "Daily energy goal, in kcal.",
+          "format": "double",
+          "type": "number"
+        },
+        "protein": {
+          "description": "Daily protein goal, in grams.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "answers",
+        "kcal",
+        "protein",
+        "carbs",
+        "fat"
+      ],
+      "type": "object"
+    },
+    "name": "apply_goals"
+  },
+  {
+    "description": "Cook a recipe: creates a batch dish with the recipe's totals (× scale) divided into the portions made.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "portions": {
+          "description": "Portions actually made; defaults to the recipe's portions × scale.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "recipe_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Multiplies every quantity (2 = double batch). Default 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "recipe_id"
+      ],
+      "type": "object"
+    },
+    "name": "cook_recipe"
+  },
+  {
+    "description": "Create a dish. Batch: give `portions`; with macros_for = total the macros are for the whole batch and get divided. Recurring: no portions, macros per portion.",
+    "input_schema": {
+      "$defs": {
+        "DishKind": {
+          "oneOf": [
+            {
+              "const": "batch",
+              "description": "Meal prep: a number of portions counted down as they are eaten.",
+              "type": "string"
+            },
+            {
+              "const": "recurring",
+              "description": "Made often, always available, no counter.",
+              "type": "string"
+            }
+          ]
+        },
+        "MacrosFor": {
+          "oneOf": [
+            {
+              "const": "portion",
+              "description": "Values are for one portion.",
+              "type": "string"
+            },
+            {
+              "const": "total",
+              "description": "Values are for the whole batch; they get divided by `portions`.",
+              "type": "string"
+            }
+          ]
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "carbs": {
+          "description": "Carbohydrates, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "default_slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Usual moment of the day, used when eating it without a slot."
+        },
+        "description": {
+          "default": "",
+          "description": "Ingredients and quantities, free text.",
+          "type": "string"
+        },
+        "fat": {
+          "description": "Fat, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "kcal": {
+          "description": "Energy, in kcal (at most 20 000 per portion).",
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/DishKind"
+        },
+        "macros_for": {
+          "$ref": "#/$defs/MacrosFor",
+          "description": "Whether kcal/protein/carbs/fat below are for one portion (default) or the whole batch."
+        },
+        "name": {
+          "description": "Short name, e.g. \"Soupe de légumes\".",
+          "type": "string"
+        },
+        "portions": {
+          "description": "Batch only (required): number of portions made (at most 1 000).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "protein": {
+          "description": "Protein, in grams.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "kcal",
+        "protein",
+        "carbs",
+        "fat"
+      ],
+      "type": "object"
+    },
+    "name": "create_dish"
+  },
+  {
+    "description": "Create an ingredient counted by weight (macros per 100 g) or by piece (macros per piece). Names are unique per user.",
+    "input_schema": {
+      "$defs": {
+        "Unit": {
+          "description": "How an ingredient is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "carbs": {
+          "description": "Carbohydrates in grams, per 100 g or per piece.",
+          "format": "double",
+          "type": "number"
+        },
+        "fat": {
+          "description": "Fat in grams, per 100 g or per piece.",
+          "format": "double",
+          "type": "number"
+        },
+        "kcal": {
+          "description": "Energy in kcal, per 100 g (unit g) or per piece (unit piece).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "e.g. \"Riz basmati cru\", \"Œuf\".",
+          "type": "string"
+        },
+        "protein": {
+          "description": "Protein in grams, per 100 g or per piece.",
+          "format": "double",
+          "type": "number"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit",
+          "default": "g",
+          "description": "\"g\" (default): by weight, macros per 100 g, recipe quantities in grams. \"piece\": counted\n(eggs, onions, garlic cloves), macros per piece, recipe quantities in pieces."
+        }
+      },
+      "required": [
+        "name",
+        "kcal",
+        "protein",
+        "carbs",
+        "fat"
+      ],
+      "type": "object"
+    },
+    "name": "create_ingredient"
+  },
+  {
+    "description": "Create an ingredient from a reference food (search_foods): its values are copied (per 100 g, or per piece with unit piece and piece_grams). Returns the user's ingredient of the same name instead when there is one.",
+    "input_schema": {
+      "$defs": {
+        "Unit": {
+          "description": "How an ingredient is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "food_id": {
+          "description": "Reference food code (from the food search).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "default": null,
+          "description": "Name; default: the food's name. An ingredient of the user with the same name (ignoring\ncase and accents) is returned instead of creating a duplicate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "piece_grams": {
+          "default": null,
+          "description": "Weight of one piece in grams (required with unit piece), e.g. 50 for an egg.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit",
+          "default": "g",
+          "description": "\"g\" (default): macros per 100 g. \"piece\": give piece_grams."
+        }
+      },
+      "required": [
+        "food_id"
+      ],
+      "type": "object"
+    },
+    "name": "create_ingredient_from_food"
+  },
+  {
+    "description": "Create a recipe from existing ingredients (a quantity each, in the ingredient's unit), the number of portions it makes and its ordered steps.",
+    "input_schema": {
+      "$defs": {
+        "ItemInput": {
+          "additionalProperties": false,
+          "properties": {
+            "ingredient_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Quantity in the ingredient's unit, a whole number: grams (unit g) or pieces (unit piece).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ingredient_id",
+            "quantity"
+          ],
+          "type": "object"
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        },
+        "StepDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "description": "Ingredients of this recipe (by ingredient_id) used in this step.",
+              "items": {
+                "$ref": "#/$defs/StepItemInput"
+              },
+              "type": "array"
+            },
+            "text": {
+              "description": "The instruction, e.g. \"Ajouter les lentilles et couvrir d'eau\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "StepInput": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/StepDetail"
+            }
+          ],
+          "description": "A step: just its text, or its text with the recipe ingredients it uses."
+        },
+        "StepItemInput": {
+          "additionalProperties": false,
+          "properties": {
+            "ingredient_id": {
+              "description": "Must be one of the recipe's ingredients.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Quantity used in this step, a whole number in the ingredient's unit (grams or pieces), when it is split\nover several steps; omit when the\nstep uses all of it. The partial quantities of an ingredient add up to at most the recipe's.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ingredient_id"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "default_slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Usual moment of the day, given to the dishes cooked from it."
+        },
+        "description": {
+          "default": "",
+          "description": "Remarks, free text (tips, storage, variants); the method goes in `steps`.",
+          "type": "string"
+        },
+        "items": {
+          "description": "Ingredients and quantities, in order.",
+          "items": {
+            "$ref": "#/$defs/ItemInput"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "e.g. \"Chili con carne\".",
+          "type": "string"
+        },
+        "portions": {
+          "description": "Number of portions the recipe makes, in steps of 0.5.",
+          "format": "double",
+          "type": "number"
+        },
+        "steps": {
+          "description": "Method as an ordered list of steps, one short instruction each (max 100 steps of 1000\ncharacters). A step is a string, or `{ text, items }` to list the recipe ingredients it uses.",
+          "items": {
+            "$ref": "#/$defs/StepInput"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "portions",
+        "items"
+      ],
+      "type": "object"
+    },
+    "name": "create_recipe"
+  },
+  {
+    "description": "Summary of a day: intake totals, goals adjusted by activity bonus, kcal remaining, macro split, meals and activities with their ids.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "YYYY-MM-DD; defaults to today.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "day_summary"
+  },
+  {
+    "description": "Delete a logged activity.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_activity"
+  },
+  {
+    "description": "Delete a dish. Meals already logged from it are kept.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_dish"
+  },
+  {
+    "description": "Delete an ingredient (refused while a recipe uses it).",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_ingredient"
+  },
+  {
+    "description": "Delete a logged meal.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_meal"
+  },
+  {
+    "description": "Delete a recipe. Dishes already cooked from it are kept.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_recipe"
+  },
+  {
+    "description": "Delete the weigh-in of a day.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "Day of the weigh-in to delete, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day"
+      ],
+      "type": "object"
+    },
+    "name": "delete_weight"
+  },
+  {
+    "description": "Copy a recipe (ingredients, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\".",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Name of the copy; default \"<name> (copie)\", numbered if already taken.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recipe_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipe_id"
+      ],
+      "type": "object"
+    },
+    "name": "duplicate_recipe"
+  },
+  {
+    "description": "Log portions of a dish as a meal (macros computed from the dish) and count them down from a batch. Deleting that meal later gives the portions back.",
+    "input_schema": {
+      "$defs": {
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "Day of the meal, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        },
+        "dish_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "note": {
+          "description": "Free text, e.g. \"with extra bread\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "portions": {
+          "default": 1.0,
+          "description": "Number of portions eaten, in steps of 0.5 (default 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Moment of the day; defaults to the dish's usual slot."
+        }
+      },
+      "required": [
+        "dish_id",
+        "day"
+      ],
+      "type": "object"
+    },
+    "name": "eat_dish"
+  },
+  {
+    "description": "Propose daily goals from onboarding answers, with every step (resting expenditure, activity level, sport, adjustment, aim, macros) and warnings. Saves nothing: without `answers`, uses the saved ones, optionally with a new `weight_kg`. Show the proposal and let the user decide; change goals only with their explicit agreement.",
+    "input_schema": {
+      "$defs": {
+        "Aim": {
+          "enum": [
+            "lose",
+            "maintain",
+            "gain"
+          ],
+          "type": "string"
+        },
+        "Answers": {
+          "description": "The questionnaire's answers. Also stored as JSONB (`profiles.answers`): no\n`deny_unknown_fields`, and any field added later needs `#[serde(default)]`, so rows saved by an\nolder version still decode.",
+          "properties": {
+            "adjust_pct": {
+              "default": 0,
+              "description": "Personal adjustment of the estimated expenditure, in %: −20 to +20, step 5.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "aim": {
+              "$ref": "#/$defs/Aim"
+            },
+            "birth_year": {
+              "description": "Year of birth (adults only).",
+              "format": "int32",
+              "type": "integer"
+            },
+            "body": {
+              "$ref": "#/$defs/Body"
+            },
+            "body_fat_pct": {
+              "default": null,
+              "description": "Measured body fat, in % (scale, DXA). Replaces `body` when given.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "conditions": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Condition"
+              },
+              "type": "array"
+            },
+            "height_cm": {
+              "description": "Height, in cm.",
+              "format": "double",
+              "type": "number"
+            },
+            "logs_sport": {
+              "description": "The user logs their sport sessions (default). If false, usual sport goes into the goal\nand the per-session activity bonus is off.",
+              "type": "boolean"
+            },
+            "pace_kg_week": {
+              "default": 0.0,
+              "description": "Pace for lose / gain, in kg per week (ignored for maintain).",
+              "format": "double",
+              "type": "number"
+            },
+            "sex": {
+              "$ref": "#/$defs/Sex"
+            },
+            "sports": {
+              "default": [],
+              "description": "Usual sport, used only when `logs_sport` is false.",
+              "items": {
+                "$ref": "#/$defs/Sport"
+              },
+              "type": "array"
+            },
+            "walking": {
+              "$ref": "#/$defs/Walking"
+            },
+            "weight_kg": {
+              "description": "Current body weight, in kg.",
+              "format": "double",
+              "type": "number"
+            },
+            "work": {
+              "$ref": "#/$defs/Work"
+            }
+          },
+          "required": [
+            "sex",
+            "birth_year",
+            "height_cm",
+            "weight_kg",
+            "body",
+            "work",
+            "walking",
+            "logs_sport",
+            "aim"
+          ],
+          "type": "object"
+        },
+        "Body": {
+          "description": "Self-described body shape, mapped to a body-fat percentage.",
+          "oneOf": [
+            {
+              "enum": [
+                "average"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "very_lean",
+              "description": "Very lean, muscles clearly visible.",
+              "type": "string"
+            },
+            {
+              "const": "lean",
+              "description": "Lean, rather athletic.",
+              "type": "string"
+            },
+            {
+              "const": "overweight",
+              "description": "A little overweight.",
+              "type": "string"
+            },
+            {
+              "const": "obese",
+              "description": "Clearly overweight.",
+              "type": "string"
+            },
+            {
+              "const": "unknown",
+              "description": "\"Je ne sais pas\": body fat estimated from BMI, age and sex (Deurenberg 1991).",
+              "type": "string"
+            }
+          ]
+        },
+        "Condition": {
+          "description": "Health situations that change what is proposed (no loss goal, or a warning).",
+          "oneOf": [
+            {
+              "const": "pregnant",
+              "description": "Pregnant or breastfeeding: needs go up, no loss goal.",
+              "type": "string"
+            },
+            {
+              "const": "diabetes",
+              "description": "Treated diabetes.",
+              "type": "string"
+            },
+            {
+              "const": "kidney",
+              "description": "Kidney disease: no high protein.",
+              "type": "string"
+            },
+            {
+              "const": "eating_disorder",
+              "description": "History of eating disorder.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sex": {
+          "oneOf": [
+            {
+              "enum": [
+                "male",
+                "female"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "unspecified",
+              "description": "Not stated: the mean of the male and female equations.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sport": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/SportKind"
+            },
+            "minutes": {
+              "description": "Minutes per session.",
+              "format": "double",
+              "type": "number"
+            },
+            "sessions_per_week": {
+              "description": "Sessions per week.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "sessions_per_week",
+            "minutes"
+          ],
+          "type": "object"
+        },
+        "SportKind": {
+          "enum": [
+            "walking",
+            "cycling",
+            "running",
+            "swimming",
+            "strength",
+            "team_sport",
+            "other"
+          ],
+          "type": "string"
+        },
+        "Walking": {
+          "description": "Walking outside work.",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        },
+        "Work": {
+          "description": "Physical activity at work and in daily life, **excluding sport**.",
+          "oneOf": [
+            {
+              "const": "seated",
+              "description": "Seated: office, remote work, driving.",
+              "type": "string"
+            },
+            {
+              "const": "seated_moving",
+              "description": "Seated with moving around: teacher, office + commuting on foot or by bike.",
+              "type": "string"
+            },
+            {
+              "const": "standing",
+              "description": "Standing, walking: sales, care, service, kitchen.",
+              "type": "string"
+            },
+            {
+              "const": "manual",
+              "description": "Manual: craftsperson, warehouse, gardener.",
+              "type": "string"
+            },
+            {
+              "const": "heavy_manual",
+              "description": "Heavy manual: construction, farming, removals.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "answers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Answers"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Answers to use instead of the saved ones."
+        },
+        "weight_kg": {
+          "default": null,
+          "description": "Current body weight in kg, replacing the saved one (e.g. after a weigh-in).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "estimate_goals"
+  },
+  {
+    "description": "Expenditure observed over the last 28 days (average intake − weight trend × 7700) vs the questionnaire's estimate, what data is missing if not enough yet, whether to redo the questionnaire (weight moved 2 kg), and a proposed personal adjustment with its goals. Saves nothing.",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_expenditure_estimate"
+  },
+  {
+    "description": "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_goals"
+  },
+  {
+    "description": "Get the user's onboarding answers (sex, birth year, height, weight, body shape, work, sport, aim, pace, personal adjustment), or null if never answered.",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "get_profile"
+  },
+  {
+    "description": "Per-day totals (intake, burned, adjusted kcal goal) over a date range, max one year.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "First day, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        },
+        "to": {
+          "description": "Last day (inclusive), YYYY-MM-DD; defaults to today.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "name": "history"
+  },
+  {
+    "description": "Import a complete recipe in one go: reuses the user's ingredients by name (ignoring case and accents), creates the missing ones with the given per-100 g macros, then creates the recipe with its steps. All or nothing. dry_run returns the result without saving. The reply lists the created and reused ingredients.",
+    "input_schema": {
+      "$defs": {
+        "ImportIngredient": {
+          "additionalProperties": false,
+          "properties": {
+            "carbs": {
+              "description": "Carbohydrates in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "fat": {
+              "description": "Fat in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "food_id": {
+              "default": null,
+              "description": "For a new ingredient: reference food code (from search_foods) to copy its values from,\ninstead of giving macros. Ignored when the ingredient exists.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kcal": {
+              "description": "Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new\ningredient without food_id (ignored when it exists).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Ingredient name, matched to the user's ingredients ignoring case and accents; reuse the\nuser's naming when list_ingredients shows a match.",
+              "type": "string"
+            },
+            "piece_grams": {
+              "default": null,
+              "description": "With food_id and unit piece: weight of one piece in grams (e.g. 50 for an egg).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "protein": {
+              "description": "Protein in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "quantity": {
+              "description": "Quantity in the unit, a whole number: grams, or pieces (round to the nearest one).",
+              "format": "double",
+              "type": "number"
+            },
+            "unit": {
+              "$ref": "#/$defs/Unit",
+              "default": "g",
+              "description": "\"g\" (default): weighed, quantity in grams (convert spoons, cups… to grams). \"piece\":\ncounted (eggs, onions, garlic cloves), quantity in pieces. For an existing ingredient it\nmust be the unit it already has (see list_ingredients)."
+            }
+          },
+          "required": [
+            "name",
+            "quantity"
+          ],
+          "type": "object"
+        },
+        "ImportStep": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ImportStepDetail"
+            }
+          ]
+        },
+        "ImportStepDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "ingredients": {
+              "description": "Ingredients of this import (by name) used in this step.",
+              "items": {
+                "$ref": "#/$defs/ImportStepIngredient"
+              },
+              "type": "array"
+            },
+            "text": {
+              "description": "The instruction.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "ImportStepIngredient": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "Name as given in `ingredients`.",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Quantity used in this step (in the ingredient's unit) when it is split over several steps;\nomit otherwise.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        },
+        "Unit": {
+          "description": "How an ingredient is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "default_slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Usual moment of the day, given to the dishes cooked from it."
+        },
+        "description": {
+          "default": "",
+          "description": "Remarks, free text (tips, storage, variants, source); the method goes in `steps`.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "true: check and return what would be created, without saving anything.",
+          "type": "boolean"
+        },
+        "ingredients": {
+          "description": "Ingredients in order, each with its quantity in its unit (grams or pieces).",
+          "items": {
+            "$ref": "#/$defs/ImportIngredient"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "e.g. \"Dahl de lentilles corail\".",
+          "type": "string"
+        },
+        "portions": {
+          "description": "Number of portions the recipe makes, in steps of 0.5.",
+          "format": "double",
+          "type": "number"
+        },
+        "steps": {
+          "description": "Method, in order. A step is a string, or `{ text, ingredients: [{ name, quantity? }] }` naming\ningredients of this import that the step uses.",
+          "items": {
+            "$ref": "#/$defs/ImportStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "portions",
+        "ingredients"
+      ],
+      "type": "object"
+    },
+    "name": "import_recipe"
+  },
+  {
+    "description": "List prepared dishes: batches with portions left and recurring dishes, available first. Macros are per portion.",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_dishes"
+  },
+  {
+    "description": "List the user's ingredients with their unit (g: macros per 100 g; piece: macros per piece).",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_ingredients"
+  },
+  {
+    "description": "List recipes with their ingredients, steps, total and per-portion macros.",
+    "input_schema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_recipes"
+  },
+  {
+    "description": "List weigh-ins with their 7-day trend (default: the last 30 days).",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "default": null,
+          "description": "First day, YYYY-MM-DD; defaults to 30 days before `to`.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": null,
+          "description": "Last day (inclusive), YYYY-MM-DD; defaults to today.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_weights"
+  },
+  {
+    "description": "Log an activity with the estimated extra kcal burned. Put the assumption in `note`.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "Day of the activity, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        },
+        "kcal": {
+          "description": "Extra energy burned on top of a normal day, in kcal (lower end of the range, at most 10 000).",
+          "format": "double",
+          "type": "number"
+        },
+        "minutes": {
+          "description": "Duration, in minutes (at most 1 440).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "e.g. \"Vélo\", \"Marche 12 000 pas\".",
+          "type": "string"
+        },
+        "note": {
+          "description": "Estimation assumption.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "day",
+        "name",
+        "kcal"
+      ],
+      "type": "object"
+    },
+    "name": "log_activity"
+  },
+  {
+    "description": "Log a meal with its estimated macros. Put the portion/estimation assumption in `note`.",
+    "input_schema": {
+      "$defs": {
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "carbs": {
+          "description": "Carbohydrates, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "day": {
+          "description": "Day of the meal, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "description": "What was eaten, free text.",
+          "type": "string"
+        },
+        "fat": {
+          "description": "Fat, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "kcal": {
+          "description": "Energy of the meal, in kcal (at most 20 000).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Short name, e.g. \"Chili con carne\".",
+          "type": "string"
+        },
+        "note": {
+          "description": "Estimation assumption, e.g. \"portion estimated at 350 g\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protein": {
+          "description": "Protein, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "slot": {
+          "$ref": "#/$defs/Slot",
+          "description": "Moment of the day."
+        }
+      },
+      "required": [
+        "day",
+        "slot",
+        "name",
+        "kcal",
+        "protein",
+        "carbs",
+        "fat"
+      ],
+      "type": "object"
+    },
+    "name": "log_meal"
+  },
+  {
+    "description": "Log a weigh-in in kg (day defaults to today; a second one the same day replaces it). The goals' body weight then follows the 7-day trend.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "default": null,
+          "description": "Day of the weigh-in, YYYY-MM-DD; defaults to today. A second weigh-in the same day replaces it.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kg": {
+          "description": "Body weight, in kg.",
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "default": null,
+          "description": "e.g. \"le matin à jeun\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kg"
+      ],
+      "type": "object"
+    },
+    "name": "log_weight"
+  },
+  {
+    "description": "Search the reference food table (Anses Ciqual, French generic foods): code, name, group, kcal/protein/carbs/fat per 100 g, and `incomplete` when Ciqual lacks a value (counted as 0). Use it before estimating the macros of a generic ingredient.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": null,
+          "description": "Maximum results (default 10, at most 50).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "Food name in French, e.g. \"riz basmati cuit\", \"oeuf\". Every word must appear in the name\n(case and accents ignored): use few, plain words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "search_foods"
+  },
+  {
+    "description": "Change the user's daily goals and/or body weight (only given fields change).",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "carbs": {
+          "default": null,
+          "description": "Daily carbohydrate goal, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "fat": {
+          "default": null,
+          "description": "Daily fat goal, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "kcal": {
+          "default": null,
+          "description": "Daily energy goal, in kcal (800–10 000).",
+          "format": "double",
+          "type": "number"
+        },
+        "protein": {
+          "default": null,
+          "description": "Daily protein goal, in grams.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight_kg": {
+          "default": null,
+          "description": "Body weight, in kg (30–300). `null` clears it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "set_goals"
+  },
+  {
+    "description": "Change some fields of a logged activity (only given fields change).",
+    "input_schema": {
+      "$defs": {
+        "ActivityPatch": {
+          "additionalProperties": false,
+          "description": "Partial update: only provided fields change. An empty `note` clears it.",
+          "properties": {
+            "day": {
+              "default": null,
+              "description": "Day, YYYY-MM-DD.",
+              "format": "date",
+              "type": "string"
+            },
+            "kcal": {
+              "default": null,
+              "description": "Extra energy burned on top of a normal day, in kcal (lower end of the range, at most 10 000).",
+              "format": "double",
+              "type": "number"
+            },
+            "minutes": {
+              "default": null,
+              "description": "Duration, in minutes (at most 1 440). `null` clears it.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "name": {
+              "default": null,
+              "description": "Activity name.",
+              "type": "string"
+            },
+            "note": {
+              "default": null,
+              "description": "Estimation assumption; an empty string also clears it. `null` clears it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/ActivityPatch",
+          "description": "Only the fields to change."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_activity"
+  },
+  {
+    "description": "Change some fields of a dish (macros per portion). To correct the stock prefer adjust_dish_stock; portions_left sets an absolute value.",
+    "input_schema": {
+      "$defs": {
+        "DishPatch": {
+          "additionalProperties": false,
+          "description": "Partial update: absent = unchanged. Macros are per portion.",
+          "properties": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates per portion, in grams.",
+              "format": "double",
+              "type": "number"
+            },
+            "default_slot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Slot"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Usual moment of the day. `null` clears it."
+            },
+            "description": {
+              "default": null,
+              "description": "Ingredients and quantities, free text.",
+              "type": "string"
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat per portion, in grams.",
+              "format": "double",
+              "type": "number"
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy per portion, in kcal (at most 20 000).",
+              "format": "double",
+              "type": "number"
+            },
+            "name": {
+              "default": null,
+              "description": "Short name.",
+              "type": "string"
+            },
+            "portions": {
+              "default": null,
+              "description": "Batch only: portions made. Portions left are lowered if above it.",
+              "format": "double",
+              "type": "number"
+            },
+            "portions_left": {
+              "default": null,
+              "description": "Batch only: portions in stock (manual adjustment), between 0 and `portions`.",
+              "format": "double",
+              "type": "number"
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein per portion, in grams.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/DishPatch",
+          "description": "Only the fields to change."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_dish"
+  },
+  {
+    "description": "Change some fields of an ingredient. Recipes using it are recomputed.",
+    "input_schema": {
+      "$defs": {
+        "IngredientPatch": {
+          "additionalProperties": false,
+          "description": "Partial update: absent = unchanged.",
+          "properties": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy in kcal, per 100 g or per piece (the ingredient's unit).",
+              "format": "double",
+              "type": "number"
+            },
+            "name": {
+              "default": null,
+              "description": "Name.",
+              "type": "string"
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "unit": {
+              "$ref": "#/$defs/Unit",
+              "default": null,
+              "description": "\"g\" or \"piece\". Refused while a recipe uses the ingredient (its quantities would change\nmeaning); give the macros for the new unit in the same call."
+            }
+          },
+          "type": "object"
+        },
+        "Unit": {
+          "description": "How an ingredient is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/IngredientPatch",
+          "description": "Only the fields to change."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_ingredient"
+  },
+  {
+    "description": "Change some fields of a logged meal (only given fields change; empty note clears it).",
+    "input_schema": {
+      "$defs": {
+        "MealPatch": {
+          "additionalProperties": false,
+          "description": "Partial update: only provided fields change. An empty `note` clears it.",
+          "properties": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates, in grams.",
+              "format": "double",
+              "type": "number"
+            },
+            "day": {
+              "default": null,
+              "description": "Day, YYYY-MM-DD.",
+              "format": "date",
+              "type": "string"
+            },
+            "description": {
+              "default": null,
+              "description": "What was eaten, free text.",
+              "type": "string"
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat, in grams.",
+              "format": "double",
+              "type": "number"
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy of the meal, in kcal (at most 20 000).",
+              "format": "double",
+              "type": "number"
+            },
+            "name": {
+              "default": null,
+              "description": "Short name.",
+              "type": "string"
+            },
+            "note": {
+              "default": null,
+              "description": "Estimation assumption; an empty string also clears it. `null` clears it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein, in grams.",
+              "format": "double",
+              "type": "number"
+            },
+            "slot": {
+              "$ref": "#/$defs/Slot",
+              "default": null,
+              "description": "Moment of the day."
+            }
+          },
+          "type": "object"
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/MealPatch",
+          "description": "Only the fields to change."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_meal"
+  },
+  {
+    "description": "Change some fields of a recipe; `items` and `steps` each replace the whole list.",
+    "input_schema": {
+      "$defs": {
+        "ItemInput": {
+          "additionalProperties": false,
+          "properties": {
+            "ingredient_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Quantity in the ingredient's unit, a whole number: grams (unit g) or pieces (unit piece).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ingredient_id",
+            "quantity"
+          ],
+          "type": "object"
+        },
+        "RecipePatch": {
+          "additionalProperties": false,
+          "description": "Partial update: absent = unchanged. `items` replaces the whole list.",
+          "properties": {
+            "default_slot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Slot"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Usual moment of the day. `null` clears it."
+            },
+            "description": {
+              "default": null,
+              "description": "Remarks, free text (tips, storage, variants). An empty string clears them.",
+              "type": "string"
+            },
+            "items": {
+              "description": "The full new list of ingredients and quantities.",
+              "items": {
+                "$ref": "#/$defs/ItemInput"
+              },
+              "type": "array"
+            },
+            "name": {
+              "default": null,
+              "description": "Name.",
+              "type": "string"
+            },
+            "portions": {
+              "default": null,
+              "description": "Number of portions the recipe makes, in steps of 0.5.",
+              "format": "double",
+              "type": "number"
+            },
+            "steps": {
+              "description": "The full new ordered list of steps (replaces the current one).",
+              "items": {
+                "$ref": "#/$defs/StepInput"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "Slot": {
+          "enum": [
+            "breakfast",
+            "lunch",
+            "snack",
+            "dinner"
+          ],
+          "type": "string"
+        },
+        "StepDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "description": "Ingredients of this recipe (by ingredient_id) used in this step.",
+              "items": {
+                "$ref": "#/$defs/StepItemInput"
+              },
+              "type": "array"
+            },
+            "text": {
+              "description": "The instruction, e.g. \"Ajouter les lentilles et couvrir d'eau\".",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "StepInput": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/StepDetail"
+            }
+          ],
+          "description": "A step: just its text, or its text with the recipe ingredients it uses."
+        },
+        "StepItemInput": {
+          "additionalProperties": false,
+          "properties": {
+            "ingredient_id": {
+              "description": "Must be one of the recipe's ingredients.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Quantity used in this step, a whole number in the ingredient's unit (grams or pieces), when it is split\nover several steps; omit when the\nstep uses all of it. The partial quantities of an ingredient add up to at most the recipe's.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ingredient_id"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/RecipePatch",
+          "description": "Only the fields to change; `items` replaces the whole list."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_recipe"
+  }
+]

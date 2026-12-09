@@ -410,3 +410,35 @@ async fn reference_foods_tools(pool: PgPool) {
     );
     c.cancel().await.unwrap();
 }
+
+/// The tool list as agents see it (names, descriptions, parameter schemas), compared with
+/// `tests/tool_schemas.json`: refactors must not change it by accident. After an intended change,
+/// regenerate with `UPDATE_SCHEMAS=1 cargo test -p pantrium-mcp tool_schemas` and review the diff.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn tool_schemas_snapshot(pool: PgPool) {
+    let c = connect(pool).await;
+    let mut tools: Vec<Value> = c
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "input_schema": Value::Object((*t.input_schema).clone()),
+            })
+        })
+        .collect();
+    tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let got = serde_json::to_string_pretty(&tools).unwrap() + "\n";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tool_schemas.json");
+    if std::env::var_os("UPDATE_SCHEMAS").is_some() {
+        std::fs::write(path, &got).unwrap();
+    }
+    let want = std::fs::read_to_string(path).expect("run with UPDATE_SCHEMAS=1 once");
+    assert!(
+        got == want,
+        "tool schemas changed: run with UPDATE_SCHEMAS=1 and review the diff"
+    );
+}

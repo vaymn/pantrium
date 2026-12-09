@@ -6,7 +6,10 @@ use uuid::Uuid;
 
 use crate::db::{fetch_owned, Lock};
 use crate::error::{Error, Result};
-use crate::model::{check_meal_macro, check_name, clean_note, r1, Macros, Slot};
+use crate::model::{
+    check_meal_macro, check_name, clean_note, patch, patch_name, patch_note, patch_text, r1,
+    Macros, Slot,
+};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Meal {
@@ -145,11 +148,7 @@ pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Meal> {
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result<Meal> {
     let mut tx = pool.begin().await?;
     let cur: Meal = fetch_owned(&mut *tx, "meals", COLS, user, id, Lock::ForUpdate).await?;
-    let opt = |f: &str, v: Option<f64>, d: f64| {
-        v.map(|v| check_meal_macro(f, v))
-            .transpose()
-            .map(|v| v.unwrap_or(d))
-    };
+    let amount = |f: &str, v: Option<f64>, d: f64| patch(v, d, |v| check_meal_macro(f, v));
     let q = format!(
         "UPDATE meals SET day = $3, slot = $4, name = $5, description = $6, kcal = $7, protein = $8,
          carbs = $9, fat = $10, note = $11 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
@@ -159,23 +158,13 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
         .bind(id)
         .bind(p.day.unwrap_or(cur.day))
         .bind(p.slot.unwrap_or(cur.slot))
-        .bind(match p.name {
-            Some(n) => check_name(&n)?,
-            None => cur.name,
-        })
-        .bind(
-            p.description
-                .map(|d| d.trim().to_string())
-                .unwrap_or(cur.description),
-        )
-        .bind(opt("kcal", p.kcal, cur.kcal)?.round())
-        .bind(r1(opt("protein", p.protein, cur.protein)?))
-        .bind(r1(opt("carbs", p.carbs, cur.carbs)?))
-        .bind(r1(opt("fat", p.fat, cur.fat)?))
-        .bind(match p.note {
-            Some(n) => clean_note(n),
-            None => cur.note,
-        })
+        .bind(patch_name(p.name, cur.name)?)
+        .bind(patch_text(p.description, cur.description))
+        .bind(amount("kcal", p.kcal, cur.kcal)?.round())
+        .bind(r1(amount("protein", p.protein, cur.protein)?))
+        .bind(r1(amount("carbs", p.carbs, cur.carbs)?))
+        .bind(r1(amount("fat", p.fat, cur.fat)?))
+        .bind(patch_note(p.note, cur.note))
         .fetch_one(&mut *tx)
         .await?;
     tx.commit().await?;

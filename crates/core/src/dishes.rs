@@ -12,7 +12,10 @@ use uuid::Uuid;
 use crate::db::{delete_owned, fetch_owned, Lock};
 use crate::error::{invalid, Result};
 use crate::meals::{self, Meal, NewMeal};
-use crate::model::{check_amount, check_max, check_meal_macro, check_name, Macros, Slot};
+use crate::model::{
+    check_amount, check_max, check_meal_macro, check_name, patch, patch_name, patch_text, Macros,
+    Slot,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type)]
 #[sqlx(type_name = "dish_kind", rename_all = "lowercase")]
@@ -247,9 +250,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
         // Lowering the total lowers the stock with it.
         None => cur.portions_left.zip(portions).map(|(l, t)| l.min(t)),
     };
-    let amount = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
-        Ok(v.map(|v| check_meal_macro(f, v)).transpose()?.unwrap_or(d))
-    };
+    let amount = |f: &str, v: Option<f64>, d: f64| patch(v, d, |v| check_meal_macro(f, v));
     let q = format!(
         "UPDATE dishes SET name = $3, description = $4, default_slot = $5, portions = $6, portions_left = $7,
          kcal = $8, protein = $9, carbs = $10, fat = $11 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
@@ -257,15 +258,8 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
     let dish = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
-        .bind(match p.name {
-            Some(n) => check_name(&n)?,
-            None => cur.name,
-        })
-        .bind(
-            p.description
-                .map(|d| d.trim().to_string())
-                .unwrap_or(cur.description),
-        )
+        .bind(patch_name(p.name, cur.name)?)
+        .bind(patch_text(p.description, cur.description))
         .bind(p.default_slot.unwrap_or(cur.default_slot))
         .bind(portions)
         .bind(left)

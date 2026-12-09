@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::error::{invalid, Error, Result};
 use crate::ingredients::Unit;
-use crate::model::{check_max, check_name, Macros, Slot};
+use crate::model::{check_max, check_name, patch, patch_name, patch_text, Macros, Slot};
 use steps::{check_steps, load_steps, prune_step_items, set_steps};
 
 #[derive(sqlx::FromRow)]
@@ -244,15 +244,9 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Resu
     sqlx::query("UPDATE recipes SET name = $3, description = $4, portions = $5, default_slot = $6 WHERE user_id = $1 AND id = $2")
         .bind(user)
         .bind(id)
-        .bind(match p.name {
-            Some(n) => check_name(&n)?,
-            None => cur.name,
-        })
-        .bind(p.description.map(|d| d.trim().to_string()).unwrap_or(cur.description))
-        .bind(match p.portions {
-            Some(v) => check_portions(v)?,
-            None => cur.portions,
-        })
+        .bind(patch_name(p.name, cur.name)?)
+        .bind(patch_text(p.description, cur.description))
+        .bind(patch(p.portions, cur.portions, check_portions)?)
         .bind(p.default_slot.unwrap_or(cur.default_slot))
         .execute(&mut *tx)
         .await?;

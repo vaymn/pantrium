@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::error::invalid;
 use crate::error::{Error, Result};
-use crate::model::{check_max, Macros};
+use crate::model::{check_max, patch, patch_nullable, Macros};
 
 /// A daily goal: kcal 800–10 000, each macro ≤ 1 000 g. Shared with the questionnaire.
 pub(crate) fn check_goal(field: &str, v: f64) -> Result<f64> {
@@ -134,21 +134,13 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::NotFound)?;
-    let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
-        v.map(|v| check_goal(f, v))
-            .transpose()
-            .map(|v| v.unwrap_or(d))
-    };
+    let pick = |f: &str, v: Option<f64>, d: f64| patch(v, d, |v| check_goal(f, v));
     let g = Goals {
-        kcal: pick("kcal", p.kcal, cur.kcal)?.round(),
+        kcal: pick("kcal", p.kcal, cur.kcal)?,
         protein: pick("protein", p.protein, cur.protein)?,
         carbs: pick("carbs", p.carbs, cur.carbs)?,
         fat: pick("fat", p.fat, cur.fat)?,
-        weight_kg: match p.weight_kg {
-            Some(Some(w)) => Some(crate::weights::check_kg(w)?),
-            Some(None) => None,
-            None => cur.weight_kg,
-        },
+        weight_kg: patch_nullable(p.weight_kg, cur.weight_kg, crate::weights::check_kg)?,
         sport_in_goal: cur.sport_in_goal,
     };
     sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6 WHERE user_id = $1")
