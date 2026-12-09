@@ -300,3 +300,42 @@ async fn adjust_stock_is_relative_and_clamped(pool: PgPool) {
         Err(Error::Validation(_))
     ));
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn portions_and_per_portion_macros_are_bounded(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    dishes::create(&pool, u, soup(1000.0)).await.unwrap();
+    assert!(matches!(
+        dishes::create(&pool, u, soup(1000.5)).await,
+        Err(pantrium_core::Error::Validation(_))
+    ));
+    // Totals are divided first: 30 000 kcal for 2 portions is 15 000 a portion, fine.
+    let mut big = soup(2.0);
+    big.kcal = 30_000.0;
+    dishes::create(&pool, u, big.clone()).await.unwrap();
+    big.portions = Some(1.0);
+    assert!(matches!(
+        dishes::create(&pool, u, big).await,
+        Err(pantrium_core::Error::Validation(_))
+    ));
+    // Patches and eating are bounded too.
+    let d = dishes::create(&pool, u, soup(4.0)).await.unwrap();
+    let patch = |kcal, portions_left| dishes::DishPatch {
+        kcal,
+        portions_left,
+        ..Default::default()
+    };
+    dishes::update(&pool, u, d.id, patch(Some(20_000.0), None))
+        .await
+        .unwrap();
+    for bad in [patch(Some(20_001.0), None), patch(None, Some(1000.5))] {
+        assert!(matches!(
+            dishes::update(&pool, u, d.id, bad).await,
+            Err(pantrium_core::Error::Validation(_))
+        ));
+    }
+    assert!(matches!(
+        dishes::eat(&pool, u, eat(d.id, 1000.5)).await,
+        Err(pantrium_core::Error::Validation(_))
+    ));
+}

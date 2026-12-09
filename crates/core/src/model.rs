@@ -95,6 +95,28 @@ pub(crate) fn check_amount(field: &str, v: f64) -> Result<f64> {
     Ok(v)
 }
 
+/// [`check_amount`] with an upper bound (stated in the message with `unit`).
+pub(crate) fn check_max(field: &str, v: f64, max: f64, unit: &str) -> Result<f64> {
+    let v = check_amount(field, v)?;
+    if v > max {
+        return invalid(format!("{field} cannot exceed {max} {unit}"));
+    }
+    Ok(v)
+}
+
+/// Largest kcal and grams of each macro for one meal, or one portion of a dish.
+pub(crate) const MEAL_KCAL_MAX: f64 = 20_000.0;
+pub(crate) const MEAL_G_MAX: f64 = 2_000.0;
+
+/// A macro of a meal or of a dish portion: kcal ≤ 20 000, grams ≤ 2 000.
+pub(crate) fn check_meal_macro(field: &str, v: f64) -> Result<f64> {
+    if field == "kcal" {
+        check_max(field, v, MEAL_KCAL_MAX, "kcal")
+    } else {
+        check_max(field, v, MEAL_G_MAX, "g")
+    }
+}
+
 pub(crate) fn clean_note(note: Option<String>) -> Option<String> {
     note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
 }
