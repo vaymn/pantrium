@@ -11,7 +11,7 @@ use rmcp::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{reply, IdArg, Pantrium};
+use crate::{reply, IdArg, Pantrium, Update};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -19,14 +19,6 @@ pub struct AdjustStock {
     pub id: Uuid,
     /// Portions to add to the stock (negative to remove), in steps of 0.5.
     pub delta: f64,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateDish {
-    pub id: Uuid,
-    /// Only the fields to change.
-    pub changes: dishes::DishPatch,
 }
 
 #[tool_router(router = dish_tools, vis = "pub(crate)")]
@@ -69,7 +61,7 @@ impl Pantrium {
     async fn update_dish(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<UpdateDish>,
+        Parameters(u): Parameters<Update<dishes::DishPatch>>,
     ) -> Result<CallToolResult, McpError> {
         reply(dishes::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }

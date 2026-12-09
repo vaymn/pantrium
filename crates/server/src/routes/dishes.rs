@@ -15,10 +15,10 @@ use crate::{ApiError, ApiResult, AppState, AuthUser, Created};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/dishes", get(list_dishes).post(create_dish))
+        .route("/dishes", get(list_dishes).post(create_one))
         .route(
             "/dishes/{id}",
-            get(get_dish).patch(update_dish).delete(delete_dish),
+            get(get_one).patch(update_one).delete(delete_one),
         )
         .route("/dishes/{id}/eat", post(eat_dish))
         .route("/dishes/{id}/stock", post(adjust_stock))
@@ -29,39 +29,6 @@ async fn list_dishes(
     AuthUser(user): AuthUser,
 ) -> ApiResult<Vec<dishes::Dish>> {
     Ok(Json(dishes::list(&s.pool, user.id).await?))
-}
-async fn create_dish(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Json(d): Json<dishes::NewDish>,
-) -> Result<Created<dishes::Dish>, ApiError> {
-    Ok((
-        StatusCode::CREATED,
-        Json(dishes::create(&s.pool, user.id, d).await?),
-    ))
-}
-async fn get_dish(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-) -> ApiResult<dishes::Dish> {
-    Ok(Json(dishes::get(&s.pool, user.id, id).await?))
-}
-async fn update_dish(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-    Json(p): Json<dishes::DishPatch>,
-) -> ApiResult<dishes::Dish> {
-    Ok(Json(dishes::update(&s.pool, user.id, id, p).await?))
-}
-async fn delete_dish(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
-    dishes::delete(&s.pool, user.id, id).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Body of `POST /dishes/{id}/eat` (the dish id comes from the path).
@@ -111,3 +78,5 @@ async fn eat_dish(
         Json(dishes::eat(&s.pool, user.id, e).await?),
     ))
 }
+
+super::entity_handlers!(dishes, dishes::Dish, dishes::NewDish, dishes::DishPatch);
