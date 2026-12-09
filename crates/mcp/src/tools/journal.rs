@@ -10,9 +10,8 @@ use rmcp::{
     tool, tool_router, ErrorData as McpError, RoleServer,
 };
 use serde::Deserialize;
-use uuid::Uuid;
 
-use crate::{reply, IdArg, Pantrium};
+use crate::{reply, IdArg, Pantrium, Update};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -28,22 +27,6 @@ pub struct RangeArg {
     pub from: NaiveDate,
     /// Last day (inclusive), YYYY-MM-DD; defaults to today.
     pub to: Option<NaiveDate>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateMeal {
-    pub id: Uuid,
-    /// Only the fields to change.
-    pub changes: meals::MealPatch,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateActivity {
-    pub id: Uuid,
-    /// Only the fields to change.
-    pub changes: activities::ActivityPatch,
 }
 
 #[tool_router(router = journal_tools, vis = "pub(crate)")]
@@ -65,7 +48,7 @@ impl Pantrium {
     async fn update_meal(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<UpdateMeal>,
+        Parameters(u): Parameters<Update<meals::MealPatch>>,
     ) -> Result<CallToolResult, McpError> {
         reply(meals::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
@@ -98,7 +81,7 @@ impl Pantrium {
     async fn update_activity(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<UpdateActivity>,
+        Parameters(u): Parameters<Update<activities::ActivityPatch>>,
     ) -> Result<CallToolResult, McpError> {
         reply(activities::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }

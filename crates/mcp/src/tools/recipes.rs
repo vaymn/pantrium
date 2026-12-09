@@ -11,15 +11,7 @@ use rmcp::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{reply, IdArg, Pantrium};
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateIngredient {
-    pub id: Uuid,
-    /// Only the fields to change.
-    pub changes: ingredients::IngredientPatch,
-}
+use crate::{reply, IdArg, Pantrium, Update};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -90,7 +82,7 @@ impl Pantrium {
     async fn update_ingredient(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<UpdateIngredient>,
+        Parameters(u): Parameters<Update<ingredients::IngredientPatch>>,
     ) -> Result<CallToolResult, McpError> {
         reply(ingredients::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
