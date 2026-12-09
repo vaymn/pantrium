@@ -53,7 +53,7 @@ pub struct NewWeight {
     pub note: Option<String>,
 }
 
-fn check_kg(kg: f64) -> Result<f64> {
+pub(crate) fn check_kg(kg: f64) -> Result<f64> {
     // Same range as the questionnaire (the goals' weight follows the trend).
     if kg.is_finite() && (30.0..=300.0).contains(&kg) {
         Ok((kg * 10.0).round() / 10.0)

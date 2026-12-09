@@ -56,7 +56,7 @@ async fn ingredient_rules(pool: PgPool) {
     // Names are unique per user, case-insensitively, but other users may reuse them.
     assert!(matches!(
         ingredients::create(&pool, u, ing("riz", 1.0, 0.0, 0.0, 0.0)).await,
-        Err(Error::Validation(_))
+        Err(Error::Conflict(_))
     ));
     ingredients::create(&pool, other, ing("Riz", 350.0, 7.0, 78.0, 1.0))
         .await
@@ -75,7 +75,7 @@ async fn ingredient_rules(pool: PgPool) {
     for dup in ["oeufs", "OEUFS ", "Œufs"] {
         assert!(matches!(
             ingredients::create(&pool, u, ing(dup, 1.0, 0.0, 0.0, 0.0)).await,
-            Err(Error::Validation(_))
+            Err(Error::Conflict(_))
         ));
     }
     let creme = ingredients::create(&pool, u, ing("Creme", 300.0, 2.0, 3.0, 30.0))
@@ -87,7 +87,7 @@ async fn ingredient_rules(pool: PgPool) {
     };
     assert!(matches!(
         ingredients::update(&pool, u, creme.id, rename("oeufs")).await,
-        Err(Error::Validation(_))
+        Err(Error::Conflict(_))
     ));
     // Renaming to its own name with other accents is fine.
     let creme = ingredients::update(&pool, u, creme.id, rename("Crème"))
@@ -101,6 +101,37 @@ async fn ingredient_rules(pool: PgPool) {
     );
     assert!(a.is_ok() != b.is_ok());
     assert!(ingredients::delete(&pool, u, oeufs.id).await.is_ok());
+
+    // Recipe quantities: ≤ 100 000 g, ≤ 1 000 pieces (#166).
+    let mut egg = ing("Œuf entier", 70.0, 6.0, 0.5, 5.0);
+    egg.unit = ingredients::Unit::Piece;
+    let egg = ingredients::create(&pool, u, egg).await.unwrap();
+    let flour = ingredients::create(&pool, u, ing("Farine", 350.0, 10.0, 72.0, 1.0))
+        .await
+        .unwrap();
+    let recipe = |id, quantity| NewRecipe {
+        name: format!("Test {quantity}"),
+        description: String::new(),
+        portions: 1.0,
+        default_slot: None,
+        steps: vec![],
+        items: vec![ItemInput {
+            ingredient_id: id,
+            quantity,
+        }],
+    };
+    recipes::create(&pool, u, recipe(flour.id, 100_000.0))
+        .await
+        .unwrap();
+    recipes::create(&pool, u, recipe(egg.id, 1000.0))
+        .await
+        .unwrap();
+    for (id, q) in [(flour.id, 100_001.0), (egg.id, 1001.0)] {
+        assert!(matches!(
+            recipes::create(&pool, u, recipe(id, q)).await,
+            Err(Error::Validation(_))
+        ));
+    }
 
     // Near-duplicates created before the rule: each can still be edited, name sent unchanged.
     for name in ["Lait", "Laït"] {

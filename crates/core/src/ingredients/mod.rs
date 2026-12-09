@@ -159,7 +159,7 @@ pub(crate) fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
 pub(crate) fn conflict(e: sqlx::Error) -> Error {
     match &e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
-            Error::Validation("an ingredient with this name already exists".into())
+            Error::Conflict("an ingredient with this name already exists".into())
         }
         _ => Error::Db(e),
     }
@@ -208,7 +208,7 @@ pub(crate) async fn ensure_unique_name(
 }
 
 fn name_taken(existing: &str) -> Error {
-    Error::Validation(format!(
+    Error::Conflict(format!(
         "an ingredient with this name already exists: \"{existing}\""
     ))
 }

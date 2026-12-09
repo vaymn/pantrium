@@ -82,10 +82,10 @@ pub async fn create_from_food(
                 Unit::G => "by weight",
                 Unit::Piece => "by piece",
             };
-            return invalid(format!(
+            return Err(Error::Conflict(format!(
                 "\"{}\" already exists, counted {has}: use it, or give another name",
                 existing.name
-            ));
+            )));
         }
         return Ok(existing);
     }

@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::error::{invalid, Error, Result};
 use crate::ingredients::Unit;
-use crate::model::{check_amount, check_name, Macros, Slot};
+use crate::model::{check_max, check_name, Macros, Slot};
 use steps::{check_steps, load_steps, prune_step_items, set_steps};
 
 #[derive(sqlx::FromRow)]
@@ -59,7 +59,7 @@ impl ItemRow {
 }
 
 fn check_portions(v: f64) -> Result<f64> {
-    let v = check_amount("portions", v)?;
+    let v = check_max("portions", v, 1000.0, "portions")?;
     if v <= 0.0 || (v * 2.0).fract() != 0.0 {
         return invalid("portions must be a positive multiple of 0.5");
     }
@@ -169,17 +169,26 @@ async fn set_items(
     // Shared lock on the ingredients used: an `ingredients::delete` running meanwhile waits for
     // this transaction, then sees the new use and refuses (instead of cascading it away).
     let ids: Vec<Uuid> = items.iter().map(|i| i.ingredient_id).collect();
-    sqlx::query("SELECT 1 FROM ingredients WHERE user_id = $1 AND id = ANY($2) FOR SHARE")
-        .bind(user)
-        .bind(&ids)
-        .execute(&mut *conn)
-        .await?;
+    let units: HashMap<Uuid, crate::ingredients::Unit> = sqlx::query_as(
+        "SELECT id, unit FROM ingredients WHERE user_id = $1 AND id = ANY($2) FOR SHARE",
+    )
+    .bind(user)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
     sqlx::query("DELETE FROM recipe_items WHERE recipe_id = $1")
         .bind(recipe)
         .execute(&mut *conn)
         .await?;
     for (pos, it) in items.iter().enumerate() {
         let quantity = check_quantity(it.quantity)?;
+        if units.get(&it.ingredient_id) == Some(&crate::ingredients::Unit::Piece)
+            && quantity > 1000.0
+        {
+            return invalid("quantity cannot exceed 1000 pieces");
+        }
         let r = sqlx::query(
             "INSERT INTO recipe_items (recipe_id, position, ingredient_id, quantity)
              SELECT $1, $2, id, $4 FROM ingredients WHERE user_id = $3 AND id = $5",
@@ -288,7 +297,7 @@ fn fmt_quantity_en(q: f64, unit: Unit) -> String {
 
 /// A recipe quantity in the ingredient's unit: a whole number of grams or pieces, > 0.
 fn check_quantity(q: f64) -> Result<f64> {
-    let q = check_amount("quantity", q)?;
+    let q = check_max("quantity", q, 100_000.0, "g")?;
     if q <= 0.0 {
         return invalid("quantity must be > 0");
     }

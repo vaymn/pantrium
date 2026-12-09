@@ -6,7 +6,15 @@ use uuid::Uuid;
 
 use crate::db::{delete_owned, fetch_owned, Lock};
 use crate::error::Result;
-use crate::model::{check_amount, check_name, clean_note};
+use crate::model::{check_max, check_name, clean_note};
+
+fn check_minutes(m: f64) -> Result<f64> {
+    check_max("minutes", m, 1440.0, "min")
+}
+
+fn check_kcal(k: f64) -> Result<f64> {
+    Ok(check_max("kcal", k, 10_000.0, "kcal")?.round())
+}
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Activity {
@@ -26,9 +34,9 @@ pub struct NewActivity {
     pub day: NaiveDate,
     /// e.g. "Vélo", "Marche 12 000 pas".
     pub name: String,
-    /// Duration, in minutes.
+    /// Duration, in minutes (at most 1 440).
     pub minutes: Option<f64>,
-    /// Extra energy burned on top of a normal day, in kcal (lower end of the range).
+    /// Extra energy burned on top of a normal day, in kcal (lower end of the range, at most 10 000).
     pub kcal: f64,
     /// Estimation assumption.
     pub note: Option<String>,
@@ -46,11 +54,11 @@ pub struct ActivityPatch {
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub name: Option<String>,
-    /// Duration, in minutes. `null` clears it.
+    /// Duration, in minutes (at most 1 440). `null` clears it.
     #[serde(default, deserialize_with = "crate::model::nullable")]
     #[schemars(with = "Option<f64>")]
     pub minutes: Option<Option<f64>>,
-    /// Extra energy burned on top of a normal day, in kcal (lower end of the range).
+    /// Extra energy burned on top of a normal day, in kcal (lower end of the range, at most 10 000).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
@@ -71,8 +79,8 @@ pub async fn create(pool: &PgPool, user: Uuid, a: NewActivity) -> Result<Activit
         .bind(user)
         .bind(a.day)
         .bind(check_name(&a.name)?)
-        .bind(a.minutes.map(|m| check_amount("minutes", m)).transpose()?)
-        .bind(check_amount("kcal", a.kcal)?.round())
+        .bind(a.minutes.map(check_minutes).transpose()?)
+        .bind(check_kcal(a.kcal)?)
         .bind(clean_note(a.note))
         .fetch_one(pool)
         .await?)
@@ -99,12 +107,12 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
             None => cur.name,
         })
         .bind(match p.minutes {
-            Some(Some(m)) => Some(check_amount("minutes", m)?),
+            Some(Some(m)) => Some(check_minutes(m)?),
             Some(None) => None,
             None => cur.minutes,
         })
         .bind(match p.kcal {
-            Some(k) => check_amount("kcal", k)?.round(),
+            Some(k) => check_kcal(k)?,
             None => cur.kcal,
         })
         .bind(match p.note {

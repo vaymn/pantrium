@@ -11,7 +11,7 @@ use crate::model::{check_name, NAME_MAX};
 
 /// "<base> (copie)", then "(copie 2)", "(copie 3)"… : the first one not in `taken` (lowercase).
 /// A previous copy suffix is dropped from the base, and the base is shortened to fit NAME_MAX.
-fn copy_name(name: &str, taken: &HashSet<String>) -> String {
+fn copy_name(name: &str, taken: &HashSet<String>) -> Result<String> {
     let mut base = name.trim();
     if let Some(i) = base.rfind(" (copie") {
         let rest = &base[i + " (copie".len()..];
@@ -20,7 +20,8 @@ fn copy_name(name: &str, taken: &HashSet<String>) -> String {
             base = &base[..i];
         }
     }
-    (1..)
+    // `taken.len() + 1` distinct candidates: one of them is free.
+    (1..=taken.len() + 1)
         .map(|n| {
             let suffix = if n == 1 {
                 " (copie)".to_string()
@@ -32,7 +33,7 @@ fn copy_name(name: &str, taken: &HashSet<String>) -> String {
             format!("{}{suffix}", b.trim_end())
         })
         .find(|c| !taken.contains(&c.to_lowercase()))
-        .expect("an unused copy number exists")
+        .ok_or_else(|| Error::Internal("no free copy name".into()))
 }
 
 /// Copies a recipe with its ingredients, steps and remarks, in one transaction.
@@ -63,7 +64,7 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
             return invalid(format!("a recipe is already named \"{n}\""))
         }
         Some(n) => n,
-        None => copy_name(&src, &taken),
+        None => copy_name(&src, &taken)?,
     };
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO recipes (user_id, name, description, portions, default_slot)
@@ -107,6 +108,10 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy_name(name: &str, taken: &HashSet<String>) -> String {
+        super::copy_name(name, taken).unwrap()
+    }
 
     fn taken(names: &[&str]) -> HashSet<String> {
         names.iter().map(|n| n.to_lowercase()).collect()

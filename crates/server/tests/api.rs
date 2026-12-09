@@ -152,6 +152,21 @@ async fn validation_errors_are_422(pool: PgPool) {
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    // A taken ingredient name is a conflict (#166).
+    let riz = json!({ "name": "Riz", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 });
+    assert_eq!(
+        call(&app, "POST", "/ingredients", Some(riz)).await.0,
+        StatusCode::CREATED
+    );
+    let (st, body) = call(
+        &app,
+        "POST",
+        "/ingredients",
+        Some(json!({ "name": "RÎZ", "kcal": 1, "protein": 0, "carbs": 0, "fat": 0 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(body["error"].as_str().unwrap().contains("already exists"));
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]

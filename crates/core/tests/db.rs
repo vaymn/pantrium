@@ -320,3 +320,90 @@ async fn concurrent_edits_are_not_lost(pool: PgPool) {
         assert_eq!((g.kcal, g.weight_kg), (2000.0 + round as f64, Some(kg)));
     }
 }
+
+/// Upper bounds (#166): just below is accepted, just above refused.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn amounts_have_upper_bounds(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let invalid = |r: Result<_, Error>| matches!(r, Err(Error::Validation(_)));
+
+    meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Lunch, 20_000.0, 2_000.0, 0.0, 0.0),
+    )
+    .await
+    .unwrap();
+    assert!(invalid(
+        meals::create(
+            &pool,
+            u,
+            meal("2026-11-28", Slot::Lunch, 20_001.0, 0.0, 0.0, 0.0)
+        )
+        .await
+        .map(|_| ())
+    ));
+    assert!(invalid(
+        meals::create(
+            &pool,
+            u,
+            meal("2026-11-28", Slot::Lunch, 1e300, 0.0, 0.0, 0.0)
+        )
+        .await
+        .map(|_| ())
+    ));
+    assert!(invalid(
+        meals::create(
+            &pool,
+            u,
+            meal("2026-11-28", Slot::Lunch, 1.0, 0.0, 0.0, 2_001.0)
+        )
+        .await
+        .map(|_| ())
+    ));
+
+    let act = |minutes: f64, kcal: f64| activities::NewActivity {
+        day: d("2026-11-28"),
+        name: "Vélo".into(),
+        minutes: Some(minutes),
+        kcal,
+        note: None,
+    };
+    activities::create(&pool, u, act(1440.0, 10_000.0))
+        .await
+        .unwrap();
+    assert!(invalid(
+        activities::create(&pool, u, act(1441.0, 1.0))
+            .await
+            .map(|_| ())
+    ));
+    assert!(invalid(
+        activities::create(&pool, u, act(1.0, 10_001.0))
+            .await
+            .map(|_| ())
+    ));
+
+    let goal = |kcal: Option<f64>, fat: Option<f64>, w: Option<Option<f64>>| goals::GoalsPatch {
+        kcal,
+        fat,
+        weight_kg: w,
+        ..Default::default()
+    };
+    for ok in [
+        goal(Some(800.0), None, None),
+        goal(Some(10_000.0), Some(1_000.0), Some(Some(30.0))),
+        goal(None, None, Some(Some(300.0))),
+        goal(None, None, Some(None)),
+    ] {
+        goals::update(&pool, u, ok).await.unwrap();
+    }
+    for bad in [
+        goal(Some(799.0), None, None),
+        goal(Some(10_001.0), None, None),
+        goal(None, Some(1_001.0), None),
+        goal(None, None, Some(Some(0.0))),
+        goal(None, None, Some(Some(301.0))),
+    ] {
+        assert!(invalid(goals::update(&pool, u, bad).await.map(|_| ())));
+    }
+}
