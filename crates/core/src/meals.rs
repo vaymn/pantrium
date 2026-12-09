@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
+use crate::db::{fetch_owned, Lock};
 use crate::error::{Error, Result};
 use crate::model::{check_amount, check_name, clean_note, r1, Macros, Slot};
 
@@ -138,17 +139,12 @@ pub(crate) async fn insert(
 }
 
 pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Meal> {
-    let q = format!("SELECT {COLS} FROM meals WHERE user_id = $1 AND id = $2");
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(Error::NotFound)
+    fetch_owned(pool, "meals", COLS, user, id, Lock::No).await
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result<Meal> {
-    let cur = get(pool, user, id).await?;
+    let mut tx = pool.begin().await?;
+    let cur: Meal = fetch_owned(&mut *tx, "meals", COLS, user, id, Lock::ForUpdate).await?;
     let opt = |f: &str, v: Option<f64>, d: f64| {
         v.map(|v| check_amount(f, v))
             .transpose()
@@ -158,7 +154,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
         "UPDATE meals SET day = $3, slot = $4, name = $5, description = $6, kcal = $7, protein = $8,
          carbs = $9, fat = $10, note = $11 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
-    Ok(sqlx::query_as(&q)
+    let meal = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
         .bind(p.day.unwrap_or(cur.day))
@@ -180,8 +176,10 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
             Some(n) => clean_note(n),
             None => cur.note,
         })
-        .fetch_one(pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(meal)
 }
 
 /// Deletes a meal. If it was taken from a batch dish, its portions go back to the stock

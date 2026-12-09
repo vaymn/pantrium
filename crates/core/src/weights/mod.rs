@@ -15,7 +15,7 @@ pub use analysis::*;
 use chrono::NaiveDate;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
@@ -69,6 +69,8 @@ pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Res
     if day > today {
         return Err(Error::Validation("pas de pesée dans le futur".into()));
     }
+    // The weigh-in and the goal weight it moves are saved together.
+    let mut tx = pool.begin().await?;
     let saved: Weight = sqlx::query_as(
         "INSERT INTO weights (user_id, day, kg, note) VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id, day) DO UPDATE SET kg = $3, note = $4
@@ -78,32 +80,41 @@ pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Res
     .bind(day)
     .bind(kg)
     .bind(clean_note(w.note))
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
-    sync_goal_weight(pool, user).await?;
+    sync_goal_weight(&mut tx, user).await?;
+    tx.commit().await?;
     Ok(saved)
 }
 
 pub async fn delete(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<()> {
+    let mut tx = pool.begin().await?;
     let r = sqlx::query("DELETE FROM weights WHERE user_id = $1 AND day = $2")
         .bind(user)
         .bind(day)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     if r.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    sync_goal_weight(pool, user).await
+    sync_goal_weight(&mut tx, user).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
-async fn between(pool: &PgPool, user: Uuid, from: NaiveDate, to: NaiveDate) -> Result<Vec<Weight>> {
+async fn between(
+    db: impl PgExecutor<'_>,
+    user: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<Weight>> {
     Ok(sqlx::query_as(
         "SELECT day, kg, note FROM weights WHERE user_id = $1 AND day BETWEEN $2 AND $3 ORDER BY day",
     )
     .bind(user)
     .bind(from)
     .bind(to)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?)
 }
 
@@ -128,22 +139,29 @@ pub async fn list(
 }
 
 /// The latest trend, used as the body weight of the goals (activity estimates, questionnaire).
-async fn latest_trend(pool: &PgPool, user: Uuid) -> Result<Option<WeightPoint>> {
+async fn latest_trend(conn: &mut PgConnection, user: Uuid) -> Result<Option<WeightPoint>> {
     let (last,): (Option<NaiveDate>,) =
         sqlx::query_as("SELECT max(day) FROM weights WHERE user_id = $1")
             .bind(user)
-            .fetch_one(pool)
+            .fetch_one(&mut *conn)
             .await?;
     let Some(day) = last else { return Ok(None) };
-    Ok(list(pool, user, day, day).await?.pop())
+    let ws = between(
+        conn,
+        user,
+        day - chrono::Duration::days(TREND_DAYS - 1),
+        day,
+    )
+    .await?;
+    Ok(trend(&ws).pop())
 }
 
-async fn sync_goal_weight(pool: &PgPool, user: Uuid) -> Result<()> {
-    if let Some(t) = latest_trend(pool, user).await? {
+async fn sync_goal_weight(conn: &mut PgConnection, user: Uuid) -> Result<()> {
+    if let Some(t) = latest_trend(&mut *conn, user).await? {
         sqlx::query("UPDATE goals SET weight_kg = $2 WHERE user_id = $1")
             .bind(user)
             .bind(t.trend)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
     }
     Ok(())
@@ -153,7 +171,9 @@ async fn sync_goal_weight(pool: &PgPool, user: Uuid) -> Result<()> {
 pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Expenditure> {
     let start = today - chrono::Duration::days(WINDOW_DAYS - 1);
     let ws = between(pool, user, start, today).await?;
-    let trend_kg = latest_trend(pool, user).await?.map(|t| t.trend);
+    let trend_kg = latest_trend(&mut *pool.acquire().await?, user)
+        .await?
+        .map(|t| t.trend);
     let answers = profile::get(pool, user).await?.answers;
     let (days, sport_in_goal) = match (ws.first(), ws.last()) {
         (Some(first), Some(last)) => (

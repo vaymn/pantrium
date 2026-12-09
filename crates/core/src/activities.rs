@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::db::{delete_owned, fetch_owned, Lock};
+use crate::error::Result;
 use crate::model::{check_amount, check_name, clean_note};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -78,22 +79,18 @@ pub async fn create(pool: &PgPool, user: Uuid, a: NewActivity) -> Result<Activit
 }
 
 pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Activity> {
-    let q = format!("SELECT {COLS} FROM activities WHERE user_id = $1 AND id = $2");
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(Error::NotFound)
+    fetch_owned(pool, "activities", COLS, user, id, Lock::No).await
 }
 
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Result<Activity> {
-    let cur = get(pool, user, id).await?;
+    let mut tx = pool.begin().await?;
+    let cur: Activity =
+        fetch_owned(&mut *tx, "activities", COLS, user, id, Lock::ForUpdate).await?;
     let q = format!(
         "UPDATE activities SET day = $3, name = $4, minutes = $5, kcal = $6, note = $7
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
-    Ok(sqlx::query_as(&q)
+    let a = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
         .bind(p.day.unwrap_or(cur.day))
@@ -114,20 +111,14 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
             Some(n) => clean_note(n),
             None => cur.note,
         })
-        .fetch_one(pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(a)
 }
 
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM activities WHERE user_id = $1 AND id = $2")
-        .bind(user)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    Ok(())
+    delete_owned(pool, "activities", user, id).await
 }
 
 pub async fn list_day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<Vec<Activity>> {
