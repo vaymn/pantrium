@@ -67,6 +67,63 @@ async fn ingredient_rules(pool: PgPool) {
         Err(Error::Validation(_))
     ));
     assert_eq!(ingredients::list(&pool, other).await.unwrap().len(), 1);
+
+    // Accents and ligatures do not make another name (#165), on create and on rename.
+    let oeufs = ingredients::create(&pool, u, ing("Œufs", 140.0, 12.5, 0.5, 10.0))
+        .await
+        .unwrap();
+    for dup in ["oeufs", "OEUFS ", "Œufs"] {
+        assert!(matches!(
+            ingredients::create(&pool, u, ing(dup, 1.0, 0.0, 0.0, 0.0)).await,
+            Err(Error::Validation(_))
+        ));
+    }
+    let creme = ingredients::create(&pool, u, ing("Creme", 300.0, 2.0, 3.0, 30.0))
+        .await
+        .unwrap();
+    let rename = |name: &str| ingredients::IngredientPatch {
+        name: Some(name.into()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        ingredients::update(&pool, u, creme.id, rename("oeufs")).await,
+        Err(Error::Validation(_))
+    ));
+    // Renaming to its own name with other accents is fine.
+    let creme = ingredients::update(&pool, u, creme.id, rename("Crème"))
+        .await
+        .unwrap();
+    assert_eq!(creme.name, "Crème");
+    // Concurrent creations of the same name: exactly one wins.
+    let (a, b) = tokio::join!(
+        ingredients::create(&pool, u, ing("Pâtes", 350.0, 12.0, 70.0, 1.5)),
+        ingredients::create(&pool, u, ing("pates", 350.0, 12.0, 70.0, 1.5)),
+    );
+    assert!(a.is_ok() != b.is_ok());
+    assert!(ingredients::delete(&pool, u, oeufs.id).await.is_ok());
+
+    // Near-duplicates created before the rule: each can still be edited, name sent unchanged.
+    for name in ["Lait", "Laït"] {
+        sqlx::query("INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat) VALUES ($1, $2, 'g', 47, 3, 5, 1.5)")
+            .bind(u)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for i in ingredients::list(&pool, u).await.unwrap() {
+        if i.name.starts_with("La") {
+            let p = ingredients::IngredientPatch {
+                name: Some(i.name.clone()),
+                kcal: Some(48.0),
+                ..Default::default()
+            };
+            assert_eq!(
+                ingredients::update(&pool, u, i.id, p).await.unwrap().kcal,
+                48.0
+            );
+        }
+    }
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
