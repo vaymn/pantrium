@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::error::{invalid, Error, Result};
+use crate::db::{delete_owned, fetch_owned, Lock};
+use crate::error::{invalid, Result};
 use crate::meals::{self, Meal, NewMeal};
 use crate::model::{check_amount, check_name, Macros, Slot};
 
@@ -203,13 +204,7 @@ pub(crate) async fn insert(
 }
 
 pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Dish> {
-    let q = format!("SELECT {COLS} FROM dishes WHERE user_id = $1 AND id = $2");
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(Error::NotFound)
+    fetch_owned(pool, "dishes", COLS, user, id, Lock::No).await
 }
 
 /// Available dishes first, then most recently used (or created).
@@ -223,13 +218,7 @@ pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Dish>> {
 
 /// Locks the dish row for the rest of the transaction.
 async fn lock(tx: &mut PgConnection, user: Uuid, id: Uuid) -> Result<Dish> {
-    let q = format!("SELECT {COLS} FROM dishes WHERE user_id = $1 AND id = $2 FOR UPDATE");
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(tx)
-        .await?
-        .ok_or(Error::NotFound)
+    fetch_owned(tx, "dishes", COLS, user, id, Lock::ForUpdate).await
 }
 
 /// Under the row lock, so values not in the patch (notably `portions_left`) are current
@@ -315,15 +304,7 @@ pub async fn adjust_stock(pool: &PgPool, user: Uuid, id: Uuid, delta: f64) -> Re
 
 /// Deletes a dish. Meals already taken from it are kept (unlinked).
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM dishes WHERE user_id = $1 AND id = $2")
-        .bind(user)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    Ok(())
+    delete_owned(pool, "dishes", user, id).await
 }
 
 /// Logs `portions` of a dish as a meal and, for a batch, takes them out of the stock.

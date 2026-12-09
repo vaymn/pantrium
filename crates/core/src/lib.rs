@@ -5,6 +5,7 @@ pub mod activities;
 pub mod admin;
 pub mod auth;
 pub mod clock;
+mod db;
 pub mod dishes;
 pub mod error;
 pub mod foods;

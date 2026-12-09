@@ -110,8 +110,16 @@ pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
     .ok_or(Error::NotFound)
 }
 
+/// Under the row lock: a weigh-in or the questionnaire saving meanwhile is not overwritten.
 pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
-    let cur = get(pool, user).await?;
+    let mut tx = pool.begin().await?;
+    let cur: Goals = sqlx::query_as(
+        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal FROM goals WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound)?;
     let pick = |f: &str, v: Option<f64>, d: f64| -> Result<f64> {
         v.map(|v| check_amount(f, v))
             .transpose()
@@ -136,8 +144,9 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
         .bind(g.carbs)
         .bind(g.fat)
         .bind(g.weight_kg)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(g)
 }
 

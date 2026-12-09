@@ -2,7 +2,7 @@
 //! (needs DATABASE_URL pointing to a server where the user can create databases).
 
 use chrono::NaiveDate;
-use pantrium_core::{activities, goals, meals, model::Slot, summary, users, Error};
+use pantrium_core::{activities, goals, meals, model::Slot, summary, users, weights, Error};
 use sqlx::PgPool;
 
 fn d(s: &str) -> NaiveDate {
@@ -252,4 +252,71 @@ async fn null_clears_optional_fields(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(m.note, None);
+}
+
+/// Two edits of different fields of the same row at the same time: both are kept (#165).
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn concurrent_edits_are_not_lost(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let m = meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Lunch, 400.0, 20.0, 50.0, 10.0),
+    )
+    .await
+    .unwrap();
+    for round in 0..20 {
+        let kcal = 500.0 + round as f64;
+        let (a, b) = tokio::join!(
+            meals::update(
+                &pool,
+                u,
+                m.id,
+                meals::MealPatch {
+                    kcal: Some(kcal),
+                    ..Default::default()
+                },
+            ),
+            meals::update(
+                &pool,
+                u,
+                m.id,
+                meals::MealPatch {
+                    name: Some(format!("Repas {round}")),
+                    ..Default::default()
+                },
+            ),
+        );
+        a.unwrap();
+        b.unwrap();
+        let now = meals::get(&pool, u, m.id).await.unwrap();
+        assert_eq!((now.kcal, now.name), (kcal, format!("Repas {round}")));
+
+        // Goals edited while a weigh-in moves the goal weight.
+        let kg = 70.0 + round as f64 / 10.0;
+        let (g, w) = tokio::join!(
+            goals::update(
+                &pool,
+                u,
+                goals::GoalsPatch {
+                    kcal: Some(2000.0 + round as f64),
+                    ..Default::default()
+                },
+            ),
+            weights::log(
+                &pool,
+                u,
+                d("2026-11-28"),
+                weights::NewWeight {
+                    day: None,
+                    kg,
+                    note: None,
+                },
+            ),
+        );
+        g.unwrap();
+        w.unwrap();
+        let g = goals::get(&pool, u).await.unwrap();
+        assert_eq!((g.kcal, g.weight_kg), (2000.0 + round as f64, Some(kg)));
+    }
 }

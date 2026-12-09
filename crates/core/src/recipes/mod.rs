@@ -166,6 +166,14 @@ async fn set_items(
     recipe: Uuid,
     items: &[ItemInput],
 ) -> Result<()> {
+    // Shared lock on the ingredients used: an `ingredients::delete` running meanwhile waits for
+    // this transaction, then sees the new use and refuses (instead of cascading it away).
+    let ids: Vec<Uuid> = items.iter().map(|i| i.ingredient_id).collect();
+    sqlx::query("SELECT 1 FROM ingredients WHERE user_id = $1 AND id = ANY($2) FOR SHARE")
+        .bind(user)
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM recipe_items WHERE recipe_id = $1")
         .bind(recipe)
         .execute(&mut *conn)
@@ -216,6 +224,13 @@ pub(crate) async fn create_in(tx: &mut PgConnection, user: Uuid, r: NewRecipe) -
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Result<Recipe> {
     let steps = p.steps.as_deref().map(check_steps).transpose()?;
     let mut tx = pool.begin().await?;
+    // Concurrent saves of the same recipe run one after the other (items are rewritten).
+    sqlx::query("SELECT 1 FROM recipes WHERE user_id = $1 AND id = $2 FOR UPDATE")
+        .bind(user)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound)?;
     let cur = get_in(&mut tx, user, id).await?;
     sqlx::query("UPDATE recipes SET name = $3, description = $4, portions = $5, default_slot = $6 WHERE user_id = $1 AND id = $2")
         .bind(user)
@@ -247,15 +262,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Resu
 
 /// Deletes a recipe. Dishes already cooked from it are kept (unlinked).
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query("DELETE FROM recipes WHERE user_id = $1 AND id = $2")
-        .bind(user)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    Ok(())
+    crate::db::delete_owned(pool, "recipes", user, id).await
 }
 
 /// A quantity for the dish description, in French: "1,5 kg", "150 g", "2 pièces".

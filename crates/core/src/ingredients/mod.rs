@@ -1,11 +1,17 @@
 //! Ingredients: macros per 100 g, owned by a user.
 
+mod food;
+
+pub(crate) use food::insert_from_food;
+pub use food::{create_from_food, refresh_from_food, NewIngredientFromFood};
+
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use crate::db::{fetch_owned, Lock};
 use crate::error::{invalid, Error, Result};
 use crate::model::{check_amount, check_name, Macros};
 
@@ -134,156 +140,12 @@ pub struct IngredientPatch {
     pub fat: Option<f64>,
 }
 
-/// An ingredient made from a reference food (Ciqual): its values are copied.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct NewIngredientFromFood {
-    /// Reference food code (from the food search).
-    pub food_id: i32,
-    /// Name; default: the food's name. An ingredient of the user with the same name (ignoring
-    /// case and accents) is returned instead of creating a duplicate.
-    #[serde(default)]
-    pub name: Option<String>,
-    /// "g" (default): macros per 100 g. "piece": give piece_grams.
-    #[serde(default)]
-    pub unit: Unit,
-    /// Weight of one piece in grams (required with unit piece), e.g. 50 for an egg.
-    #[serde(default)]
-    pub piece_grams: Option<f64>,
-}
-
-/// Macros of a food for the unit: per 100 g, or per piece of `piece_grams`.
-fn food_macros(
-    food: &crate::foods::Food,
-    unit: Unit,
-    piece_grams: Option<f64>,
-) -> Result<([f64; 4], Option<f64>)> {
-    let k = match (unit, piece_grams) {
-        (Unit::G, None) => 1.0,
-        (Unit::G, Some(_)) => return invalid("piece_grams is only for unit piece"),
-        (Unit::Piece, None) => {
-            return invalid("give piece_grams, the weight of one piece in grams")
-        }
-        (Unit::Piece, Some(w)) => {
-            let w = check_amount("piece_grams", w)?;
-            if w <= 0.0 || w > 5000.0 {
-                return invalid("piece_grams must be between 0 and 5000");
-            }
-            w / 100.0
-        }
-    };
-    let m = [
-        check_macro("kcal", food.kcal * k, unit)?,
-        check_macro("protein", food.protein * k, unit)?,
-        check_macro("carbs", food.carbs * k, unit)?,
-        check_macro("fat", food.fat * k, unit)?,
-    ];
-    Ok((m, piece_grams))
-}
-
-/// Creates an ingredient from a reference food, or returns the user's ingredient of that name.
-pub async fn create_from_food(
-    pool: &PgPool,
-    user: Uuid,
-    i: NewIngredientFromFood,
-) -> Result<Ingredient> {
-    let mut tx = pool.begin().await?;
-    // Serialise creations for this user, so two calls do not both create the same name.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
-    let name = match &i.name {
-        Some(n) => check_name(n)?,
-        None => food_or_invalid(&mut *tx, i.food_id).await?.name,
-    };
-    if let Some(existing) = by_normalized_name(&mut *tx, user)
-        .await?
-        .remove(&normalize_name(&name))
-    {
-        // Reused only when counted the same way: 2 eggs must not become 2 g of egg.
-        if existing.unit != i.unit {
-            let has = match existing.unit {
-                Unit::G => "by weight",
-                Unit::Piece => "by piece",
-            };
-            return invalid(format!(
-                "\"{}\" already exists, counted {has}: use it, or give another name",
-                existing.name
-            ));
-        }
-        return Ok(existing);
-    }
-    let ing = insert_from_food(&mut tx, user, &name, &i).await?;
-    tx.commit().await?;
-    Ok(ing)
-}
-
-async fn food_or_invalid(db: impl PgExecutor<'_>, id: i32) -> Result<crate::foods::Food> {
-    match crate::foods::get(db, id).await {
-        Err(Error::NotFound) => invalid(format!("unknown food {id} (see the food search)")),
-        r => r,
-    }
-}
-
-/// Inserts an ingredient made from a food (composable in a transaction); `name` is already checked.
-pub(crate) async fn insert_from_food(
-    db: &mut sqlx::PgConnection,
-    user: Uuid,
-    name: &str,
-    i: &NewIngredientFromFood,
-) -> Result<Ingredient> {
-    let food = food_or_invalid(&mut *db, i.food_id).await?;
-    let (m, piece_grams) = food_macros(&food, i.unit, i.piece_grams)?;
-    let q = format!(
-        "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat, food_id, piece_grams)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLS}"
-    );
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(name)
-        .bind(i.unit)
-        .bind(m[0])
-        .bind(m[1])
-        .bind(m[2])
-        .bind(m[3])
-        .bind(food.id)
-        .bind(piece_grams)
-        .fetch_one(db)
-        .await
-        .map_err(conflict)
-}
-
-/// Copies the values of the ingredient's reference food again (for its unit and piece weight).
-pub async fn refresh_from_food(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Ingredient> {
-    let cur = get(pool, user, id).await?;
-    let Some(food) = &cur.food else {
-        return invalid("this ingredient was not made from a reference food");
-    };
-    let food = crate::foods::get(pool, food.id).await?;
-    let (m, _) = food_macros(&food, cur.unit, cur.piece_grams)?;
-    update_with(
-        pool,
-        user,
-        id,
-        true,
-        IngredientPatch {
-            kcal: Some(m[0]),
-            protein: Some(m[1]),
-            carbs: Some(m[2]),
-            fat: Some(m[3]),
-            ..Default::default()
-        },
-    )
-    .await
-}
-
-const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, piece_grams, created_at,
+pub(crate) const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, piece_grams, created_at,
     (SELECT json_build_object('id', f.id, 'name', f.name) FROM foods f
      WHERE f.id = ingredients.food_id) AS food";
 
 /// A macro value for the unit's reference quantity (100 g or one piece).
-fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
+pub(crate) fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
     let v = check_amount(field, v)?;
     let (kcal_max, g_max) = unit.limits();
     let max = if field == "kcal" { kcal_max } else { g_max };
@@ -294,7 +156,7 @@ fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
 }
 
 /// Unique names per user: report the conflict instead of a database error.
-fn conflict(e: sqlx::Error) -> Error {
+pub(crate) fn conflict(e: sqlx::Error) -> Error {
     match &e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
             Error::Validation("an ingredient with this name already exists".into())
@@ -304,7 +166,51 @@ fn conflict(e: sqlx::Error) -> Error {
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingredient> {
-    insert(pool, user, i).await
+    let mut tx = pool.begin().await?;
+    lock_names(&mut tx, user).await?;
+    ensure_unique_name(&mut tx, user, &check_name(&i.name)?, None).await?;
+    let ing = insert(&mut *tx, user, i).await?;
+    tx.commit().await?;
+    Ok(ing)
+}
+
+/// Serialises the user's ingredient creations and renames until the end of the transaction, so
+/// the name checks below stay true until the write. Take it before any ingredient row lock.
+pub(crate) async fn lock_names(conn: &mut PgConnection, user: Uuid) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
+        .bind(user)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Names are unique per user ignoring case, accents and ligatures ([`normalize_name`]): "Œufs"
+/// and "oeufs" are the same ingredient. `except`: the ingredient being renamed. Under [`lock_names`].
+pub(crate) async fn ensure_unique_name(
+    conn: &mut PgConnection,
+    user: Uuid,
+    name: &str,
+    except: Option<Uuid>,
+) -> Result<()> {
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM ingredients WHERE user_id = $1")
+            .bind(user)
+            .fetch_all(conn)
+            .await?;
+    let key = normalize_name(name);
+    match names
+        .into_iter()
+        .find(|(id, n)| Some(*id) != except && normalize_name(n) == key)
+    {
+        Some((_, n)) => Err(name_taken(&n)),
+        None => Ok(()),
+    }
+}
+
+fn name_taken(existing: &str) -> Error {
+    Error::Validation(format!(
+        "an ingredient with this name already exists: \"{existing}\""
+    ))
 }
 
 /// Name key for matching: lowercase, without accents (French/Latin letters, composed or not),
@@ -379,13 +285,7 @@ pub(crate) async fn insert(
 }
 
 pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Ingredient> {
-    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 AND id = $2");
-    sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(Error::NotFound)
+    fetch_owned(pool, "ingredients", COLS, user, id, Lock::No).await
 }
 
 pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Ingredient>> {
@@ -398,7 +298,7 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> 
     update_with(pool, user, id, false, p).await
 }
 
-async fn update_with(
+pub(crate) async fn update_with(
     pool: &PgPool,
     user: Uuid,
     id: Uuid,
@@ -406,13 +306,15 @@ async fn update_with(
     p: IngredientPatch,
 ) -> Result<Ingredient> {
     let mut tx = pool.begin().await?;
-    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 AND id = $2 FOR UPDATE");
-    let cur: Ingredient = sqlx::query_as(&q)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::NotFound)?;
+    let name = p.name.as_deref().map(check_name).transpose()?;
+    if name.is_some() {
+        lock_names(&mut tx, user).await?;
+    }
+    let cur: Ingredient =
+        fetch_owned(&mut *tx, "ingredients", COLS, user, id, Lock::ForUpdate).await?;
+    if let Some(n) = &name {
+        ensure_unique_name(&mut tx, user, n, Some(id)).await?;
+    }
     let unit = p.unit.unwrap_or(cur.unit);
     // Forms send every field: only a changed value counts as an edit.
     let same = |v: Option<f64>, c: f64| v.is_none_or(|v| (v - c).abs() < 1e-9);
@@ -450,10 +352,7 @@ async fn update_with(
     let ing = sqlx::query_as(&q)
         .bind(user)
         .bind(id)
-        .bind(match p.name {
-            Some(n) => check_name(&n)?,
-            None => cur.name,
-        })
+        .bind(name.unwrap_or(cur.name))
         .bind(unit)
         .bind(pick("kcal", p.kcal, cur.kcal)?)
         .bind(pick("protein", p.protein, cur.protein)?)
@@ -467,20 +366,22 @@ async fn update_with(
     Ok(ing)
 }
 
-/// Refused while a recipe uses the ingredient (checked in the DELETE itself: the foreign key
-/// cascades so that deleting a user works).
+/// Refused while a recipe uses the ingredient. The row is locked first: a recipe saved meanwhile
+/// (which share-locks its ingredients) either finishes before and is seen here, or waits and
+/// then finds the ingredient gone, instead of losing it silently through the cascading key.
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let r = sqlx::query(
-        "DELETE FROM ingredients i WHERE i.user_id = $1 AND i.id = $2
-         AND NOT EXISTS (SELECT 1 FROM recipe_items ri WHERE ri.ingredient_id = i.id)",
-    )
-    .bind(user)
-    .bind(id)
-    .execute(pool)
-    .await?;
-    if r.rows_affected() == 0 {
-        get(pool, user, id).await?; // NotFound if it does not exist
+    let mut tx = pool.begin().await?;
+    let _: Ingredient =
+        fetch_owned(&mut *tx, "ingredients", COLS, user, id, Lock::ForUpdate).await?;
+    let used: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM recipe_items WHERE ingredient_id = $1)")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if used {
         return invalid("this ingredient is used by a recipe");
     }
+    crate::db::delete_owned(&mut *tx, "ingredients", user, id).await?;
+    tx.commit().await?;
     Ok(())
 }
