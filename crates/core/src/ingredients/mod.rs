@@ -306,13 +306,18 @@ pub(crate) async fn update_with(
     p: IngredientPatch,
 ) -> Result<Ingredient> {
     let mut tx = pool.begin().await?;
-    let name = p.name.as_deref().map(check_name).transpose()?;
-    if name.is_some() {
-        lock_names(&mut tx, user).await?;
+    if p.name.is_some() {
+        lock_names(&mut tx, user).await?; // before the row lock, like creations
     }
     let cur: Ingredient =
         fetch_owned(&mut *tx, "ingredients", COLS, user, id, Lock::ForUpdate).await?;
-    if let Some(n) = &name {
+    let name = p.name.as_deref().map(check_name).transpose()?;
+    // Forms send the name every time: only a different name is checked, so two near-duplicates
+    // created before the rule (e.g. "Creme" and "Crème") can still be edited.
+    if let Some(n) = name
+        .as_deref()
+        .filter(|n| normalize_name(n) != normalize_name(&cur.name))
+    {
         ensure_unique_name(&mut tx, user, n, Some(id)).await?;
     }
     let unit = p.unit.unwrap_or(cur.unit);

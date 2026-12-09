@@ -101,6 +101,29 @@ async fn ingredient_rules(pool: PgPool) {
     );
     assert!(a.is_ok() != b.is_ok());
     assert!(ingredients::delete(&pool, u, oeufs.id).await.is_ok());
+
+    // Near-duplicates created before the rule: each can still be edited, name sent unchanged.
+    for name in ["Lait", "Laït"] {
+        sqlx::query("INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat) VALUES ($1, $2, 'g', 47, 3, 5, 1.5)")
+            .bind(u)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for i in ingredients::list(&pool, u).await.unwrap() {
+        if i.name.starts_with("La") {
+            let p = ingredients::IngredientPatch {
+                name: Some(i.name.clone()),
+                kcal: Some(48.0),
+                ..Default::default()
+            };
+            assert_eq!(
+                ingredients::update(&pool, u, i.id, p).await.unwrap().kcal,
+                48.0
+            );
+        }
+    }
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
