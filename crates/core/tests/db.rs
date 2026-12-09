@@ -362,6 +362,27 @@ async fn amounts_have_upper_bounds(pool: PgPool) {
         .map(|_| ())
     ));
 
+    let m = meals::create(
+        &pool,
+        u,
+        meal("2026-11-28", Slot::Lunch, 1.0, 0.0, 0.0, 0.0),
+    )
+    .await
+    .unwrap();
+    let mp = |kcal, fat| meals::MealPatch {
+        kcal,
+        fat,
+        ..Default::default()
+    };
+    meals::update(&pool, u, m.id, mp(Some(20_000.0), Some(2_000.0)))
+        .await
+        .unwrap();
+    for bad in [mp(Some(20_001.0), None), mp(None, Some(2_001.0))] {
+        assert!(invalid(
+            meals::update(&pool, u, m.id, bad).await.map(|_| ())
+        ));
+    }
+
     let act = |minutes: f64, kcal: f64| activities::NewActivity {
         day: d("2026-11-28"),
         name: "Vélo".into(),
