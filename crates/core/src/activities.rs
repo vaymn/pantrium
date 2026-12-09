@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use crate::db::{delete_owned, fetch_owned, Lock};
 use crate::error::Result;
-use crate::model::{check_max, check_name, clean_note};
+use crate::model::{
+    check_max, check_name, clean_note, patch, patch_name, patch_note, patch_nullable,
+};
 
 fn check_minutes(m: f64) -> Result<f64> {
     check_max("minutes", m, 1440.0, "min")
@@ -102,23 +104,10 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: ActivityPatch) -> Re
         .bind(user)
         .bind(id)
         .bind(p.day.unwrap_or(cur.day))
-        .bind(match p.name {
-            Some(n) => check_name(&n)?,
-            None => cur.name,
-        })
-        .bind(match p.minutes {
-            Some(Some(m)) => Some(check_minutes(m)?),
-            Some(None) => None,
-            None => cur.minutes,
-        })
-        .bind(match p.kcal {
-            Some(k) => check_kcal(k)?,
-            None => cur.kcal,
-        })
-        .bind(match p.note {
-            Some(n) => clean_note(n),
-            None => cur.note,
-        })
+        .bind(patch_name(p.name, cur.name)?)
+        .bind(patch_nullable(p.minutes, cur.minutes, check_minutes)?)
+        .bind(patch(p.kcal, cur.kcal, check_kcal)?)
+        .bind(patch_note(p.note, cur.note))
         .fetch_one(&mut *tx)
         .await?;
     tx.commit().await?;
