@@ -117,6 +117,41 @@ pub(crate) fn check_meal_macro(field: &str, v: f64) -> Result<f64> {
     }
 }
 
+/// A patched field: the new value checked, or the current one when absent.
+pub(crate) fn patch<T>(new: Option<T>, cur: T, check: impl FnOnce(T) -> Result<T>) -> Result<T> {
+    new.map(check).transpose().map(|v| v.unwrap_or(cur))
+}
+
+/// A clearable patched field: absent = current, `null` = cleared, a value = checked.
+pub(crate) fn patch_nullable<T>(
+    new: Option<Option<T>>,
+    cur: Option<T>,
+    check: impl FnOnce(T) -> Result<T>,
+) -> Result<Option<T>> {
+    match new {
+        Some(v) => v.map(check).transpose(),
+        None => Ok(cur),
+    }
+}
+
+/// A patched name: checked ([`check_name`]), or the current one.
+pub(crate) fn patch_name(new: Option<String>, cur: String) -> Result<String> {
+    patch(new, cur, |n| check_name(&n))
+}
+
+/// A patched free text (description): trimmed, or the current one.
+pub(crate) fn patch_text(new: Option<String>, cur: String) -> String {
+    new.map(|d| d.trim().to_string()).unwrap_or(cur)
+}
+
+/// A patched note: absent = current, empty or `null` = cleared.
+pub(crate) fn patch_note(new: Option<Option<String>>, cur: Option<String>) -> Option<String> {
+    match new {
+        Some(n) => clean_note(n),
+        None => cur,
+    }
+}
+
 pub(crate) fn clean_note(note: Option<String>) -> Option<String> {
     note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
 }
