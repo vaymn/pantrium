@@ -44,6 +44,15 @@ pub struct IdArg {
     pub id: Uuid,
 }
 
+/// Parameters of the `update_*` tools: the row and its partial patch.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Update<P> {
+    pub id: Uuid,
+    /// Only the fields to change.
+    pub changes: P,
+}
+
 /// Domain errors become tool errors the agent can read and fix; DB errors are internal.
 fn reply<T: Serialize>(r: pantrium_core::Result<T>) -> Result<CallToolResult, McpError> {
     match r {

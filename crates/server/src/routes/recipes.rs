@@ -14,10 +14,10 @@ use crate::{ApiError, ApiResult, AppState, AuthUser, Created};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/recipes", get(list_recipes).post(create_recipe))
+        .route("/recipes", get(list_recipes).post(create_one))
         .route(
             "/recipes/{id}",
-            get(get_recipe).patch(update_recipe).delete(delete_recipe),
+            get(get_one).patch(update_one).delete(delete_one),
         )
         .route("/recipes/{id}/cook", post(cook_recipe))
         .route("/recipes/{id}/duplicate", post(duplicate_recipe))
@@ -28,39 +28,6 @@ async fn list_recipes(
     AuthUser(user): AuthUser,
 ) -> ApiResult<Vec<recipes::Recipe>> {
     Ok(Json(recipes::list(&s.pool, user.id).await?))
-}
-async fn create_recipe(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Json(r): Json<recipes::NewRecipe>,
-) -> Result<Created<recipes::Recipe>, ApiError> {
-    Ok((
-        StatusCode::CREATED,
-        Json(recipes::create(&s.pool, user.id, r).await?),
-    ))
-}
-async fn get_recipe(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-) -> ApiResult<recipes::Recipe> {
-    Ok(Json(recipes::get(&s.pool, user.id, id).await?))
-}
-async fn update_recipe(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-    Json(p): Json<recipes::RecipePatch>,
-) -> ApiResult<recipes::Recipe> {
-    Ok(Json(recipes::update(&s.pool, user.id, id, p).await?))
-}
-async fn delete_recipe(
-    State(s): State<AppState>,
-    AuthUser(user): AuthUser,
-    Path(id): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
-    recipes::delete(&s.pool, user.id, id).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Body of `POST /recipes/{id}/duplicate`.
@@ -111,3 +78,10 @@ async fn cook_recipe(
         Json(recipes::cook(&s.pool, user.id, c).await?),
     ))
 }
+
+super::entity_handlers!(
+    recipes,
+    recipes::Recipe,
+    recipes::NewRecipe,
+    recipes::RecipePatch
+);
