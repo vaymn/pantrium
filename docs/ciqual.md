@@ -10,7 +10,7 @@ l'année) est affichée par l'application à côté des résultats.
 
 ## Mettre à jour les données
 
-1. Télécharger l'export **XML** sur https://ciqual.anses.fr (ou data.gouv.fr) et le dézipper.
+1. Télécharger l'export **XML** sur la page de téléchargement de https://ciqual.anses.fr (archive `.7z` depuis la version 2025, par ex. `2025_11_03.7z`; les liens 2020 de data.gouv.fr ne marchent plus) et l'extraire.
 2. `tools/ciqual-convert.py <dossier> "Anses, Table Ciqual <année>" > crates/core/data/ciqual.tsv`
 3. Committer `crates/core/data/ciqual.tsv` et publier une version.
 
