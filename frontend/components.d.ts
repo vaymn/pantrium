@@ -19,6 +19,8 @@ declare module 'vue' {
     PasswordCard: typeof import('./src/components/account/PasswordCard.vue')['default']
     ProfilePanel: typeof import('./src/components/account/ProfilePanel.vue')['default']
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']
+    RecipeLinesEditor: typeof import('./src/components/RecipeLinesEditor.vue')['default']
+    RecipeStepsEditor: typeof import('./src/components/RecipeStepsEditor.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SettingsPanel: typeof import('./src/components/account/SettingsPanel.vue')['default']
