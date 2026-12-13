@@ -9,7 +9,7 @@ import { api, type Ingredient, type Recipe, type Slot } from '../api'
 import { fmt, fmt1, SLOTS } from '../format'
 import { num } from '../numbers'
 import { useDeleteConfirm, useSubmit } from '../composables/submit'
-import { check, ingredientMap, nextKey, recipeQuantities, totals, type EditStep, type Line } from '../recipeEditor'
+import { check, dropEmpty, ingredientMap, nextKey, recipeQuantities, totals, type EditStep, type Line } from '../recipeEditor'
 
 // Quantities converted from grams can be long decimals: edit them to the hundredth.
 const round2 = (q: number) => Math.round(q * 100) / 100
@@ -53,7 +53,7 @@ function save() {
   const p = portions.value
   if (!(p > 0) || (p * 2) % 1 !== 0) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
   // Lines left empty (no ingredient, no quantity) are ignored.
-  items.value = items.value.filter((it) => it.ingredient_id || String(it.quantity).trim() !== '')
+  items.value = dropEmpty(items.value)
   const checked = check(items.value, steps.value, byId.value)
   if (typeof checked === 'string') return void (error.value = checked)
   run(async () => {

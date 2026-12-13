@@ -57,13 +57,16 @@ export function totals(lines: Line[], byId: Map<string, Ingredient>) {
   )
 }
 
+/** Lines left empty (no ingredient, no quantity) are ignored when saving. */
+export const dropEmpty = (lines: Line[]) => lines.filter((it) => it.ingredient_id || String(it.quantity).trim() !== '')
+
 export type Checked = {
   items: { ingredient_id: string; quantity: number }[]
   steps: { text: string; items: { ingredient_id: string; quantity: number | null }[] }[]
 }
 
 /**
- * Checks the lines (empty ones already dropped) and steps before saving. Returns the message to
+ * Checks the lines (after `dropEmpty`) and steps before saving. Returns the message to
  * show, or the recipe's items and steps; step links to an ingredient no longer in the recipe are
  * left out.
  */

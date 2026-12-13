@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Food, Ingredient } from './api'
-import { check, ingredientMap, newLine, recipeQuantities, totals, type EditStep, type Line } from './recipeEditor'
+import { check, dropEmpty, ingredientMap, newLine, recipeQuantities, totals, type EditStep, type Line } from './recipeEditor'
 
 const ing = (id: string, unit: 'g' | 'piece', kcal: number): Ingredient => ({ id, name: id, unit, kcal, protein: 0, carbs: 0, fat: 0, food: null, piece_grams: null, created_at: '' })
 const riz = ing('riz', 'g', 130)
@@ -30,6 +30,24 @@ describe('recipe editor', () => {
     expect(check([line('food:f1', 1, { food, unit: 'piece' })], [], byId)).toMatch(/poids d'une pièce/)
     const twice = [line('food:f1', 100, { food }), line('food:f1', 1, { food, unit: 'piece', piece_grams: 50 })]
     expect(check(twice, [], ingredientMap([], twice))).toMatch(/deux lignes/)
+  })
+
+  it('checks step quantities, lengths and counts, first error first', () => {
+    const byId = ingredientMap([riz], [])
+    const lines = [line('riz', 100)]
+    expect(check(lines, [step('a', [{ ingredient_id: 'riz', quantity: 2.5 }])], byId)).toMatch(/Quantité d'étape pour riz/)
+    expect(check(lines, [step('a', [{ ingredient_id: 'riz', quantity: 0 }])], byId)).toMatch(/Quantité d'étape/)
+    expect(check(lines, [step('é'.repeat(1001))], byId)).toMatch(/1 000 caractères/)
+    expect(check(lines, Array.from({ length: 101 }, () => step('x')), byId)).toBe('100 étapes au plus.')
+    // Two errors: the line's comes first.
+    expect(check([line('riz', 1.5)], [step('é'.repeat(1001))], byId)).toMatch(/nombre entier/)
+  })
+
+  it('keeps a step link to an ingredient on several lines, drops one whose line was emptied', () => {
+    const lines = dropEmpty([line('riz', 100), line('riz', 50), line('', ''), line('oeuf', 2)])
+    expect(lines).toHaveLength(3)
+    const r = check(lines.slice(0, 2), [step('a', [{ ingredient_id: 'riz', quantity: 150 }, { ingredient_id: 'oeuf', quantity: '' }])], ingredientMap([riz, oeuf], lines))
+    expect(r).toMatchObject({ steps: [{ items: [{ ingredient_id: 'riz', quantity: 150 }] }] })
   })
 
   it('sums the quantities of an ingredient on several lines', () => {
