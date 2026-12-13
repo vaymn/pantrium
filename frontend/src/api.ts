@@ -246,7 +246,8 @@ export interface RecipeInput {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  /** `body`: the error response as sent (`{error, ...}`), for the fields beyond the message. */
+  constructor(public status: number, message: string, public body: Record<string, unknown> = {}) { super(message) }
 }
 
 /** Text to show for a failed call: the API's own message, or a generic one when it was not reached. */
@@ -263,7 +264,9 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (res.status === 401 && path !== '/auth/login') onUnauthorized()
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new ApiError(res.status, err.error ?? res.statusText)
+    // An administrator reset the password while the app was open: only the password form is left.
+    if (res.status === 403 && err.must_change_password === true) onMustChangePassword()
+    throw new ApiError(res.status, err.error ?? res.statusText, err)
   }
   return res.status === 204 ? (undefined as T) : res.json()
 }
@@ -271,6 +274,9 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 /** Called on any 401 so the app can show the login screen. */
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f }
+/** Called on a 403 `{must_change_password: true}` so the app can show the password form. */
+let onMustChangePassword: () => void = () => {}
+export const setMustChangePasswordHandler = (f: () => void) => { onMustChangePassword = f }
 
 export const api = {
   me: () => req<User>('GET', '/auth/me'),
