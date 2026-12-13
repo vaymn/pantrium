@@ -16,6 +16,7 @@ declare module 'vue' {
     IdentityCard: typeof import('./src/components/account/IdentityCard.vue')['default']
     IngredientPicker: typeof import('./src/components/IngredientPicker.vue')['default']
     MeasurementsCard: typeof import('./src/components/account/MeasurementsCard.vue')['default']
+    OnboardingResult: typeof import('./src/components/OnboardingResult.vue')['default']
     PasswordCard: typeof import('./src/components/account/PasswordCard.vue')['default']
     ProfilePanel: typeof import('./src/components/account/ProfilePanel.vue')['default']
     RecipeDetail: typeof import('./src/components/RecipeDetail.vue')['default']

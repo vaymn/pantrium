@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { api, setUnauthorizedHandler, type User } from '../api'
+import { api, setMustChangePasswordHandler, setUnauthorizedHandler, type User } from '../api'
 import { router } from '../router'
 import { closeAllSheets } from './sheets'
 import { resetTabs } from './tabs'
@@ -27,6 +27,12 @@ export function signedOut(explicit = false) {
   }
 }
 setUnauthorizedHandler(() => signedOut())
+setMustChangePasswordHandler(() => {
+  if (user.value && !user.value.must_change_password) {
+    closeAllSheets()
+    user.value = { ...user.value, must_change_password: true }
+  }
+})
 
 export function loggedIn(u: User) {
   user.value = u

@@ -1,41 +1,30 @@
 <script setup lang="ts">
 // Onboarding questionnaire (#119): one question per screen, then the proposed goals with the
 // whole computation, compared to the current goals, adjustable before saving. Nothing changes
-// until "Enregistrer". The method lives in pantrium_core::profile (see issue #119).
+// until "Enregistrer". The method lives in pantrium_core::profile (see issue #119); the form's
+// rules in `onboarding.ts`.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { api, type Answers, type Estimate, type Goals, type SportKind } from '../api'
-import { fmt, fmt1, today } from '../format'
+import { api, errorMessage, type Estimate, type Goals } from '../api'
+import { fmt1, today } from '../format'
 import { num, valid } from '../numbers'
 import { changed } from '../composables/revision'
-import { aimItems, bodyItems, conditionItems, kindItems, sexItems, sportItems, steps, walkingItems, workItems } from '../onboarding'
+import { useSubmit } from '../composables/submit'
+import OnboardingResult from '../components/OnboardingResult.vue'
+import {
+  aimItems, bodyItems, checkStep, conditionItems, fromAnswers, kindItems, newDraft, paces, sexItems, sportItems, stepOf, steps, toAnswers, walkingItems, workItems,
+} from '../onboarding'
 
 const router = useRouter()
 const toast = useToast()
 
 const year = Number(today().slice(0, 4))
-// Fields as typed (numbers may be '' while editing).
-const a = reactive({
-  sex: 'male' as Answers['sex'],
-  birth_year: '' as number | '',
-  height_cm: '' as number | '',
-  weight_kg: '' as number | '',
-  body: 'unknown' as Answers['body'],
-  body_fat_pct: '' as number | '',
-  work: 'seated' as Answers['work'],
-  walking: 'medium' as Answers['walking'],
-  logs_sport: true,
-  sports: [] as { kind: SportKind; sessions_per_week: number | ''; minutes: number | '' }[],
-  aim: 'maintain' as Answers['aim'],
-  pace_kg_week: 0.5,
-  adjust_pct: 0,
-  conditions: [] as Answers['conditions'],
-})
+const a = reactive(newDraft())
 const current = ref<Goals | null>(null)
 const known = ref(false) // answers existed: a new pass
 const loading = ref(true)
-const error = ref('')
+const { busy, error, run } = useSubmit("Échec de l'enregistrement.")
 
 onMounted(async () => {
   try {
@@ -43,103 +32,58 @@ onMounted(async () => {
     current.value = g
     if (p.answers) {
       known.value = true
-      Object.assign(a, { ...p.answers, body_fat_pct: p.answers.body_fat_pct ?? '', sports: p.answers.sports.map((s) => ({ ...s })) })
+      Object.assign(a, fromAnswers(p.answers))
     }
     // The weight of the goals is the latest one.
     if (g.weight_kg) a.weight_kg = g.weight_kg
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec du chargement.'
+    error.value = errorMessage(e)
   } finally {
     loading.value = false
   }
 })
 
-const paceItems = computed(() =>
-  (a.aim === 'gain' ? [0.1, 0.25, 0.4] : [0.25, 0.5, 0.75, 1]).map((v) => ({ value: v, label: `${fmt1(v)} kg / semaine` })),
-)
+const paceItems = computed(() => paces(a.aim).map((v) => ({ value: v, label: `${fmt1(v)} kg / semaine` })))
 // A pace that does not fit the new aim goes back to its default; a saved one is kept.
 watch(() => a.aim, (aim) => {
-  if (!paceItems.value.some((p) => p.value === a.pace_kg_week)) a.pace_kg_week = aim === 'gain' ? 0.25 : 0.5
+  if (!paces(aim).includes(a.pace_kg_week)) a.pace_kg_week = aim === 'gain' ? 0.25 : 0.5
 })
 
 const step = ref(0)
 const result = computed(() => step.value === steps.length - 1)
 
-function answers(): Answers | string {
-  const [birth, height, weight] = [a.birth_year, a.height_cm, a.weight_kg].map(num)
-  if (!Number.isInteger(birth) || birth! < 1900 || birth! > year) return "Indique ton année de naissance."
-  if (year - birth! < 18) return 'Le questionnaire est réservé aux adultes.'
-  if (!valid(height) || height! < 120 || height! > 230) return 'Indique ta taille en cm (120 à 230).'
-  if (!valid(weight) || weight! < 30 || weight! > 300) return 'Indique ton poids en kg.'
-  const fat = a.body_fat_pct === '' ? null : num(a.body_fat_pct)
-  if (fat !== null && (!valid(fat) || fat! < 3 || fat! > 70)) return 'Masse grasse : entre 3 et 70 %.'
-  const sports = a.logs_sport
-    ? []
-    : a.sports.map((s) => ({ kind: s.kind, sessions_per_week: num(s.sessions_per_week) ?? 0, minutes: num(s.minutes) ?? 0 }))
-  return {
-    sex: a.sex,
-    birth_year: birth!,
-    height_cm: height!,
-    weight_kg: weight!,
-    body: a.body,
-    body_fat_pct: fat,
-    work: a.work,
-    walking: a.walking,
-    logs_sport: a.logs_sport,
-    sports,
-    aim: a.aim,
-    pace_kg_week: a.aim === 'maintain' ? 0 : a.pace_kg_week,
-    adjust_pct: a.adjust_pct,
-    conditions: a.conditions,
-  }
-}
-
-// Which step holds a field, to go back to it when an answer is missing.
-function stepOf(msg: string) {
-  return /taille|poids|naissance|adultes/.test(msg) ? 0 : /grasse/.test(msg) ? 1 : step.value
-}
-
 const estimate = ref<Estimate | null>(null)
 let latest = 0
 // The goals to save: the proposal, editable.
 const f = reactive({ kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '' })
-const busy = ref(false)
+// Not through `run`: a newer computation (adjustment clicked again) must replace a pending one.
 async function compute() {
-  const ans = answers()
+  const ans = toAnswers(a, year)
   if (typeof ans === 'string') {
     error.value = ans
-    step.value = stepOf(ans)
+    step.value = stepOf(ans, step.value)
     return false
   }
   busy.value = true
   const req = ++latest
   try {
     const e = await api.estimate(ans)
-    // A newer computation (adjustment clicked again) wins.
     if (req !== latest) return false
     estimate.value = e
     Object.assign(f, { kcal: e.kcal, protein: e.protein, carbs: e.carbs, fat: e.fat })
     error.value = ''
     return true
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec du calcul.'
+    if (req === latest) error.value = errorMessage(e, 'Échec du calcul.')
     return false
   } finally {
-    busy.value = false
+    if (req === latest) busy.value = false
   }
 }
 
 async function next() {
-  error.value = ''
-  if (step.value === 0) {
-    const ans = answers()
-    if (typeof ans === 'string' && stepOf(ans) === 0) return void (error.value = ans)
-  }
-  if (step.value === 3 && !a.logs_sport) {
-    if (!a.sports.length) return void (error.value = 'Ajoute ton sport habituel, ou choisis « Je note mes séances ».')
-    if (a.sports.some((s) => !(num(s.sessions_per_week) > 0) || !(num(s.minutes) > 0)))
-      return void (error.value = 'Indique le nombre de séances et leur durée.')
-  }
+  error.value = checkStep(step.value, a, year) ?? ''
+  if (error.value) return
   if (step.value === steps.length - 2 && !(await compute())) return
   step.value++
 }
@@ -156,43 +100,20 @@ function addSport() {
   a.sports.push({ kind: 'running', sessions_per_week: 2, minutes: 45 })
 }
 
-// Fat is 30 % of kcal unless moved to keep 130 g of carbs or 0.8 g per kg.
-const fatNote = computed(() => {
-  const e = estimate.value
-  if (!e) return ''
-  const share = Math.round((e.fat * 9 * 100) / e.kcal)
-  return Math.abs(share - 30) <= 1
-    ? '30 % des kcal en lipides, le reste en glucides'
-    : `${share} % des kcal en lipides (ajusté pour garder assez de glucides ou de lipides), le reste en glucides`
-})
-const workLabel = computed(() => workItems.find((w) => w.value === a.work)?.label ?? '')
-const rows = computed(() => {
-  const c = current.value
-  return [
-    { key: 'kcal', label: 'Calories', unit: 'kcal', now: c?.kcal },
-    { key: 'protein', label: 'Protéines', unit: 'g', now: c?.protein },
-    { key: 'carbs', label: 'Glucides', unit: 'g', now: c?.carbs },
-    { key: 'fat', label: 'Lipides', unit: 'g', now: c?.fat },
-  ] as const
-})
-
 async function save() {
-  const ans = answers()
+  const ans = toAnswers(a, year)
   const vals = [f.kcal, f.protein, f.carbs, f.fat].map(num)
   if (typeof ans === 'string') return void (error.value = ans)
   if (!vals.every(valid)) return void (error.value = 'Renseigne les quatre objectifs.')
-  busy.value = true
-  try {
-    const [kcal, protein, carbs, fat] = vals as number[]
-    await api.applyProfile({ answers: ans, kcal, protein, carbs, fat })
-    toast.add({ title: 'Objectifs enregistrés', icon: 'i-iconoir-check-circle', color: 'success' })
-    changed()
-    router.push('/jour')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
-  } finally {
-    busy.value = false
-  }
+  const [kcal, protein, carbs, fat] = vals as number[]
+  await run(
+    () => api.applyProfile({ answers: ans, kcal, protein, carbs, fat }),
+    () => {
+      toast.add({ title: 'Objectifs enregistrés', icon: 'i-iconoir-check-circle', color: 'success' })
+      changed()
+      router.push('/jour')
+    },
+  )
 }
 async function later() {
   try {
@@ -285,54 +206,7 @@ async function later() {
         </div>
 
         <!-- 7. Result -->
-        <div v-else-if="estimate" class="flex flex-col gap-4">
-          <div>
-            <p class="text-sm text-muted">Objectif proposé</p>
-            <p class="text-3xl font-extrabold text-highlighted num">{{ fmt(estimate.kcal) }} kcal</p>
-            <p v-if="!estimate.sport_in_goal" class="text-sm text-muted">+ la moitié de chaque séance de sport notée (400 kcal au plus)</p>
-          </div>
-          <ol class="calc text-sm num">
-            <li>
-              <span>Repos</span><b>{{ fmt(estimate.bmr) }} kcal</b>
-              <small v-if="estimate.bmr_cunningham !== null">moyenne de deux formules ({{ fmt(estimate.bmr_mifflin) }} et {{ fmt(estimate.bmr_cunningham) }}), {{ fmt1(estimate.body_fat_pct) }} % de masse grasse</small>
-              <small v-else>formule Mifflin-St Jeor</small>
-            </li>
-            <li><span>× activité {{ workLabel.toLowerCase() }}</span><b>× {{ estimate.pal.toLocaleString('fr-FR') }}</b><small>sans le sport</small></li>
-            <li v-if="estimate.sport_in_goal"><span>+ sport habituel</span><b>+ {{ fmt(estimate.sport_kcal) }} kcal</b><small>la moitié de sa dépense, chaque jour</small></li>
-            <li>
-              <span>Ajustement personnel</span>
-              <span class="flex items-center gap-1">
-                <UButton size="xs" color="neutral" variant="soft" icon="i-iconoir-minus" :disabled="a.adjust_pct <= -20 || busy" aria-label="Je dépense moins" @click="adjust(-5)" />
-                <b class="min-w-12 text-center">{{ a.adjust_pct > 0 ? '+' : '' }}{{ a.adjust_pct }} %</b>
-                <UButton size="xs" color="neutral" variant="soft" icon="i-iconoir-plus" :disabled="a.adjust_pct >= 20 || busy" aria-label="Je dépense plus" @click="adjust(5)" />
-              </span>
-              <small>si tu sais que tu dépenses moins (ou plus) que l'estimation</small>
-            </li>
-            <li><span>= dépense estimée</span><b>{{ fmt(estimate.maintenance) }} kcal</b></li>
-            <li v-if="estimate.aim !== 'maintain'">
-              <span>{{ estimate.aim === 'lose' ? 'Déficit' : 'Surplus' }}</span><b>{{ estimate.kcal > estimate.maintenance ? '+' : '' }}{{ fmt(estimate.kcal - estimate.maintenance) }} kcal</b>
-              <small>≈ {{ fmt1(Math.abs(estimate.pace_kg_week)) }} kg / semaine</small>
-            </li>
-            <li><span>Protéines</span><b>{{ fmt(estimate.protein) }} g</b><small>sur un poids de référence de {{ fmt1(estimate.reference_weight_kg) }} kg</small></li>
-            <li><span>Lipides, glucides</span><b>{{ fmt(estimate.fat) }} g, {{ fmt(estimate.carbs) }} g</b><small>{{ fatNote }}</small></li>
-          </ol>
-          <UAlert v-for="w in estimate.warnings" :key="w" color="warning" variant="soft" icon="i-iconoir-warning-triangle" :title="w" />
-
-          <div>
-            <p class="mb-2 font-semibold text-highlighted">Tes objectifs</p>
-            <div class="goalcmp text-sm">
-              <span />
-              <span class="text-muted">Actuel</span>
-              <span class="text-muted">Nouveau</span>
-              <template v-for="r in rows" :key="r.key">
-                <span>{{ r.label }}</span>
-                <span class="num text-muted">{{ r.now !== undefined ? `${fmt(r.now)} ${r.unit}` : '–' }}</span>
-                <UInput v-model="f[r.key]" type="number" inputmode="numeric" :aria-label="`${r.label}, nouvel objectif`" size="sm" class="w-full"><template #trailing><span class="text-xs text-muted">{{ r.unit }}</span></template></UInput>
-              </template>
-            </div>
-          </div>
-          <p class="text-xs text-muted">Estimation indicative (±10 % environ), pas un avis médical.</p>
-        </div>
+        <OnboardingResult v-else-if="estimate" v-model:goals="f" :estimate="estimate" :current="current" :work="a.work" :adjust-pct="a.adjust_pct" :busy="busy" @adjust="adjust" />
       </UCard>
 
       <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
