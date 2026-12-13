@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables/useToast'
+import { useLatestLoad } from '../composables/load'
 import { changed } from '../composables/revision'
 import { api, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmt, fmt1, fmtPortions, perLabel } from '../format'
@@ -17,7 +18,6 @@ const subs: TabsItem[] = [
 
 const recipes = ref<Recipe[]>([])
 const ingredients = ref<Ingredient[]>([])
-const error = ref('')
 // Confirmations are toasts: they go away by themselves.
 const toast = useToast()
 // undefined = closed, null = new
@@ -64,16 +64,15 @@ const created = ref<Ingredient | null>(null)
 // Name typed in the recipe editor's search, to prefill the new ingredient.
 const newName = ref('')
 
-async function load() {
-  try {
-    ;[recipes.value, ingredients.value] = await Promise.all([api.recipes(), api.ingredients()])
-    error.value = ''
+// Reloads after every save and when the tab comes back (recipes may come from the agent).
+const { error, reload: load } = useLatestLoad(
+  () => Promise.all([api.recipes(), api.ingredients()]),
+  ([r, i]) => {
+    recipes.value = r
+    ingredients.value = i
     loaded.value = true
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec du chargement.'
-  }
-}
-onMounted(load)
+  },
+)
 
 function cooked(d: Dish) {
   closeDetail()
@@ -102,7 +101,12 @@ async function onIngredientSaved(ing: Ingredient | null) {
   ingredientOpen.value = undefined
   newName.value = ''
   await load()
-  if (fromEditor && ing) created.value = ing
+  if (fromEditor && ing) {
+    // The reload may have been overtaken by a newer one still in flight: the editor needs the
+    // ingredient in its list now.
+    if (!ingredients.value.some((i) => i.id === ing.id)) ingredients.value = [...ingredients.value, ing]
+    created.value = ing
+  }
 }
 </script>
 

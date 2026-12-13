@@ -6,10 +6,11 @@ const metric = sessionRef('kcal')
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
-import { revision } from '../composables/revision'
+import { useLatestLoad } from '../composables/load'
+import { changed } from '../composables/revision'
 import { now } from '../composables/today'
 import { api, type DayTotal, type Expenditure, type WeightPoint } from '../api'
 import { useToast } from '@nuxt/ui/composables/useToast'
@@ -31,23 +32,8 @@ const span = computed<7 | 30>(() => (route.query.periode === '30' ? 30 : 7))
 const spans: TabsItem[] = [{ label: '7 jours', value: '7' }, { label: '30 jours', value: '30' }]
 const spanTab = computed({ get: () => String(span.value), set: (v) => void router.push({ path: '/historique', query: { periode: v } }) })
 const days = ref<DayTotal[]>([])
-const error = ref('')
 const showTable = ref(false)
 
-let latest = 0
-async function load() {
-  // Ignore responses overtaken by a newer request (e.g. 30 → 7 days while loading).
-  const req = ++latest
-  try {
-    const d = await api.range(addDays(now.value, -(span.value - 1)), now.value)
-    if (req !== latest) return
-    days.value = d
-    error.value = ''
-  } catch (e) {
-    if (req === latest) error.value = e instanceof Error ? e.message : 'Échec du chargement.'
-  }
-}
-watch([span, now, revision], load, { immediate: true })
 
 // Weight (#124): weigh-ins of the period with their trend, and the expenditure they reveal.
 const from = computed(() => addDays(now.value, -(span.value - 1)))
@@ -55,22 +41,23 @@ const weights = ref<WeightPoint[]>([])
 const exp = ref<Expenditure | null>(null)
 const weighing = ref(false)
 const toast = useToast()
-let latestW = 0
-async function loadWeights() {
-  const req = ++latestW
-  try {
-    const [w, e] = await Promise.all([api.weights(from.value, now.value), api.expenditure()])
-    if (req !== latestW) return
+const { error } = useLatestLoad(() => api.range(from.value, now.value), (d) => (days.value = d), [span, now])
+// Loaded on its own: the rest of the history stays usable when it fails, and a failure empties the
+// card (never weigh-ins of another period, nor a stale proposal that could still be applied).
+useLatestLoad(
+  () => {
+    const f = from.value
+    return Promise.all([api.weights(f, now.value).catch(() => []), api.expenditure().catch(() => null)])
+  },
+  ([w, e]) => {
     weights.value = w
     exp.value = e
-  } catch {
-    // The rest of the history stays usable; the weight card just stays empty.
-  }
-}
-watch([span, now, revision], loadWeights, { immediate: true })
+  },
+  [span, now],
+)
 function weighed() {
   weighing.value = false
-  loadWeights()
+  changed()
 }
 const signed = (v: number) => (v > 0 ? '+' : '') + fmt(v)
 // Apply the proposed personal adjustment (with the trend weight): only on the user's click.
@@ -90,7 +77,7 @@ async function applyProposal() {
       fat: e.fat,
     })
     toast.add({ title: `Objectif ajusté : ${fmt(e.kcal)} kcal`, icon: 'i-iconoir-check-circle', color: 'success' })
-    await Promise.all([load(), loadWeights()])
+    changed()
   } catch (e) {
     toast.add({ title: e instanceof Error ? e.message : 'Échec, réessaie.', color: 'error', icon: 'i-iconoir-warning-circle' })
   } finally {

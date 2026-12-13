@@ -249,6 +249,11 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
+/** Text to show for a failed call: the API's own message, or a generic one when it was not reached. */
+export function errorMessage(e: unknown, fallback = "Impossible de joindre l'API."): string {
+  return e instanceof ApiError ? e.message : fallback
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch('/api' + path, {
     method,
