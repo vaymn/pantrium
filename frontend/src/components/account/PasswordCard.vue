@@ -5,33 +5,27 @@ import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api } from '../../api'
 import { user } from '../../composables/session'
+import { useSubmit } from '../../composables/submit'
 
 // `forced`: after an admin reset, the temporary password must be replaced before anything else.
 const props = defineProps<{ forced?: boolean }>()
 const MIN = 10
 const toast = useToast()
 const f = ref({ current: '', next: '', confirm: '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit('Échec du changement.')
 const tooShort = computed(() => f.value.next.length > 0 && [...f.value.next].length < MIN)
 const mismatch = computed(() => f.value.confirm.length > 0 && f.value.confirm !== f.value.next)
 const ready = computed(() => f.value.current && [...f.value.next].length >= MIN && f.value.confirm === f.value.next)
 
 async function save() {
   if (!ready.value) return
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     await api.changePassword(f.value.current, f.value.next)
     f.value = { current: '', next: '', confirm: '' }
     // The app opens once the temporary password is replaced.
     if (user.value?.must_change_password) user.value = { ...user.value, must_change_password: false }
     toast.add({ title: 'Mot de passe changé', description: 'Tes autres appareils sont déconnectés.', icon: 'i-iconoir-check-circle', color: 'success' })
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec du changement.'
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

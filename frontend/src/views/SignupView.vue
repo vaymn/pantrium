@@ -4,12 +4,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type User } from '../api'
+import { useSubmit } from '../composables/submit'
 
 const emit = defineEmits<{ logged: [user: User] }>()
 const router = useRouter()
 const f = ref({ email: '', password: '', confirm: '', first_name: '', last_name: '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit('Création du compte impossible.')
 // Closed by the server (PANTRIUM_SIGNUP=false): say so instead of a form that cannot succeed.
 const closed = ref(false)
 onMounted(() => api.authConfig().then((c) => (closed.value = !c.signup)).catch(() => {}))
@@ -21,18 +21,12 @@ const ready = computed(() => f.value.email.trim() && [...f.value.password].lengt
 
 async function submit() {
   if (!ready.value) return
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     const { email, password, first_name, last_name } = f.value
     const u = await api.signup({ email: email.trim(), password, first_name: first_name.trim() || undefined, last_name: last_name.trim() || undefined })
     emit('logged', u)
     router.replace('/jour')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Création du compte impossible.'
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

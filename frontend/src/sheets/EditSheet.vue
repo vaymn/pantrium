@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Sheet from './Sheet.vue'
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 import { api, type Activity, type Meal } from '../api'
 import { SLOTS, r0, r1 } from '../format'
+import { useDeleteConfirm, useSubmit } from '../composables/submit'
 
 export type Editing = { kind: 'meal'; item: Meal } | { kind: 'activity'; item: Activity }
 
@@ -22,22 +23,10 @@ const f = reactive({
   minutes: !isMeal ? ((src as Activity).minutes ?? null) : null,
 })
 const slotItems = SLOTS.map(([value, label]) => ({ value, label }))
-const error = ref('')
-const busy = ref(false)
-const confirmDelete = ref(false)
+const { busy, error, run: submit } = useSubmit()
+const { armed: confirmDelete, confirm } = useDeleteConfirm()
 
-async function run(action: () => Promise<unknown>) {
-  busy.value = true
-  error.value = ''
-  try {
-    await action()
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
-}
+const run = (action: () => Promise<unknown>) => submit(action, () => emit('saved'))
 
 // v-model on a cleared number input yields '' (and +'' would be 0): treat it as missing.
 const isBlank = (v: unknown) => v === null || v === undefined || String(v).trim() === ''
@@ -63,14 +52,7 @@ function save() {
   }
 }
 
-function remove() {
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    setTimeout(() => (confirmDelete.value = false), 3000)
-    return
-  }
-  run(() => (isMeal ? api.deleteMeal(src.id) : api.deleteActivity(src.id)))
-}
+const remove = () => confirm(() => run(() => (isMeal ? api.deleteMeal(src.id) : api.deleteActivity(src.id))))
 </script>
 
 <template>

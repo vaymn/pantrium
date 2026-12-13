@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import Sheet from './Sheet.vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive } from 'vue'
 import { api } from '../api'
 import { fmt, r0 } from '../format'
 import { isBlank, num, valid } from '../numbers'
+import { useSubmit } from '../composables/submit'
 
 const emit = defineEmits<{ close: []; saved: []; questionnaire: [] }>()
 const f = reactive({ kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '', weight_kg: '' as number | '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit()
 
 onMounted(async () => {
   try {
@@ -31,16 +31,9 @@ async function save() {
     error.value = 'Les objectifs doivent être des nombres positifs.'
     return
   }
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     await api.updateGoals({ kcal, protein, carbs, fat, weight_kg })
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+  }, () => emit('saved'))
 }
 </script>
 

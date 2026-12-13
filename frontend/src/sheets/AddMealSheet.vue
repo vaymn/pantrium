@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { api, type Dish, type Slot } from '../api'
 import { fmt, fmt1, fmtPortions, slotNow, SLOTS } from '../format'
 import { num, valid } from '../numbers'
+import { useSubmit } from '../composables/submit'
 
 // `dish`: preselected when opened from a dish's Manger button.
 const props = defineProps<{ day: string; dishes: Dish[]; dish?: Dish | null }>()
@@ -16,8 +17,7 @@ const slotTouched = ref(false)
 const dish = ref<Dish | null>(null)
 const qty = ref(1)
 const f = reactive({ name: '', description: '', note: '', kcal: '' as number | '', protein: '' as number | '', carbs: '' as number | '', fat: '' as number | '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit()
 
 // Dishes usually eaten at this moment of the day first; the API already sorts by recent use.
 const available = computed(() => {
@@ -47,16 +47,10 @@ async function save() {
     if (!f.name.trim()) return void (error.value = 'Donne un nom au repas.')
     if (![kcal, protein, carbs, fat].every(valid)) return void (error.value = 'Renseigne kcal, protéines, glucides et lipides (nombres positifs).')
   }
-  busy.value = true
-  try {
+  await run(async () => {
     if (d) await api.eatDish(d.id, { day: props.day, slot: slot.value, portions: qty.value })
     else await api.createMeal({ day: props.day, slot: slot.value, name: f.name, description: f.description, kcal, protein, carbs, fat, note: f.note || null })
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+  }, () => emit('saved'))
 }
 </script>
 

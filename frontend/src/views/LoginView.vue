@@ -1,26 +1,20 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, type User } from '../api'
+import { useSubmit } from '../composables/submit'
 
 const emit = defineEmits<{ logged: [user: User] }>()
 const email = ref('')
 const password = ref('')
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit('Connexion impossible.')
 // The signup link shows only when accounts can be created (PANTRIUM_SIGNUP).
 const signup = ref(false)
 onMounted(() => api.authConfig().then((c) => (signup.value = c.signup)).catch(() => {}))
 
 async function submit() {
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     emit('logged', await api.login(email.value, password.value))
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Connexion impossible.'
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 
