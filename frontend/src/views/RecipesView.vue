@@ -101,7 +101,12 @@ async function onIngredientSaved(ing: Ingredient | null) {
   ingredientOpen.value = undefined
   newName.value = ''
   await load()
-  if (fromEditor && ing) created.value = ing
+  if (fromEditor && ing) {
+    // The reload may have been overtaken by a newer one still in flight: the editor needs the
+    // ingredient in its list now.
+    if (!ingredients.value.some((i) => i.id === ing.id)) ingredients.value = [...ingredients.value, ing]
+    created.value = ing
+  }
 }
 </script>
 

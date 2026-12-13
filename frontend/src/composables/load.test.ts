@@ -25,6 +25,7 @@ describe('useLatestLoad', () => {
     changed()
     await nextTick()
     expect(pending).toHaveLength(2)
+    expect(loading.value).toBe(true)
     pending[1].resolve(0) // the newer one first
     await flush()
     expect(loading.value).toBe(false)
@@ -42,8 +43,10 @@ describe('useLatestLoad', () => {
     const { error } = scope.run(() => useLatestLoad(fetch, (v) => applied.push(v), [src]))!
     src.value = 2
     await nextTick()
-    pending[0].reject(new ApiError(500, 'ancienne')) // stale failure: not shown
     pending[1].reject(new TypeError('Failed to fetch'))
+    await flush()
+    expect(error.value).toBe("Impossible de joindre l'API.")
+    pending[0].reject(new ApiError(500, 'ancienne')) // stale failure, settled last: not shown
     await flush()
     expect(error.value).toBe("Impossible de joindre l'API.")
     changed()

@@ -41,20 +41,17 @@ const weights = ref<WeightPoint[]>([])
 const exp = ref<Expenditure | null>(null)
 const weighing = ref(false)
 const toast = useToast()
-// One load for the whole view. Weight data failing leaves the rest usable: its card just stays empty.
-const { error } = useLatestLoad(
+const { error } = useLatestLoad(() => api.range(from.value, now.value), (d) => (days.value = d), [span, now])
+// Loaded on its own: the rest of the history stays usable when it fails, and a failure empties the
+// card (never weigh-ins of another period, nor a stale proposal that could still be applied).
+useLatestLoad(
   () => {
     const f = from.value
-    return Promise.all([
-      api.range(f, now.value),
-      api.weights(f, now.value).catch(() => null),
-      api.expenditure().catch(() => null),
-    ])
+    return Promise.all([api.weights(f, now.value).catch(() => []), api.expenditure().catch(() => null)])
   },
-  ([d, w, e]) => {
-    days.value = d
-    if (w) weights.value = w
-    if (e) exp.value = e
+  ([w, e]) => {
+    weights.value = w
+    exp.value = e
   },
   [span, now],
 )
