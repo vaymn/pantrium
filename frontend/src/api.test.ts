@@ -5,7 +5,10 @@ const respond = (status: number, body: unknown) =>
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })))
 
 describe('api errors', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setMustChangePasswordHandler(() => {})
+  })
 
   it('reports a forced password change once, centrally, and keeps the body', async () => {
     const handler = vi.fn()
@@ -17,6 +20,8 @@ describe('api errors', () => {
     expect(handler).toHaveBeenCalledOnce()
     respond(403, { error: 'interdit' }) // another 403: not a password change
     await api.goals().catch(() => {})
+    respond(400, { error: 'mot de passe actuel incorrect' }) // the password form's own errors
+    await api.changePassword('a', 'b').catch(() => {})
     expect(handler).toHaveBeenCalledOnce()
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkStep, fromAnswers, newDraft, stepOf, toAnswers, type Draft } from './onboarding'
+import { checkStep, fromAnswers, newDraft, paces, stepOf, toAnswers, type Draft } from './onboarding'
 
 const draft = (over: Partial<Draft> = {}): Draft => ({ ...newDraft(), birth_year: 1990, height_cm: 175, weight_kg: 75, ...over })
 
@@ -8,6 +8,13 @@ describe('onboarding', () => {
     const ans = toAnswers(draft({ sports: [{ kind: 'running', sessions_per_week: 2, minutes: 45 }] }), 2026)
     expect(ans).toMatchObject({ birth_year: 1990, height_cm: 175, weight_kg: 75, body_fat_pct: null, sports: [], pace_kg_week: 0 })
     expect(fromAnswers(ans as Exclude<typeof ans, string>)).toMatchObject({ body_fat_pct: '', birth_year: 1990 })
+  })
+
+  it('keeps the pace only when the aim changes the weight', () => {
+    expect(toAnswers(draft({ aim: 'lose', pace_kg_week: 0.75 }), 2026)).toMatchObject({ pace_kg_week: 0.75 })
+    expect(toAnswers(draft({ aim: 'maintain', pace_kg_week: 0.75 }), 2026)).toMatchObject({ pace_kg_week: 0 })
+    expect(paces('gain')).toEqual([0.1, 0.25, 0.4])
+    expect(paces('lose')).toContain(0.5)
   })
 
   it('sends each missing answer back to its step', () => {
