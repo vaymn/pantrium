@@ -3,8 +3,9 @@ import { errorMessage } from '../api'
 
 /**
  * Busy flag and error message of a form. `run(action, done?)` ignores a second submit while one
- * is in flight, shows the API's message (or `fallback` when it was not reached) and calls `done`
- * with the result on success. Resolves to whether it succeeded.
+ * is in flight (every button of the form shares the flag), then calls `done` with the result.
+ * A failure of either shows the API's message, or `fallback` for anything else (API not reached,
+ * a bug). Resolves to whether it succeeded.
  */
 export function useSubmit(fallback = 'Échec, réessaie.') {
   const busy = ref(false)
@@ -29,7 +30,8 @@ export function useSubmit(fallback = 'Échec, réessaie.') {
 
 /**
  * Two-click delete: the first click arms the button ("Confirmer") for `ms`, the second runs the
- * action. The button stays armed while the action runs; the timer never outlives the component.
+ * action. The button stays armed while the action runs and disarms after it, failed or not (a
+ * retry asks again); the timer never outlives the component.
  */
 export function useDeleteConfirm(ms = 3000) {
   const armed = ref(false)

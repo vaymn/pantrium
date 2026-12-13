@@ -46,7 +46,6 @@ async function duplicate() {
   copying.value = true
   error.value = ''
   try {
-    error.value = ''
     emit('duplicated', await api.duplicateRecipe(props.recipe.id))
   } catch (e) {
     error.value = errorMessage(e, 'Échec, réessaie.')

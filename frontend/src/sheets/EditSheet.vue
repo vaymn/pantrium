@@ -52,10 +52,7 @@ function save() {
   }
 }
 
-const remove = () => confirm(doRemove)
-function doRemove() {
-  return run(() => (isMeal ? api.deleteMeal(src.id) : api.deleteActivity(src.id)))
-}
+const remove = () => confirm(() => run(() => (isMeal ? api.deleteMeal(src.id) : api.deleteActivity(src.id))))
 </script>
 
 <template>

@@ -10,12 +10,16 @@ describe('useSubmit', () => {
     const done = vi.fn()
     const first = run(() => new Promise<void>((r) => (release = r)), done)
     expect(busy.value).toBe(true)
-    expect(await run(async () => 1)).toBe(false) // second submit while busy
+    const second = vi.fn(async () => 1)
+    expect(await run(second)).toBe(false) // second submit while busy: not run, no error
+    expect(second).not.toHaveBeenCalled()
+    expect(error.value).toBe('')
     release()
     expect(await first).toBe(true)
     expect(done).toHaveBeenCalledOnce()
     expect(busy.value).toBe(false)
-    expect(await run(() => Promise.reject(new ApiError(422, 'kcal invalide')))).toBe(false)
+    expect(await run(() => Promise.reject(new ApiError(422, 'kcal invalide')), done)).toBe(false)
+    expect(done).toHaveBeenCalledOnce() // not called on failure
     expect(error.value).toBe('kcal invalide')
     await run(() => Promise.reject(new TypeError('Failed to fetch')))
     expect(error.value).toBe('Échec, réessaie.')
@@ -54,9 +58,16 @@ describe('useDeleteConfirm', () => {
     expect(armed.value).toBe(false)
   })
 
-  it('clears its timer when the component goes away', () => {
+  it('disarms after a failed delete', async () => {
+    const { armed, confirm } = useDeleteConfirm(3000)
+    await confirm(() => {})
+    await expect(confirm(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom')
+    expect(armed.value).toBe(false)
+  })
+
+  it('clears its timer when the component goes away', async () => {
     const scope = effectScope()
-    scope.run(() => useDeleteConfirm(3000))!.confirm(() => {})
+    await scope.run(() => useDeleteConfirm(3000))!.confirm(() => {})
     expect(vi.getTimerCount()).toBe(1)
     scope.stop()
     expect(vi.getTimerCount()).toBe(0)
