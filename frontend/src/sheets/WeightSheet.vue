@@ -1,30 +1,23 @@
 <script setup lang="ts">
 // A weigh-in: one per day, a second one replaces it.
 import Sheet from './Sheet.vue'
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 import { api } from '../api'
 import { num } from '../numbers'
+import { useSubmit } from '../composables/submit'
 
 const props = defineProps<{ day: string; kg?: number | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const f = reactive({ day: props.day, kg: (props.kg ?? '') as number | '', note: '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit()
 
 async function save() {
   const kg = num(f.kg)
   if (!(kg >= 20 && kg <= 400)) return void (error.value = 'Indique ton poids en kg.')
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     await api.logWeight({ day: f.day, kg, note: f.note.trim() || null })
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+  }, () => emit('saved'))
 }
 </script>
 

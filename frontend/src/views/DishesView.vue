@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The Plats tab: every dish, its stock managed here. A meal eaten from here is for today.
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { api, type Dish } from '../api'
 import DishList from '../components/DishList.vue'
-import { changed, revision } from '../composables/revision'
+import { useLatestLoad } from '../composables/load'
+import { changed } from '../composables/revision'
 import { useSheet } from '../composables/sheets'
 import { resetTab } from '../composables/tabs'
 import { now } from '../composables/today'
@@ -11,16 +12,7 @@ import AddMealSheet from '../sheets/AddMealSheet.vue'
 import DishSheet from '../sheets/DishSheet.vue'
 
 const dishes = ref<Dish[]>([])
-const error = ref('')
-async function load() {
-  try {
-    dishes.value = await api.dishes()
-    error.value = ''
-  } catch {
-    error.value = "Impossible de joindre l'API."
-  }
-}
-watch(revision, load, { immediate: true })
+const { error } = useLatestLoad(api.dishes, (d) => (dishes.value = d))
 
 // undefined = closed, null = new dish
 const dishOpen = useSheet<Dish | null | undefined>(undefined)

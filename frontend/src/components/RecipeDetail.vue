@@ -5,8 +5,9 @@ import CookingMode from '../components/CookingMode.vue'
 import Sheet from '../sheets/Sheet.vue'
 import { forgetCooking } from '../cooking'
 import { computed, ref, watch } from 'vue'
-import { api, type Dish, type Ingredient, type Recipe } from '../api'
+import { api, errorMessage, type Dish, type Ingredient, type Recipe } from '../api'
 import { fmt, fmt1, fmtPortions, fmtQty } from '../format'
+import { useSubmit } from '../composables/submit'
 
 const props = defineProps<{ recipe: Recipe; ingredients: Ingredient[] }>()
 const emit = defineEmits<{ close: []; edit: []; cooked: [dish: Dish]; duplicated: [copy: Recipe] }>()
@@ -38,8 +39,7 @@ const step = (by: number) => {
   portions.value = Math.max(0.5, Math.round((p + by) * 2) / 2)
 }
 
-const busy = ref(false)
-const error = ref('')
+const { busy, error, run } = useSubmit()
 const copying = ref(false)
 async function duplicate() {
   if (busy.value || copying.value) return
@@ -48,7 +48,7 @@ async function duplicate() {
   try {
     emit('duplicated', await api.duplicateRecipe(props.recipe.id))
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
+    error.value = errorMessage(e, 'Échec, réessaie.')
   } finally {
     copying.value = false
   }
@@ -57,18 +57,12 @@ async function cook() {
   // Enter in the portions field submits too: guard against a second cook and an empty recipe.
   if (busy.value || copying.value || !props.recipe.items.length) return
   if (!valid.value) return void (error.value = 'Le nombre de portions doit être positif, par demi-portion.')
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     const p = portions.value as number
     const dish = await api.cookRecipe(props.recipe.id, { scale: p / props.recipe.portions, portions: p })
     forgetCooking(props.recipe.id)
     emit('cooked', dish)
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 

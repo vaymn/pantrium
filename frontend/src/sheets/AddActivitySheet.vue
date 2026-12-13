@@ -1,31 +1,24 @@
 <script setup lang="ts">
 import Sheet from './Sheet.vue'
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 import { api } from '../api'
 import { isBlank, num, valid } from '../numbers'
+import { useSubmit } from '../composables/submit'
 
 const props = defineProps<{ day: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const f = reactive({ name: '', minutes: '' as number | '', kcal: '' as number | '', note: '' })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit()
 
 async function save() {
   const kcal = num(f.kcal)
   const minutes = isBlank(f.minutes) ? null : num(f.minutes)
   if (!f.name.trim()) return void (error.value = "Donne un nom à l'activité.")
   if (!valid(kcal) || (minutes !== null && !valid(minutes))) return void (error.value = 'La dépense et la durée doivent être des nombres positifs.')
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     await api.createActivity({ day: props.day, name: f.name, minutes, kcal, note: f.note || null })
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
+  }, () => emit('saved'))
 }
 </script>
 

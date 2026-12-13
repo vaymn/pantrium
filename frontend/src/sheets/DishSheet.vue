@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Sheet from './Sheet.vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive } from 'vue'
 import { api, type Dish, type DishKind, type Slot } from '../api'
 import { fmt, fmt1, r1, SLOTS } from '../format'
+import { useDeleteConfirm, useSubmit } from '../composables/submit'
 
 const props = defineProps<{ dish: Dish | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -32,9 +33,8 @@ const kindItems = [
   { value: 'recurring', label: 'Récurrent', description: 'Je le refais souvent, pas de compteur' },
 ]
 const forItems = [{ value: 'total', label: 'Tout le plat' }, { value: 'portion', label: 'Une portion' }]
-const error = ref('')
-const busy = ref(false)
-const confirmDelete = ref(false)
+const { busy, error, run: submit } = useSubmit()
+const { armed: confirmDelete, confirm } = useDeleteConfirm()
 
 const batch = computed(() => f.kind === 'batch')
 // New batch dishes are entered for the whole pot by default; edits are always per portion.
@@ -52,18 +52,7 @@ const perPortion = computed(() => {
     : ''
 })
 
-async function run(action: () => Promise<unknown>) {
-  busy.value = true
-  error.value = ''
-  try {
-    await action()
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
-}
+const run = (action: () => Promise<unknown>) => submit(action, () => emit('saved'))
 
 function save() {
   const [kcal, protein, carbs, fat] = [f.kcal, f.protein, f.carbs, f.fat].map(num)
@@ -111,12 +100,7 @@ function save() {
 
 function remove() {
   if (!editing) return
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    setTimeout(() => (confirmDelete.value = false), 3000)
-    return
-  }
-  run(() => api.deleteDish(editing.id))
+  return confirm(() => run(() => api.deleteDish(editing.id)))
 }
 </script>
 

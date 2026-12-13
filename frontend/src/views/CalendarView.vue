@@ -4,7 +4,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, ref, watch } from 'vue'
-import { revision } from '../composables/revision'
+import { useLatestLoad } from '../composables/load'
 import { now } from '../composables/today'
 import { api, type DayTotal } from '../api'
 import { fmt, fmt1, iso, parse } from '../format'
@@ -23,7 +23,6 @@ const month = computed({
   set: (m: string) => void router.push(m === now.value.slice(0, 7) ? '/calendrier' : `/calendrier/${m}`),
 })
 const days = ref<DayTotal[]>([])
-const error = ref('')
 const selected = ref<string | null>(null)
 
 const first = computed(() => parse(`${month.value}-01`))
@@ -39,19 +38,7 @@ function shift(n: number) {
   month.value = iso(d).slice(0, 7)
 }
 
-let latest = 0
-async function load() {
-  const req = ++latest
-  try {
-    const d = await api.range(iso(first.value), iso(last.value))
-    if (req !== latest) return
-    days.value = d
-    error.value = ''
-  } catch (e) {
-    if (req === latest) error.value = e instanceof Error ? e.message : 'Échec du chargement.'
-  }
-}
-watch([month, revision], load, { immediate: true })
+const { error } = useLatestLoad(() => api.range(iso(first.value), iso(last.value)), (d) => (days.value = d), [month])
 watch(month, () => (selected.value = null))
 // Selection only exists on phones.
 watch(wide, () => (selected.value = null))
