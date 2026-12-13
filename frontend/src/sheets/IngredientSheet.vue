@@ -5,6 +5,7 @@ import IngredientPicker from '../components/IngredientPicker.vue'
 import { api, type Food, type Ingredient, type Unit } from '../api'
 import { fmt1 } from '../format'
 import { num, valid } from '../numbers'
+import { useDeleteConfirm, useSubmit } from '../composables/submit'
 
 // `name`: prefill of a new ingredient (typed in the recipe editor).
 const props = defineProps<{ ingredient: Ingredient | null; name?: string }>()
@@ -44,21 +45,10 @@ function pickFood(fd: Food) {
 }
 const refresh = () => ing && run(() => api.refreshIngredientFromFood(ing.id))
 const edited = () => (fromFood.value = false)
-const error = ref('')
-const busy = ref(false)
-const confirmDelete = ref(false)
+const { busy, error, run: submit } = useSubmit()
+const { armed: confirmDelete, confirm } = useDeleteConfirm()
 
-async function run(action: () => Promise<Ingredient | null>) {
-  busy.value = true
-  error.value = ''
-  try {
-    emit('saved', await action())
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
-}
+const run = (action: () => Promise<Ingredient | null>) => submit(action, (r) => emit('saved', r))
 
 function save() {
   const [kcal, protein, carbs, fat] = [f.kcal, f.protein, f.carbs, f.fat].map(num)
@@ -78,15 +68,12 @@ function save() {
 
 function remove() {
   if (!ing) return
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    setTimeout(() => (confirmDelete.value = false), 3000)
-    return
-  }
-  run(async () => {
-    await api.deleteIngredient(ing.id)
-    return null
-  })
+  return confirm(() =>
+    run(async () => {
+      await api.deleteIngredient(ing.id)
+      return null
+    }),
+  )
 }
 </script>
 

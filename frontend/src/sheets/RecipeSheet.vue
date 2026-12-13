@@ -5,6 +5,7 @@ import IngredientPicker from '../components/IngredientPicker.vue'
 import { api, type Food, type Ingredient, type Recipe, type Slot, type Unit } from '../api'
 import { fmt, fmt1, fmtQty, SLOTS, unitLabel } from '../format'
 import { num } from '../numbers'
+import { useDeleteConfirm, useSubmit } from '../composables/submit'
 
 // Quantities converted from grams can be long decimals: edit them to the hundredth.
 const round2 = (q: number) => Math.round(q * 100) / 100
@@ -74,9 +75,8 @@ const slotModel = computed({
   get: () => f.default_slot || 'none',
   set: (v: string) => (f.default_slot = v === 'none' ? '' : (v as Slot)),
 })
-const error = ref('')
-const busy = ref(false)
-const confirmDelete = ref(false)
+const { busy, error, run: submit } = useSubmit()
+const { armed: confirmDelete, confirm } = useDeleteConfirm()
 
 // Reference food lines count as ingredients with the food's values for the chosen unit.
 const pieceUnits = [
@@ -163,18 +163,7 @@ watch(
   },
 )
 
-async function run(action: () => Promise<unknown>) {
-  busy.value = true
-  error.value = ''
-  try {
-    await action()
-    emit('saved')
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Échec, réessaie.'
-  } finally {
-    busy.value = false
-  }
-}
+const run = (action: () => Promise<unknown>) => submit(action, () => emit('saved'))
 
 function save() {
   if (!f.name.trim()) return void (error.value = 'Donne un nom à la recette.')
@@ -238,12 +227,7 @@ function save() {
 
 function remove() {
   if (!rec) return
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    setTimeout(() => (confirmDelete.value = false), 3000)
-    return
-  }
-  run(() => api.deleteRecipe(rec.id))
+  return confirm(() => run(() => api.deleteRecipe(rec.id)))
 }
 </script>
 

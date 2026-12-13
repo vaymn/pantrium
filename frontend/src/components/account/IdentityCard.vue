@@ -4,26 +4,20 @@ import { ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api } from '../../api'
 import { user } from '../../composables/session'
+import { useSubmit } from '../../composables/submit'
 
 const toast = useToast()
 const f = ref({ first_name: '', last_name: '' })
 // Follows the session user (loaded later, or changed elsewhere).
 watch(user, (u) => (f.value = { first_name: u?.first_name ?? '', last_name: u?.last_name ?? '' }), { immediate: true })
-const error = ref('')
-const busy = ref(false)
+const { busy, error, run } = useSubmit("Échec de l'enregistrement.")
 
 async function save() {
-  busy.value = true
-  error.value = ''
-  try {
+  await run(async () => {
     // Empty clears (the server trims).
     user.value = await api.updateMe({ first_name: f.value.first_name, last_name: f.value.last_name })
     toast.add({ title: 'Nom enregistré', icon: 'i-iconoir-check-circle', color: 'success' })
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 
