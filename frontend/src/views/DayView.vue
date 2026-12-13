@@ -8,13 +8,14 @@ const cache: { user?: string; day?: string; summary?: Summary; week?: Total[]; d
 <script setup lang="ts">
 // The day view: totals against the goals, meals by slot, activities, dishes to eat from and the
 // week chart. `/jour` follows today across midnight, `/jour/<date>` stays on that day.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type DaySummary, type DayTotal, type Dish } from '../api'
 import WeekChart from '../charts/WeekChart.vue'
 import DishList from '../components/DishList.vue'
 import SummaryCard from '../components/SummaryCard.vue'
-import { changed, revision } from '../composables/revision'
+import { useLatestLoad } from '../composables/load'
+import { changed } from '../composables/revision'
 import { user } from '../composables/session'
 import { useSheet } from '../composables/sheets'
 import { now } from '../composables/today'
@@ -37,24 +38,21 @@ const fresh = mine && cache.day === day.value
 const summary = ref<DaySummary | null>((fresh && cache.summary) || null)
 const week = ref<DayTotal[]>((fresh && cache.week) || [])
 const dishes = ref<Dish[]>((mine && cache.dishes) || [])
-const error = ref('')
-
-async function load() {
-  const d = day.value
-  try {
-    const [s, w, ds] = await Promise.all([api.day(d), api.range(addDays(d, -6), d), api.dishes()])
-    if (d !== day.value) return
+// A new day, or a save anywhere (or the tab coming back: entries may come from the agent).
+// Only the latest response is shown (and cached), even when two saves follow each other.
+const { error } = useLatestLoad(
+  () => {
+    const d = day.value
+    return Promise.all([api.day(d), api.range(addDays(d, -6), d), api.dishes(), d] as const)
+  },
+  ([s, w, ds, d]) => {
     summary.value = s
     week.value = w
     dishes.value = ds
     Object.assign(cache, { user: user.value?.id, day: d, summary: s, week: w, dishes: ds })
-    error.value = ''
-  } catch {
-    if (d === day.value) error.value = "Impossible de joindre l'API."
-  }
-}
-// A new day, or a save anywhere (or the tab coming back: entries may come from the agent).
-watch([day, revision], load, { immediate: true })
+  },
+  [day],
+)
 
 const title = computed(() => {
   const t = now.value
