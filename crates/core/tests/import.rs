@@ -2,8 +2,8 @@ use pantrium_core::import::{
     import_recipe, ImportIngredient, ImportRecipe, ImportStep, ImportStepDetail,
     ImportStepIngredient,
 };
-use pantrium_core::ingredients::{self, normalize_name, NewIngredient, Unit};
-use pantrium_core::{recipes, users, Error};
+use pantrium_core::own_foods::{self, normalize_name, NewOwnFood, Unit};
+use pantrium_core::{foods, recipes, users, Error};
 use sqlx::PgPool;
 
 fn known(name: &str, quantity: f64) -> ImportIngredient {
@@ -13,6 +13,7 @@ fn known(name: &str, quantity: f64) -> ImportIngredient {
         quantity,
         food_id: None,
         piece_grams: None,
+        own_food_id: None,
         kcal: None,
         protein: None,
         carbs: None,
@@ -76,14 +77,20 @@ fn names_are_normalized() {
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
-async fn import_reuses_creates_and_links(pool: PgPool) {
+async fn import_copies_sources_and_estimates(pool: PgPool) {
+    foods::load(
+        &pool,
+        "# source: Test\n3\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n",
+    )
+    .await
+    .unwrap();
     let u = users::ensure_user(&pool, "moi").await.unwrap();
     let other = users::ensure_user(&pool, "autre").await.unwrap();
-    let lentils = ingredients::create(
+    let lentils = own_foods::create(
         &pool,
         u,
-        NewIngredient {
-            name: "Lentilles corail".into(),
+        NewOwnFood {
+            name: "Lentilles corail bio".into(),
             kcal: 340.0,
             protein: 24.0,
             carbs: 50.0,
@@ -93,11 +100,10 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
     )
     .await
     .unwrap();
-    // Another user's ingredient of the same name is not reused.
-    ingredients::create(
+    let theirs = own_foods::create(
         &pool,
         other,
-        NewIngredient {
+        NewOwnFood {
             name: "Oignon".into(),
             kcal: 1.0,
             protein: 0.0,
@@ -111,7 +117,10 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
 
     let ings = || {
         vec![
-            known("lentilles CORAIL", 300.0),
+            ImportIngredient {
+                own_food_id: Some(lentils.id),
+                ..known("Lentilles corail", 300.0)
+            },
             new("Oignon", 220.0, [40.0, 1.1, 9.0, 0.1]),
         ]
     };
@@ -119,87 +128,69 @@ async fn import_reuses_creates_and_links(pool: PgPool) {
     let dry = import_recipe(&pool, u, dahl(ings(), true)).await.unwrap();
     assert!(dry.dry_run);
     assert_eq!(dry.recipe.total.kcal, 1108.0);
-    assert_eq!(dry.created.len(), 1);
+    assert_eq!(dry.estimated, ["Oignon"]);
     assert!(recipes::list(&pool, u).await.unwrap().is_empty());
-    assert_eq!(ingredients::list(&pool, u).await.unwrap().len(), 1);
 
     let r = import_recipe(&pool, u, dahl(ings(), false)).await.unwrap();
     assert!(!r.dry_run);
-    assert_eq!(
-        (
-            r.reused.len(),
-            r.reused[0].ingredient.id,
-            r.reused[0].given.as_str()
-        ),
-        (1, lentils.id, "lentilles CORAIL")
-    );
-    assert_eq!(
-        r.created
-            .iter()
-            .map(|i| i.name.as_str())
-            .collect::<Vec<_>>(),
-        ["Oignon"]
-    );
     let saved = recipes::get(&pool, u, r.recipe.id).await.unwrap();
     assert_eq!(saved.total.kcal, 1108.0);
     assert_eq!(saved.description, "Source : carnet");
-    assert_eq!(saved.steps.len(), 2);
+    // Lines keep the names of the import; the own food is the origin.
+    assert_eq!(saved.items[0].name, "Lentilles corail");
+    assert_eq!(
+        saved.items[0].own_food.as_ref().map(|f| f.id),
+        Some(lentils.id)
+    );
     assert_eq!(
         saved.steps[1]
             .items
             .iter()
-            .map(|i| (i.ingredient.as_str(), i.quantity))
+            .map(|i| (i.name.as_str(), i.quantity))
             .collect::<Vec<_>>(),
         [("Oignon", None), ("Lentilles corail", Some(100.0))]
     );
+    // Importing creates no own food.
+    assert_eq!(own_foods::list(&pool, u).await.unwrap().len(), 1);
 
-    // "oeuf" finds an existing "Œuf".
-    let oeuf = ingredients::create(
-        &pool,
-        u,
-        NewIngredient {
-            name: "Œuf".into(),
+    // A reference food by piece; someone else's own food is refused.
+    let mut omelette = dahl(
+        vec![ImportIngredient {
             unit: Unit::Piece,
-            kcal: 87.0,
-            protein: 7.5,
-            carbs: 0.4,
-            fat: 6.0,
-        },
-    )
-    .await
-    .unwrap();
-    // An existing ingredient keeps its unit: grams for eggs counted by piece are refused, saying how.
-    let mut omelette = dahl(vec![known("oeuf", 120.0)], true);
+            food_id: Some(3),
+            piece_grams: Some(50.0),
+            ..known("Œufs", 3.0)
+        }],
+        false,
+    );
     omelette.steps.clear();
-    match import_recipe(&pool, u, omelette.clone()).await {
-        Err(Error::Validation(m)) => assert!(m.contains("counted by piece"), "{m}"),
-        other => panic!("expected a unit error, got {other:?}"),
+    let o = import_recipe(&pool, u, omelette.clone()).await.unwrap();
+    assert!(o.estimated.is_empty());
+    assert_eq!(
+        (o.recipe.items[0].unit, o.recipe.total.kcal),
+        (Unit::Piece, 210.0)
+    );
+    omelette.ingredients[0] = ImportIngredient {
+        own_food_id: Some(theirs.id),
+        ..known("Oignon", 100.0)
+    };
+    match import_recipe(&pool, u, omelette).await {
+        Err(Error::Validation(m)) => assert!(m.contains("unknown own food"), "{m}"),
+        other => panic!("expected a refusal, got {other:?}"),
     }
-    omelette.ingredients[0].unit = Unit::Piece;
-    omelette.ingredients[0].quantity = 3.0;
-    let o = import_recipe(&pool, u, omelette).await.unwrap();
-    assert_eq!((o.created.len(), o.reused[0].ingredient.id), (0, oeuf.id));
-    assert_eq!(o.recipe.total.kcal, 261.0);
-    assert_eq!(o.recipe.items[0].unit, Unit::Piece);
-
-    // A second import reuses both, including the one created just before.
-    let again = import_recipe(&pool, u, dahl(ings(), false)).await.unwrap();
-    assert!(again.created.is_empty());
-    assert_eq!(again.reused.len(), 2);
-    assert_eq!(ingredients::list(&pool, u).await.unwrap().len(), 3);
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn a_failing_import_creates_nothing(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
     let cases = [
-        // Missing macros for a new ingredient, after a valid new one.
+        // No source and no values, after a valid line.
         (
             vec![
                 new("Oignon", 220.0, [40.0, 1.1, 9.0, 0.1]),
                 known("Lentilles corail", 300.0),
             ],
-            "Lentilles corail\" is a new ingredient",
+            "\"Lentilles corail\": give a food_id",
         ),
         // Impossible macros.
         (
@@ -207,9 +198,9 @@ async fn a_failing_import_creates_nothing(pool: PgPool) {
                 new("Oignon", 220.0, [40.0, 1.1, 9.0, 0.1]),
                 new("Lentilles corail", 300.0, [340.0, 120.0, 0.0, 0.0]),
             ],
-            "\"Lentilles corail\":",
+            "item 2: protein",
         ),
-        // Bad quantity: the recipe fails after the ingredients were inserted.
+        // Bad quantity.
         (
             vec![
                 new("Oignon", 0.0, [40.0, 1.1, 9.0, 0.1]),
@@ -236,10 +227,6 @@ async fn a_failing_import_creates_nothing(pool: PgPool) {
             Err(Error::Validation(m)) => assert!(m.contains(why), "{m} should say {why}"),
             other => panic!("expected a validation error ({why}), got {other:?}"),
         }
-        assert!(
-            ingredients::list(&pool, u).await.unwrap().is_empty(),
-            "{why}"
-        );
         assert!(recipes::list(&pool, u).await.unwrap().is_empty(), "{why}");
     }
 }

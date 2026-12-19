@@ -10,8 +10,8 @@ import { fmtPortions } from '../format'
 const props = defineProps<{
   recipe: Recipe
   portions: number
-  /** Display quantity of an ingredient for the chosen portions; null = the whole quantity. */
-  qty: (ingredientId: string, quantity: number | null) => string
+  /** Display quantity of a line for the chosen portions; null = the whole quantity. */
+  qty: (itemId: string, quantity: number | null) => string
   canCook: boolean
   busy: boolean
   /** Error of the last cook attempt, shown on the last page. */
@@ -26,7 +26,7 @@ const at = ref(-1)
 const checked = reactive<Record<number, boolean>>({})
 const key = cookingKey(props.recipe.id)
 // Saved progress only applies to the same steps and ingredients.
-const signature = JSON.stringify([props.recipe.items.map((i) => i.ingredient_id), steps.value.map((s) => s.text)])
+const signature = JSON.stringify([props.recipe.items.map((i) => i.id), steps.value.map((s) => s.text)])
 try {
   const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
   if (saved?.sig === signature) {
@@ -112,8 +112,8 @@ onBeforeUnmount(() => {
         <section v-if="at < 0" class="flex flex-col gap-1">
           <label v-for="(it, n) in recipe.items" :key="n" class="cookcheck">
             <UCheckbox v-model="checked[n]" />
-            <span :class="{ 'line-through text-muted': checked[n] }">{{ it.ingredient }}</span>
-            <b class="num">{{ qty(it.ingredient_id, it.quantity) }}</b>
+            <span :class="{ 'line-through text-muted': checked[n] }">{{ it.name }}</span>
+            <b class="num">{{ qty(it.id, it.quantity) }}</b>
           </label>
           <p v-if="!recipe.items.length" class="text-muted">Aucun ingrédient.</p>
         </section>
@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
           <p ref="content" tabindex="-1" class="cookstep outline-none" :aria-label="`${label} : ${steps[at]!.text}`">{{ steps[at]!.text }}</p>
           <ul v-if="steps[at]!.items.length" class="flex flex-col gap-1 text-lg">
             <li v-for="(i, k) in steps[at]!.items" :key="k" class="qtyrow">
-              <span>{{ i.ingredient }}</span><b class="num">{{ qty(i.ingredient_id, i.quantity) }}</b>
+              <span>{{ i.name }}</span><b class="num">{{ qty(i.item_id, i.quantity) }}</b>
             </li>
           </ul>
         </section>

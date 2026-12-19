@@ -21,6 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/recipes/{id}/cook", post(cook_recipe))
         .route("/recipes/{id}/duplicate", post(duplicate_recipe))
+        .route("/recipes/{id}/items/{item}/refresh", post(refresh_item))
 }
 
 async fn list_recipes(
@@ -28,6 +29,16 @@ async fn list_recipes(
     AuthUser(user): AuthUser,
 ) -> ApiResult<Vec<recipes::Recipe>> {
     Ok(Json(recipes::list(&s.pool, user.id).await?))
+}
+
+async fn refresh_item(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path((id, item)): Path<(Uuid, Uuid)>,
+) -> ApiResult<recipes::Recipe> {
+    Ok(Json(
+        recipes::refresh_item(&s.pool, user.id, id, item).await?,
+    ))
 }
 
 /// Body of `POST /recipes/{id}/duplicate`.

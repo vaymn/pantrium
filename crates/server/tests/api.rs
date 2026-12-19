@@ -152,21 +152,24 @@ async fn validation_errors_are_422(pool: PgPool) {
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    // A taken ingredient name is a conflict (#166).
+    // A taken own food name is a conflict (#166).
     let riz = json!({ "name": "Riz", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 });
     assert_eq!(
-        call(&app, "POST", "/ingredients", Some(riz)).await.0,
+        call(&app, "POST", "/foods/mine", Some(riz)).await.0,
         StatusCode::CREATED
     );
     let (st, body) = call(
         &app,
         "POST",
-        "/ingredients",
+        "/foods/mine",
         Some(json!({ "name": "RÎZ", "kcal": 1, "protein": 0, "carbs": 0, "fat": 0 })),
     )
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
-    assert!(body["error"].as_str().unwrap().contains("already exists"));
+    assert!(body["error"]
+        .as_str()
+        .unwrap()
+        .contains("already has this name"));
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
@@ -398,12 +401,14 @@ async fn forged_forwarded_for_does_not_bypass_throttling(pool: PgPool) {
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn recipe_flow(pool: PgPool) {
     let t = app(pool).await;
-    let (st, oeuf) = call(&t, "POST", "/ingredients", Some(json!({ "name": "Œuf", "unit": "piece", "kcal": 87, "protein": 7.5, "carbs": 0.42, "fat": 6 }))).await;
+    let (st, oeuf) = call(&t, "POST", "/foods/mine", Some(json!({ "name": "Œuf", "unit": "piece", "kcal": 87, "protein": 7.5, "carbs": 0.42, "fat": 6 }))).await;
     assert_eq!(st, StatusCode::CREATED);
-    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "ingredient_id": oeuf["id"], "quantity": 3 }], "steps": ["Battre", "Cuire"] });
+    let r = json!({ "name": "Omelette", "portions": 1, "items": [{ "own_food_id": oeuf["id"], "quantity": 3 }], "steps": ["Battre", "Cuire"] });
     let (st, recipe) = call(&t, "POST", "/recipes", Some(r)).await;
     assert_eq!(st, StatusCode::CREATED, "{recipe}");
     assert_eq!(recipe["total"]["kcal"], 261.0);
+    assert_eq!(recipe["items"][0]["own_food"]["name"], "Œuf");
+    assert_eq!(recipe["items"][0]["per_unit"]["kcal"], 87.0);
     assert_eq!(step_texts(&recipe), ["Battre", "Cuire"]);
     let id = recipe["id"].as_str().unwrap();
     let (st, upd) = call(
@@ -466,15 +471,34 @@ async fn recipe_flow(pool: PgPool) {
         (st, dish["portions"].as_f64()),
         (StatusCode::CREATED, Some(2.0))
     );
+    // The own food changes or goes freely; the recipe keeps its copy, and refreshes from it
+    // while it exists.
+    let food = format!("/foods/mine/{}", oeuf["id"].as_str().unwrap());
+    let item = recipe["items"][0]["id"].as_str().unwrap();
+    let refresh = format!("/recipes/{id}/items/{item}/refresh");
+    let (st, _) = call(&t, "PATCH", &food, Some(json!({ "kcal": 90 }))).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, kept) = call(&t, "GET", &format!("/recipes/{id}"), None).await;
+    assert_eq!(kept["total"]["kcal"], 261.0);
+    let (st, fresh) = call(&t, "POST", &refresh, None).await;
     assert_eq!(
-        call(
-            &t,
-            "DELETE",
-            &format!("/ingredients/{}", oeuf["id"].as_str().unwrap()),
-            None
-        )
-        .await
-        .0,
+        (st, fresh["total"]["kcal"].clone()),
+        (StatusCode::OK, json!(270.0))
+    );
+    assert_eq!(
+        call(&t, "DELETE", &food, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, kept) = call(&t, "GET", &format!("/recipes/{id}"), None).await;
+    assert_eq!(
+        (
+            kept["total"]["kcal"].clone(),
+            kept["items"][0]["own_food"].clone()
+        ),
+        (json!(270.0), Value::Null)
+    );
+    assert_eq!(
+        call(&t, "POST", &refresh, None).await.0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
@@ -1808,48 +1832,39 @@ async fn foods_search(pool: PgPool) {
     assert_eq!(r["foods"][0]["group"], "oeufs");
     assert_eq!(r["foods"][0]["protein"], 12.5);
 
-    let body = json!({ "food_id": 1, "unit": "piece", "piece_grams": 50 });
-    let (st, ing) = call(&t, "POST", "/ingredients/from-food", Some(body)).await;
-    assert_eq!(st, StatusCode::OK, "{ing}");
+    assert_eq!(r["own"], json!([]));
+    // The user's own foods come with the reference ones.
+    call(&t, "POST", "/foods/mine", Some(json!({ "name": "Œufs de caille", "unit": "piece", "kcal": 14, "protein": 1.2, "carbs": 0, "fat": 1 }))).await;
+    let (_, r) = call(&t, "GET", "/foods?q=oeuf", None).await;
+    assert_eq!(r["own"][0]["name"], "Œufs de caille");
+    assert_eq!(r["foods"][0]["name"], "Œuf, cru");
+    let (_, mine) = call(&t, "GET", "/foods/mine", None).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+
+    // A line copied from a reference food, by piece.
+    let body = json!({ "name": "Œufs", "portions": 1, "items": [{ "food_id": 1, "unit": "piece", "piece_grams": 50, "quantity": 2 }] });
+    let (st, recipe) = call(&t, "POST", "/recipes", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{recipe}");
+    let line = &recipe["items"][0];
     assert_eq!(
-        (ing["kcal"].clone(), ing["piece_grams"].clone()),
+        (
+            line["per_unit"]["kcal"].clone(),
+            line["piece_grams"].clone()
+        ),
         (json!(70.0), json!(50.0))
     );
-    assert_eq!(ing["food"]["name"], "Œuf, cru");
-    let id = ing["id"].as_str().unwrap();
-    let (st, ing) = call(
-        &t,
-        "POST",
-        &format!("/ingredients/{id}/refresh-from-food"),
-        None,
-    )
-    .await;
-    assert_eq!((st, ing["kcal"].clone()), (StatusCode::OK, json!(70.0)));
-    // Edited by hand: no longer linked, so no refresh.
-    call(
-        &t,
-        "PATCH",
-        &format!("/ingredients/{id}"),
-        Some(json!({ "kcal": 80 })),
-    )
-    .await;
-    let (st, _) = call(
-        &t,
-        "POST",
-        &format!("/ingredients/{id}/refresh-from-food"),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    // Macros are not accepted here (unknown field).
-    let (st, _) = call(
-        &t,
-        "POST",
-        "/ingredients/from-food",
-        Some(json!({ "food_id": 1, "kcal": 3 })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(line["food"]["name"], "Œuf, cru");
+    let (st, one) = call(&t, "GET", "/foods/1", None).await;
+    assert_eq!((st, one["kcal"].clone()), (StatusCode::OK, json!(140.0)));
+    assert_eq!(
+        call(&t, "GET", "/foods/9", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // The old ingredient routes are gone.
+    assert_eq!(
+        call(&t, "GET", "/ingredients", None).await.0,
+        StatusCode::NOT_FOUND
+    );
     let anon = T { auth: None, ..t };
     assert_eq!(
         call(&anon, "GET", "/foods?q=oeuf", None).await.0,

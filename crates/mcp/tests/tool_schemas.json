@@ -459,11 +459,11 @@
     "name": "create_dish"
   },
   {
-    "description": "Create an ingredient counted by weight (macros per 100 g) or by piece (macros per piece). Names are unique per user.",
+    "description": "Add a food the reference table lacks to the user's own foods, counted by weight (values per 100 g) or by piece (values per piece). Names are unique per user.",
     "input_schema": {
       "$defs": {
         "Unit": {
-          "description": "How an ingredient is counted.",
+          "description": "How a food is counted.",
           "oneOf": [
             {
               "const": "g",
@@ -497,7 +497,7 @@
           "type": "number"
         },
         "name": {
-          "description": "e.g. \"Riz basmati cru\", \"Œuf\".",
+          "description": "e.g. \"Skyr nature Siggi's\", \"Pâte à pizza maison\".",
           "type": "string"
         },
         "protein": {
@@ -508,7 +508,7 @@
         "unit": {
           "$ref": "#/$defs/Unit",
           "default": "g",
-          "description": "\"g\" (default): by weight, macros per 100 g, recipe quantities in grams. \"piece\": counted\n(eggs, onions, garlic cloves), macros per piece, recipe quantities in pieces."
+          "description": "\"g\" (default): by weight, macros per 100 g, recipe quantities in grams. \"piece\": counted\n(a bar, a pot), macros per piece, recipe quantities in pieces."
         }
       },
       "required": [
@@ -520,85 +520,115 @@
       ],
       "type": "object"
     },
-    "name": "create_ingredient"
+    "name": "create_own_food"
   },
   {
-    "description": "Create an ingredient from a reference food (search_foods): its values are copied (per 100 g, or per piece with unit piece and piece_grams). Returns the user's ingredient of the same name instead when there is one.",
-    "input_schema": {
-      "$defs": {
-        "Unit": {
-          "description": "How an ingredient is counted.",
-          "oneOf": [
-            {
-              "const": "g",
-              "description": "By weight: macros per 100 g, quantities in grams.",
-              "type": "string"
-            },
-            {
-              "const": "piece",
-              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "food_id": {
-          "description": "Reference food code (from the food search).",
-          "format": "int32",
-          "type": "integer"
-        },
-        "name": {
-          "default": null,
-          "description": "Name; default: the food's name. An ingredient of the user with the same name (ignoring\ncase and accents) is returned instead of creating a duplicate.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "piece_grams": {
-          "default": null,
-          "description": "Weight of one piece in grams (required with unit piece), e.g. 50 for an egg.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "unit": {
-          "$ref": "#/$defs/Unit",
-          "default": "g",
-          "description": "\"g\" (default): macros per 100 g. \"piece\": give piece_grams."
-        }
-      },
-      "required": [
-        "food_id"
-      ],
-      "type": "object"
-    },
-    "name": "create_ingredient_from_food"
-  },
-  {
-    "description": "Create a recipe from existing ingredients (a quantity each, in the ingredient's unit), the number of portions it makes and its ordered steps.",
+    "description": "Create a recipe: lines (a quantity each, values copied from a reference food or an own food, or typed), the number of portions it makes and its ordered steps (lines referred to by position).",
     "input_schema": {
       "$defs": {
         "ItemInput": {
           "additionalProperties": false,
+          "description": "A recipe line. Its values are copied: from a reference food (`food_id`), from one of the\nuser's own foods (`own_food_id`), or typed (`kcal`, `protein`, `carbs`, `fat`, all four). An\nexisting line given by `id` keeps its values unless new ones (or a source) are given.",
           "properties": {
-            "ingredient_id": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "food_id": {
+              "default": null,
+              "description": "Reference food code (search_foods): its values are copied (when no kcal… are given) and\nit is kept as the line's origin.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "id": {
+              "default": null,
+              "description": "Id of an existing line of this recipe, to keep it (the steps using it follow).",
               "format": "uuid",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy in kcal per 100 g (unit g) or per piece (unit piece). Give all four values to type\nthem (estimates, or a correction of the copied ones), or none.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "name": {
+              "default": null,
+              "description": "Name shown in the recipe, e.g. \"Riz basmati\"; default: the food's name.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "own_food_id": {
+              "default": null,
+              "description": "One of the user's own foods (list_own_foods): its values are copied (when no kcal… are\ngiven) and it is kept as the line's origin.",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "piece_grams": {
+              "default": null,
+              "description": "With food_id and unit piece: weight of one piece in grams (e.g. 50 for an egg).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "quantity": {
-              "description": "Quantity in the ingredient's unit, a whole number: grams (unit g) or pieces (unit piece).",
+              "description": "Quantity in the line's unit, a whole number: grams (unit g) or pieces (unit piece).",
               "format": "double",
               "type": "number"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Unit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "\"g\": by weight, values per 100 g. \"piece\": counted (eggs, onions, garlic cloves), values\nper piece. Default: the source's unit, else g."
             }
           },
           "required": [
-            "ingredient_id",
             "quantity"
           ],
           "type": "object"
@@ -616,7 +646,7 @@
           "additionalProperties": false,
           "properties": {
             "items": {
-              "description": "Ingredients of this recipe (by ingredient_id) used in this step.",
+              "description": "Lines of this recipe (by position in `items`) used in this step.",
               "items": {
                 "$ref": "#/$defs/StepItemInput"
               },
@@ -646,13 +676,27 @@
         "StepItemInput": {
           "additionalProperties": false,
           "properties": {
-            "ingredient_id": {
-              "description": "Must be one of the recipe's ingredients.",
+            "item": {
+              "default": null,
+              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one). Give `item` or `item_id`.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "item_id": {
+              "default": null,
+              "description": "Id of an existing line of the recipe (safer than a position when only the steps change).",
               "format": "uuid",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "quantity": {
-              "description": "Quantity used in this step, a whole number in the ingredient's unit (grams or pieces), when it is split\nover several steps; omit when the\nstep uses all of it. The partial quantities of an ingredient add up to at most the recipe's.",
+              "description": "Quantity used in this step, a whole number in the line's unit (grams or pieces), when it\nis split over several steps; omit when the step uses all of it. The partial quantities of\na line add up to at most its quantity.",
               "format": "double",
               "type": [
                 "number",
@@ -660,10 +704,22 @@
               ]
             }
           },
-          "required": [
-            "ingredient_id"
-          ],
           "type": "object"
+        },
+        "Unit": {
+          "description": "How a food is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -686,7 +742,7 @@
           "type": "string"
         },
         "items": {
-          "description": "Ingredients and quantities, in order.",
+          "description": "Lines (ingredients with their values and quantities), in order.",
           "items": {
             "$ref": "#/$defs/ItemInput"
           },
@@ -702,7 +758,7 @@
           "type": "number"
         },
         "steps": {
-          "description": "Method as an ordered list of steps, one short instruction each (max 100 steps of 1000\ncharacters). A step is a string, or `{ text, items }` to list the recipe ingredients it uses.",
+          "description": "Method as an ordered list of steps, one short instruction each (max 100 steps of 1000\ncharacters). A step is a string, or `{ text, items }` to list the lines it uses.",
           "items": {
             "$ref": "#/$defs/StepInput"
           },
@@ -774,24 +830,6 @@
     "name": "delete_dish"
   },
   {
-    "description": "Delete an ingredient (refused while a recipe uses it).",
-    "input_schema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "name": "delete_ingredient"
-  },
-  {
     "description": "Delete a logged meal.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -808,6 +846,24 @@
       "type": "object"
     },
     "name": "delete_meal"
+  },
+  {
+    "description": "Delete one of the user's own foods. Recipes keep the values they copied.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_own_food"
   },
   {
     "description": "Delete a recipe. Dishes already cooked from it are kept.",
@@ -847,7 +903,7 @@
     "name": "delete_weight"
   },
   {
-    "description": "Copy a recipe (ingredients, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\".",
+    "description": "Copy a recipe (lines, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\".",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1263,14 +1319,14 @@
     "name": "history"
   },
   {
-    "description": "Import a complete recipe in one go: reuses the user's ingredients by name (ignoring case and accents), creates the missing ones with the given per-100 g macros, then creates the recipe with its steps. All or nothing. dry_run returns the result without saving. The reply lists the created and reused ingredients.",
+    "description": "Import a complete recipe in one go: each ingredient copies its values from a reference food (food_id) or an own food (own_food_id), or gives estimated values; steps name the ingredients they use. All or nothing. dry_run returns the result without saving. The reply lists the estimated lines.",
     "input_schema": {
       "$defs": {
         "ImportIngredient": {
           "additionalProperties": false,
           "properties": {
             "carbs": {
-              "description": "Carbohydrates in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "description": "Carbohydrates in grams, per 100 g or per piece.",
               "format": "double",
               "type": [
                 "number",
@@ -1278,7 +1334,7 @@
               ]
             },
             "fat": {
-              "description": "Fat in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "description": "Fat in grams, per 100 g or per piece.",
               "format": "double",
               "type": [
                 "number",
@@ -1287,7 +1343,7 @@
             },
             "food_id": {
               "default": null,
-              "description": "For a new ingredient: reference food code (from search_foods) to copy its values from,\ninstead of giving macros. Ignored when the ingredient exists.",
+              "description": "Reference food code (search_foods) to copy the values from.",
               "format": "int32",
               "type": [
                 "integer",
@@ -1295,7 +1351,7 @@
               ]
             },
             "kcal": {
-              "description": "Energy in kcal per 100 g (unit g) or per piece (unit piece). Needed only for a new\ningredient without food_id (ignored when it exists).",
+              "description": "Energy in kcal per 100 g (unit g) or per piece (unit piece), when neither food_id nor\nown_food_id fits: an estimate, say so.",
               "format": "double",
               "type": [
                 "number",
@@ -1303,8 +1359,17 @@
               ]
             },
             "name": {
-              "description": "Ingredient name, matched to the user's ingredients ignoring case and accents; reuse the\nuser's naming when list_ingredients shows a match.",
+              "description": "Name shown in the recipe, e.g. \"Lentilles corail\"; each name once per import.",
               "type": "string"
+            },
+            "own_food_id": {
+              "default": null,
+              "description": "One of the user's own foods (list_own_foods) to copy the values from.",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "piece_grams": {
               "default": null,
@@ -1316,7 +1381,7 @@
               ]
             },
             "protein": {
-              "description": "Protein in grams, per 100 g or per piece. Needed only for a new ingredient.",
+              "description": "Protein in grams, per 100 g or per piece.",
               "format": "double",
               "type": [
                 "number",
@@ -1331,7 +1396,7 @@
             "unit": {
               "$ref": "#/$defs/Unit",
               "default": "g",
-              "description": "\"g\" (default): weighed, quantity in grams (convert spoons, cups… to grams). \"piece\":\ncounted (eggs, onions, garlic cloves), quantity in pieces. For an existing ingredient it\nmust be the unit it already has (see list_ingredients)."
+              "description": "\"g\" (default): weighed, quantity in grams (convert spoons, cups… to grams). \"piece\":\ncounted (eggs, onions, garlic cloves), quantity in pieces."
             }
           },
           "required": [
@@ -1401,7 +1466,7 @@
           "type": "string"
         },
         "Unit": {
-          "description": "How an ingredient is counted.",
+          "description": "How a food is counted.",
           "oneOf": [
             {
               "const": "g",
@@ -1482,15 +1547,15 @@
     "name": "list_dishes"
   },
   {
-    "description": "List the user's ingredients with their unit (g: macros per 100 g; piece: macros per piece).",
+    "description": "List the user's own foods: foods the reference table lacks (branded products, home-made bases), with their unit (g: values per 100 g; piece: values per piece).",
     "input_schema": {
       "properties": {},
       "type": "object"
     },
-    "name": "list_ingredients"
+    "name": "list_own_foods"
   },
   {
-    "description": "List recipes with their ingredients, steps, total and per-portion macros.",
+    "description": "List recipes with their lines (name, unit, quantity, values per unit, origin), steps, total and per-portion macros.",
     "input_schema": {
       "properties": {},
       "type": "object"
@@ -1684,7 +1749,7 @@
     "name": "log_weight"
   },
   {
-    "description": "Search the reference food table (Anses Ciqual, French generic foods): code, name, group, kcal/protein/carbs/fat per 100 g, and `incomplete` when Ciqual lacks a value (counted as 0). Use it before estimating the macros of a generic ingredient.",
+    "description": "Search foods by name: the user's own foods (`own`, use their id as own_food_id) and the reference table (`foods`, Anses Ciqual, French generic foods: code to use as food_id, name, group, kcal/protein/carbs/fat per 100 g, `incomplete` when Ciqual lacks a value, counted as 0). Use it before estimating the values of an ingredient.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1920,87 +1985,6 @@
     "name": "update_dish"
   },
   {
-    "description": "Change some fields of an ingredient. Recipes using it are recomputed.",
-    "input_schema": {
-      "$defs": {
-        "IngredientPatch": {
-          "additionalProperties": false,
-          "description": "Partial update: absent = unchanged.",
-          "properties": {
-            "carbs": {
-              "default": null,
-              "description": "Carbohydrates in grams, per 100 g or per piece.",
-              "format": "double",
-              "type": "number"
-            },
-            "fat": {
-              "default": null,
-              "description": "Fat in grams, per 100 g or per piece.",
-              "format": "double",
-              "type": "number"
-            },
-            "kcal": {
-              "default": null,
-              "description": "Energy in kcal, per 100 g or per piece (the ingredient's unit).",
-              "format": "double",
-              "type": "number"
-            },
-            "name": {
-              "default": null,
-              "description": "Name.",
-              "type": "string"
-            },
-            "protein": {
-              "default": null,
-              "description": "Protein in grams, per 100 g or per piece.",
-              "format": "double",
-              "type": "number"
-            },
-            "unit": {
-              "$ref": "#/$defs/Unit",
-              "default": null,
-              "description": "\"g\" or \"piece\". Refused while a recipe uses the ingredient (its quantities would change\nmeaning); give the macros for the new unit in the same call."
-            }
-          },
-          "type": "object"
-        },
-        "Unit": {
-          "description": "How an ingredient is counted.",
-          "oneOf": [
-            {
-              "const": "g",
-              "description": "By weight: macros per 100 g, quantities in grams.",
-              "type": "string"
-            },
-            {
-              "const": "piece",
-              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "changes": {
-          "$ref": "#/$defs/IngredientPatch",
-          "description": "Only the fields to change."
-        },
-        "id": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "changes"
-      ],
-      "type": "object"
-    },
-    "name": "update_ingredient"
-  },
-  {
     "description": "Change some fields of a logged meal (only given fields change; empty note clears it).",
     "input_schema": {
       "$defs": {
@@ -2095,31 +2079,200 @@
     "name": "update_meal"
   },
   {
-    "description": "Change some fields of a recipe; `items` and `steps` each replace the whole list.",
+    "description": "Change some fields of one of the user's own foods. Recipes are not affected: they keep the values they copied.",
+    "input_schema": {
+      "$defs": {
+        "OwnFoodPatch": {
+          "additionalProperties": false,
+          "description": "Partial update: absent = unchanged.",
+          "properties": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy in kcal, per 100 g or per piece (the food's unit).",
+              "format": "double",
+              "type": "number"
+            },
+            "name": {
+              "default": null,
+              "description": "Name.",
+              "type": "string"
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": "number"
+            },
+            "unit": {
+              "$ref": "#/$defs/Unit",
+              "default": null,
+              "description": "\"g\" or \"piece\"; give the macros for the new unit in the same call. Recipes are not\naffected (they keep the values they copied)."
+            }
+          },
+          "type": "object"
+        },
+        "Unit": {
+          "description": "How a food is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/OwnFoodPatch",
+          "description": "Only the fields to change."
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "name": "update_own_food"
+  },
+  {
+    "description": "Change some fields of a recipe; `items` and `steps` each replace the whole list (give the id of the lines to keep, with just their quantity to keep their values).",
     "input_schema": {
       "$defs": {
         "ItemInput": {
           "additionalProperties": false,
+          "description": "A recipe line. Its values are copied: from a reference food (`food_id`), from one of the\nuser's own foods (`own_food_id`), or typed (`kcal`, `protein`, `carbs`, `fat`, all four). An\nexisting line given by `id` keeps its values unless new ones (or a source) are given.",
           "properties": {
-            "ingredient_id": {
+            "carbs": {
+              "default": null,
+              "description": "Carbohydrates in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "fat": {
+              "default": null,
+              "description": "Fat in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "food_id": {
+              "default": null,
+              "description": "Reference food code (search_foods): its values are copied (when no kcal… are given) and\nit is kept as the line's origin.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "id": {
+              "default": null,
+              "description": "Id of an existing line of this recipe, to keep it (the steps using it follow).",
               "format": "uuid",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kcal": {
+              "default": null,
+              "description": "Energy in kcal per 100 g (unit g) or per piece (unit piece). Give all four values to type\nthem (estimates, or a correction of the copied ones), or none.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "name": {
+              "default": null,
+              "description": "Name shown in the recipe, e.g. \"Riz basmati\"; default: the food's name.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "own_food_id": {
+              "default": null,
+              "description": "One of the user's own foods (list_own_foods): its values are copied (when no kcal… are\ngiven) and it is kept as the line's origin.",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "piece_grams": {
+              "default": null,
+              "description": "With food_id and unit piece: weight of one piece in grams (e.g. 50 for an egg).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "protein": {
+              "default": null,
+              "description": "Protein in grams, per 100 g or per piece.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "quantity": {
-              "description": "Quantity in the ingredient's unit, a whole number: grams (unit g) or pieces (unit piece).",
+              "description": "Quantity in the line's unit, a whole number: grams (unit g) or pieces (unit piece).",
               "format": "double",
               "type": "number"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Unit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "\"g\": by weight, values per 100 g. \"piece\": counted (eggs, onions, garlic cloves), values\nper piece. Default: the source's unit, else g."
             }
           },
           "required": [
-            "ingredient_id",
             "quantity"
           ],
           "type": "object"
         },
         "RecipePatch": {
           "additionalProperties": false,
-          "description": "Partial update: absent = unchanged. `items` replaces the whole list.",
+          "description": "Partial update: absent = unchanged. `items` replaces the whole list (give the `id` of the\nlines to keep).",
           "properties": {
             "default_slot": {
               "anyOf": [
@@ -2139,7 +2292,7 @@
               "type": "string"
             },
             "items": {
-              "description": "The full new list of ingredients and quantities.",
+              "description": "The full new list of lines; existing ones given by `id` (with just their `quantity` to keep\ntheir values), new ones without.",
               "items": {
                 "$ref": "#/$defs/ItemInput"
               },
@@ -2179,7 +2332,7 @@
           "additionalProperties": false,
           "properties": {
             "items": {
-              "description": "Ingredients of this recipe (by ingredient_id) used in this step.",
+              "description": "Lines of this recipe (by position in `items`) used in this step.",
               "items": {
                 "$ref": "#/$defs/StepItemInput"
               },
@@ -2209,13 +2362,27 @@
         "StepItemInput": {
           "additionalProperties": false,
           "properties": {
-            "ingredient_id": {
-              "description": "Must be one of the recipe's ingredients.",
+            "item": {
+              "default": null,
+              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one). Give `item` or `item_id`.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "item_id": {
+              "default": null,
+              "description": "Id of an existing line of the recipe (safer than a position when only the steps change).",
               "format": "uuid",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "quantity": {
-              "description": "Quantity used in this step, a whole number in the ingredient's unit (grams or pieces), when it is split\nover several steps; omit when the\nstep uses all of it. The partial quantities of an ingredient add up to at most the recipe's.",
+              "description": "Quantity used in this step, a whole number in the line's unit (grams or pieces), when it\nis split over several steps; omit when the step uses all of it. The partial quantities of\na line add up to at most its quantity.",
               "format": "double",
               "type": [
                 "number",
@@ -2223,10 +2390,22 @@
               ]
             }
           },
-          "required": [
-            "ingredient_id"
-          ],
           "type": "object"
+        },
+        "Unit": {
+          "description": "How a food is counted.",
+          "oneOf": [
+            {
+              "const": "g",
+              "description": "By weight: macros per 100 g, quantities in grams.",
+              "type": "string"
+            },
+            {
+              "const": "piece",
+              "description": "By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.",
+              "type": "string"
+            }
+          ]
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",

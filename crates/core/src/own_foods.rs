@@ -1,9 +1,6 @@
-//! Ingredients: macros per 100 g, owned by a user.
-
-mod food;
-
-pub(crate) use food::insert_from_food;
-pub use food::{create_from_food, refresh_from_food, NewIngredientFromFood};
+//! The user's own foods: a personal catalogue of foods the reference table (Ciqual) lacks
+//! (branded products, home-made bases…). Recipes copy their values when they use one, so
+//! editing or deleting an own food never changes a recipe.
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
@@ -13,9 +10,9 @@ use uuid::Uuid;
 
 use crate::db::{fetch_owned, Lock};
 use crate::error::{invalid, Error, Result};
-use crate::model::{check_amount, check_name, Macros};
+use crate::model::{check_amount, check_name};
 
-/// How an ingredient is counted.
+/// How a food is counted.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type,
 )]
@@ -55,7 +52,7 @@ impl Unit {
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct Ingredient {
+pub struct OwnFood {
     pub id: Uuid,
     pub name: String,
     pub unit: Unit,
@@ -64,39 +61,16 @@ pub struct Ingredient {
     pub protein: f64,
     pub carbs: f64,
     pub fat: f64,
-    /// Reference food the values were copied from, if any.
-    pub food: Option<sqlx::types::Json<FoodRef>>,
-    /// Weight of one piece in grams (unit piece made from a food).
-    pub piece_grams: Option<f64>,
     pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FoodRef {
-    pub id: i32,
-    pub name: String,
-}
-
-impl Ingredient {
-    /// Macros for a quantity in the ingredient's unit.
-    pub fn for_quantity(&self, quantity: f64) -> Macros {
-        let k = quantity / self.unit.per();
-        Macros {
-            kcal: self.kcal * k,
-            protein: self.protein * k,
-            carbs: self.carbs * k,
-            fat: self.fat * k,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NewIngredient {
-    /// e.g. "Riz basmati cru", "Œuf".
+pub struct NewOwnFood {
+    /// e.g. "Skyr nature Siggi's", "Pâte à pizza maison".
     pub name: String,
     /// "g" (default): by weight, macros per 100 g, recipe quantities in grams. "piece": counted
-    /// (eggs, onions, garlic cloves), macros per piece, recipe quantities in pieces.
+    /// (a bar, a pot), macros per piece, recipe quantities in pieces.
     #[serde(default)]
     pub unit: Unit,
     /// Energy in kcal, per 100 g (unit g) or per piece (unit piece).
@@ -112,17 +86,17 @@ pub struct NewIngredient {
 /// Partial update: absent = unchanged.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct IngredientPatch {
+pub struct OwnFoodPatch {
     /// Name.
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "String")]
     pub name: Option<String>,
-    /// "g" or "piece". Refused while a recipe uses the ingredient (its quantities would change
-    /// meaning); give the macros for the new unit in the same call.
+    /// "g" or "piece"; give the macros for the new unit in the same call. Recipes are not
+    /// affected (they keep the values they copied).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "Unit")]
     pub unit: Option<Unit>,
-    /// Energy in kcal, per 100 g or per piece (the ingredient's unit).
+    /// Energy in kcal, per 100 g or per piece (the food's unit).
     #[serde(default, deserialize_with = "crate::model::present")]
     #[schemars(with = "f64")]
     pub kcal: Option<f64>,
@@ -140,9 +114,7 @@ pub struct IngredientPatch {
     pub fat: Option<f64>,
 }
 
-pub(crate) const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, piece_grams, created_at,
-    (SELECT json_build_object('id', f.id, 'name', f.name) FROM foods f
-     WHERE f.id = ingredients.food_id) AS food";
+pub(crate) const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, created_at";
 
 /// A macro value for the unit's reference quantity (100 g or one piece).
 pub(crate) fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
@@ -159,13 +131,13 @@ pub(crate) fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
 pub(crate) fn conflict(e: sqlx::Error) -> Error {
     match &e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
-            Error::Conflict("an ingredient with this name already exists".into())
+            Error::Conflict("one of your foods already has this name".into())
         }
         _ => Error::Db(e),
     }
 }
 
-pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingredient> {
+pub async fn create(pool: &PgPool, user: Uuid, i: NewOwnFood) -> Result<OwnFood> {
     let mut tx = pool.begin().await?;
     lock_names(&mut tx, user).await?;
     ensure_unique_name(&mut tx, user, &check_name(&i.name)?, None).await?;
@@ -174,10 +146,10 @@ pub async fn create(pool: &PgPool, user: Uuid, i: NewIngredient) -> Result<Ingre
     Ok(ing)
 }
 
-/// Serialises the user's ingredient creations and renames until the end of the transaction, so
-/// the name checks below stay true until the write. Take it before any ingredient row lock.
-pub(crate) async fn lock_names(conn: &mut PgConnection, user: Uuid) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/ingredients'))")
+/// Serialises the user's creations and renames until the end of the transaction, so the name
+/// checks below stay true until the write. Take it before any row lock.
+async fn lock_names(conn: &mut PgConnection, user: Uuid) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text || '/own_foods'))")
         .bind(user)
         .execute(conn)
         .await?;
@@ -185,15 +157,15 @@ pub(crate) async fn lock_names(conn: &mut PgConnection, user: Uuid) -> Result<()
 }
 
 /// Names are unique per user ignoring case, accents and ligatures ([`normalize_name`]): "Œufs"
-/// and "oeufs" are the same ingredient. `except`: the ingredient being renamed. Under [`lock_names`].
-pub(crate) async fn ensure_unique_name(
+/// and "oeufs" are the same food. `except`: the food being renamed. Under [`lock_names`].
+async fn ensure_unique_name(
     conn: &mut PgConnection,
     user: Uuid,
     name: &str,
     except: Option<Uuid>,
 ) -> Result<()> {
     let names: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM ingredients WHERE user_id = $1")
+        sqlx::query_as("SELECT id, name FROM own_foods WHERE user_id = $1")
             .bind(user)
             .fetch_all(conn)
             .await?;
@@ -209,7 +181,7 @@ pub(crate) async fn ensure_unique_name(
 
 fn name_taken(existing: &str) -> Error {
     Error::Conflict(format!(
-        "an ingredient with this name already exists: \"{existing}\""
+        "one of your foods already has this name: \"{existing}\""
     ))
 }
 
@@ -247,28 +219,9 @@ pub fn normalize_name(name: &str) -> String {
     out
 }
 
-/// All the user's ingredients, by normalised name.
-pub(crate) async fn by_normalized_name(
-    db: impl PgExecutor<'_>,
-    user: Uuid,
-) -> Result<std::collections::HashMap<String, Ingredient>> {
-    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 ORDER BY created_at");
-    let all: Vec<Ingredient> = sqlx::query_as(&q).bind(user).fetch_all(db).await?;
-    let mut map = std::collections::HashMap::new();
-    for i in all {
-        map.entry(normalize_name(&i.name)).or_insert(i);
-    }
-    Ok(map)
-}
-
-/// Inserts an ingredient (composable in a transaction).
-pub(crate) async fn insert(
-    db: impl PgExecutor<'_>,
-    user: Uuid,
-    i: NewIngredient,
-) -> Result<Ingredient> {
+async fn insert(db: impl PgExecutor<'_>, user: Uuid, i: NewOwnFood) -> Result<OwnFood> {
     let q = format!(
-        "INSERT INTO ingredients (user_id, name, unit, kcal, protein, carbs, fat)
+        "INSERT INTO own_foods (user_id, name, unit, kcal, protein, carbs, fat)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLS}"
     );
     sqlx::query_as(&q)
@@ -284,33 +237,21 @@ pub(crate) async fn insert(
         .map_err(conflict)
 }
 
-pub async fn get(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Ingredient> {
-    fetch_owned(pool, "ingredients", COLS, user, id, Lock::No).await
+pub async fn get(db: impl PgExecutor<'_>, user: Uuid, id: Uuid) -> Result<OwnFood> {
+    fetch_owned(db, "own_foods", COLS, user, id, Lock::No).await
 }
 
-pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Ingredient>> {
-    let q = format!("SELECT {COLS} FROM ingredients WHERE user_id = $1 ORDER BY lower(name)");
+pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<OwnFood>> {
+    let q = format!("SELECT {COLS} FROM own_foods WHERE user_id = $1 ORDER BY lower(name)");
     Ok(sqlx::query_as(&q).bind(user).fetch_all(pool).await?)
 }
 
-/// Values edited by hand, or a new unit, are no longer the reference food's: the link goes.
-pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: IngredientPatch) -> Result<Ingredient> {
-    update_with(pool, user, id, false, p).await
-}
-
-pub(crate) async fn update_with(
-    pool: &PgPool,
-    user: Uuid,
-    id: Uuid,
-    from_food: bool,
-    p: IngredientPatch,
-) -> Result<Ingredient> {
+pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: OwnFoodPatch) -> Result<OwnFood> {
     let mut tx = pool.begin().await?;
     if p.name.is_some() {
         lock_names(&mut tx, user).await?; // before the row lock, like creations
     }
-    let cur: Ingredient =
-        fetch_owned(&mut *tx, "ingredients", COLS, user, id, Lock::ForUpdate).await?;
+    let cur: OwnFood = fetch_owned(&mut *tx, "own_foods", COLS, user, id, Lock::ForUpdate).await?;
     let name = p.name.as_deref().map(check_name).transpose()?;
     // Forms send the name every time: only a different name is checked, so two near-duplicates
     // created before the rule (e.g. "Creme" and "Crème") can still be edited.
@@ -321,27 +262,6 @@ pub(crate) async fn update_with(
         ensure_unique_name(&mut tx, user, n, Some(id)).await?;
     }
     let unit = p.unit.unwrap_or(cur.unit);
-    // Forms send every field: only a changed value counts as an edit.
-    let same = |v: Option<f64>, c: f64| v.is_none_or(|v| (v - c).abs() < 1e-9);
-    let keep_link = from_food
-        || (unit == cur.unit
-            && same(p.kcal, cur.kcal)
-            && same(p.protein, cur.protein)
-            && same(p.carbs, cur.carbs)
-            && same(p.fat, cur.fat));
-    if unit != cur.unit {
-        let used: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM recipe_items WHERE ingredient_id = $1)",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if used {
-            return invalid(
-                "this ingredient is used by a recipe: its unit cannot change (create a new ingredient instead)",
-            );
-        }
-    }
     // Values sent are checked; stored ones too when the unit changes (they must fit the new one).
     let pick = |f: &str, v: Option<f64>, d: f64| match v {
         Some(v) => check_macro(f, v, unit),
@@ -349,9 +269,7 @@ pub(crate) async fn update_with(
         None => Ok(d),
     };
     let q = format!(
-        "UPDATE ingredients SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8,
-           piece_grams = CASE WHEN unit = $4 THEN piece_grams END,
-           food_id = CASE WHEN $9 THEN food_id END
+        "UPDATE own_foods SET name = $3, unit = $4, kcal = $5, protein = $6, carbs = $7, fat = $8
          WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
     );
     let ing = sqlx::query_as(&q)
@@ -363,7 +281,6 @@ pub(crate) async fn update_with(
         .bind(pick("protein", p.protein, cur.protein)?)
         .bind(pick("carbs", p.carbs, cur.carbs)?)
         .bind(pick("fat", p.fat, cur.fat)?)
-        .bind(keep_link)
         .fetch_one(&mut *tx)
         .await
         .map_err(conflict)?;
@@ -371,22 +288,30 @@ pub(crate) async fn update_with(
     Ok(ing)
 }
 
-/// Refused while a recipe uses the ingredient. The row is locked first: a recipe saved meanwhile
-/// (which share-locks its ingredients) either finishes before and is seen here, or waits and
-/// then finds the ingredient gone, instead of losing it silently through the cascading key.
+/// Recipes that copied this food keep their values (their origin becomes empty).
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
-    let mut tx = pool.begin().await?;
-    let _: Ingredient =
-        fetch_owned(&mut *tx, "ingredients", COLS, user, id, Lock::ForUpdate).await?;
-    let used: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM recipe_items WHERE ingredient_id = $1)")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if used {
-        return invalid("this ingredient is used by a recipe");
+    crate::db::delete_owned(pool, "own_foods", user, id).await
+}
+
+/// The user's foods whose name contains every word of the query (case and accents ignored),
+/// those starting with it first. Fewer than 2 characters: nothing.
+pub async fn search(pool: &PgPool, user: Uuid, query: &str, limit: usize) -> Result<Vec<OwnFood>> {
+    let key = normalize_name(query);
+    if key.chars().count() < 2 {
+        return Ok(vec![]);
     }
-    crate::db::delete_owned(&mut *tx, "ingredients", user, id).await?;
-    tx.commit().await?;
-    Ok(())
+    let words: Vec<&str> = key.split(' ').collect();
+    let mut found: Vec<(bool, OwnFood)> = list(pool, user)
+        .await?
+        .into_iter()
+        .filter_map(|f| {
+            let name = normalize_name(&f.name);
+            words
+                .iter()
+                .all(|w| name.contains(w))
+                .then(|| (!name.starts_with(&key), f))
+        })
+        .collect();
+    found.sort_by_key(|(later, f)| (*later, f.name.chars().count()));
+    Ok(found.into_iter().take(limit).map(|(_, f)| f).collect())
 }

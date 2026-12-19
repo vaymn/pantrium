@@ -1,4 +1,4 @@
-//! Ordered steps of a recipe and the ingredients each one uses.
+//! Ordered steps of a recipe and the lines each one uses.
 
 use std::collections::HashMap;
 
@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{check_quantity, fmt_quantity, Step, StepInput, StepItem};
 use crate::error::{invalid, Result};
-use crate::ingredients::Unit;
+use crate::own_foods::Unit;
 
 #[derive(sqlx::FromRow)]
 struct StepRow {
@@ -20,8 +20,8 @@ struct StepRow {
 struct StepItemRow {
     recipe_id: Uuid,
     step_position: i32,
-    ingredient_id: Uuid,
-    ingredient: String,
+    item_id: Uuid,
+    name: String,
     unit: Unit,
     quantity: Option<f64>,
 }
@@ -32,11 +32,18 @@ pub const MAX_STEP_LEN: usize = 1000;
 /// A validated step, ready to store.
 pub(super) struct CheckedStep {
     text: String,
-    items: Vec<(Uuid, Option<f64>)>,
+    /// Lines (by position or id), with partial quantities.
+    items: Vec<(LineRef, Option<f64>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LineRef {
+    At(usize),
+    Id(Uuid),
 }
 
 /// Trims the steps and drops the empty ones; refuses too many or too long steps, and checks the
-/// shape of their ingredients (membership in the recipe is checked when writing).
+/// shape of their lines (their existence in the recipe is checked when writing).
 pub(super) fn check_steps(steps: &[StepInput]) -> Result<Vec<CheckedStep>> {
     let mut out = Vec::new();
     for s in steps {
@@ -52,14 +59,16 @@ pub(super) fn check_steps(steps: &[StepInput]) -> Result<Vec<CheckedStep>> {
         }
         let mut checked = Vec::with_capacity(items.len());
         for it in items {
-            if checked.iter().any(|(id, _)| *id == it.ingredient_id) {
-                return invalid("an ingredient is listed twice in the same step");
-            }
+            let r = match (it.item, it.item_id) {
+                (Some(i), None) => LineRef::At(i),
+                (None, Some(id)) => LineRef::Id(id),
+                _ => return invalid("a step line is given by item or item_id (one of them)"),
+            };
             let quantity = match it.quantity {
                 Some(q) => Some(check_quantity(q)?),
                 None => None,
             };
-            checked.push((it.ingredient_id, quantity));
+            checked.push((r, quantity));
         }
         out.push(CheckedStep {
             text: text.to_string(),
@@ -87,8 +96,8 @@ pub(super) async fn load_steps(
     .fetch_all(&mut *conn)
     .await?;
     let items: Vec<StepItemRow> = sqlx::query_as(
-        "SELECT si.recipe_id, si.step_position, si.ingredient_id, i.name AS ingredient, i.unit, si.quantity
-         FROM recipe_step_items si JOIN recipes r ON r.id = si.recipe_id JOIN ingredients i ON i.id = si.ingredient_id
+        "SELECT si.recipe_id, si.step_position, si.item_id, ri.name, ri.unit, si.quantity
+         FROM recipe_step_items si JOIN recipes r ON r.id = si.recipe_id JOIN recipe_items ri ON ri.id = si.item_id
          WHERE r.user_id = $1 AND ($2::uuid IS NULL OR si.recipe_id = $2)
          ORDER BY si.recipe_id, si.step_position, si.position",
     )
@@ -102,8 +111,8 @@ pub(super) async fn load_steps(
             .entry((i.recipe_id, i.step_position))
             .or_default()
             .push(StepItem {
-                ingredient_id: i.ingredient_id,
-                ingredient: i.ingredient,
+                item_id: i.item_id,
+                name: i.name,
                 unit: i.unit,
                 quantity: i.quantity,
             });
@@ -121,36 +130,23 @@ pub(super) async fn load_steps(
     Ok(out)
 }
 
-/// Total quantity of each ingredient in a recipe (in its unit).
-async fn ingredient_totals(
-    conn: &mut PgConnection,
-    recipe: Uuid,
-) -> Result<HashMap<Uuid, (f64, Unit)>> {
-    let rows: Vec<(Uuid, f64, Unit)> = sqlx::query_as(
-        "SELECT ri.ingredient_id, sum(ri.quantity), i.unit FROM recipe_items ri
-         JOIN ingredients i ON i.id = ri.ingredient_id
-         WHERE ri.recipe_id = $1 GROUP BY ri.ingredient_id, i.unit",
+/// The lines of a recipe in order: id, quantity and unit.
+async fn lines(conn: &mut PgConnection, recipe: Uuid) -> Result<Vec<(Uuid, f64, Unit)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, quantity, unit FROM recipe_items WHERE recipe_id = $1 ORDER BY position",
     )
     .bind(recipe)
     .fetch_all(&mut *conn)
-    .await?;
-    Ok(rows.into_iter().map(|(id, q, u)| (id, (q, u))).collect())
+    .await?)
 }
 
-/// After the ingredient list changed: step ingredients no longer in the recipe are removed, and
-/// partial quantities of an ingredient that add up to more than its new quantity become "all of it".
+/// After the lines changed (removed lines already took their step mentions with them): partial
+/// quantities of a line that add up to more than its new quantity become "all of it".
 pub(super) async fn prune_step_items(conn: &mut PgConnection, recipe: Uuid) -> Result<()> {
     sqlx::query(
-        "DELETE FROM recipe_step_items si WHERE si.recipe_id = $1
-         AND NOT EXISTS (SELECT 1 FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
-    )
-    .bind(recipe)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
         "UPDATE recipe_step_items si SET quantity = NULL WHERE si.recipe_id = $1 AND si.quantity IS NOT NULL
-         AND (SELECT sum(o.quantity) FROM recipe_step_items o WHERE o.recipe_id = $1 AND o.ingredient_id = si.ingredient_id)
-           > (SELECT sum(ri.quantity) FROM recipe_items ri WHERE ri.recipe_id = $1 AND ri.ingredient_id = si.ingredient_id)",
+         AND (SELECT sum(o.quantity) FROM recipe_step_items o WHERE o.item_id = si.item_id)
+           > (SELECT ri.quantity FROM recipe_items ri WHERE ri.id = si.item_id)",
     )
     .bind(recipe)
     .execute(&mut *conn)
@@ -158,8 +154,8 @@ pub(super) async fn prune_step_items(conn: &mut PgConnection, recipe: Uuid) -> R
     Ok(())
 }
 
-/// Replaces the steps of a recipe (already checked by `check_steps`). Their ingredients must be
-/// in the recipe (written first), with partial quantities at most the recipe's.
+/// Replaces the steps of a recipe (already checked by `check_steps`). Their lines must be in the
+/// recipe (written first), with partial quantities at most the line's.
 pub(super) async fn set_steps(
     conn: &mut PgConnection,
     recipe: Uuid,
@@ -181,23 +177,39 @@ pub(super) async fn set_steps(
     if steps.iter().all(|s| s.items.is_empty()) {
         return Ok(());
     }
-    let totals = ingredient_totals(conn, recipe).await?;
+    let lines = lines(conn, recipe).await?;
     let mut parts: HashMap<Uuid, f64> = HashMap::new();
     let (mut step_pos, mut pos, mut ids, mut quantities) = (vec![], vec![], vec![], vec![]);
     for (n, s) in steps.iter().enumerate() {
-        for (k, (id, g)) in s.items.iter().enumerate() {
-            let Some(&(total, unit)) = totals.get(id) else {
+        let mut in_step = Vec::new();
+        for (k, (r, g)) in s.items.iter().enumerate() {
+            let found = match r {
+                LineRef::At(i) => lines.get(*i),
+                LineRef::Id(id) => lines.iter().find(|l| l.0 == *id),
+            };
+            let Some(&(id, total, unit)) = found else {
+                return invalid(match r {
+                    LineRef::At(i) => format!(
+                        "step {}: item {i} is not a line of the recipe (it has {}, from 0)",
+                        n + 1,
+                        lines.len()
+                    ),
+                    LineRef::Id(id) => format!("step {}: line {id} is not in the recipe", n + 1),
+                });
+            };
+            if in_step.contains(&id) {
                 return invalid(format!(
-                    "step {}: ingredient {id} is not in the recipe",
+                    "step {}: a line is listed twice in the same step",
                     n + 1
                 ));
-            };
+            }
+            in_step.push(id);
             if let Some(g) = g {
-                let sum = parts.entry(*id).or_default();
+                let sum = parts.entry(id).or_default();
                 *sum += g;
                 if *sum > total + 1e-9 {
                     return invalid(format!(
-                        "step {}: the partial quantities of this ingredient add up to more than the recipe's {}",
+                        "step {}: the partial quantities of this line add up to more than its {}",
                         n + 1,
                         fmt_quantity(total, unit)
                     ));
@@ -205,12 +217,12 @@ pub(super) async fn set_steps(
             }
             step_pos.push(n as i32);
             pos.push(k as i32);
-            ids.push(*id);
+            ids.push(id);
             quantities.push(*g);
         }
     }
     sqlx::query(
-        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, quantity)
+        "INSERT INTO recipe_step_items (recipe_id, step_position, position, item_id, quantity)
          SELECT $1, sp, p, i, g FROM unnest($2::int[], $3::int[], $4::uuid[], $5::float8[]) AS u(sp, p, i, g)",
     )
     .bind(recipe)

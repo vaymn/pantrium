@@ -5,11 +5,11 @@ import CookingMode from '../components/CookingMode.vue'
 import Sheet from '../sheets/Sheet.vue'
 import { forgetCooking } from '../cooking'
 import { computed, ref, watch } from 'vue'
-import { api, errorMessage, type Dish, type Ingredient, type Recipe } from '../api'
+import { api, errorMessage, type Dish, type Recipe } from '../api'
 import { fmt, fmt1, fmtPortions, fmtQty } from '../format'
 import { useSubmit } from '../composables/submit'
 
-const props = defineProps<{ recipe: Recipe; ingredients: Ingredient[] }>()
+const props = defineProps<{ recipe: Recipe }>()
 const emit = defineEmits<{ close: []; edit: []; cooked: [dish: Dish]; duplicated: [copy: Recipe] }>()
 
 const portions = ref<number | ''>(props.recipe.portions)
@@ -17,14 +17,10 @@ const valid = computed(() => typeof portions.value === 'number' && portions.valu
 // Factor applied to every quantity; the recipe's own portions while the field is invalid.
 const factor = computed(() => (valid.value ? (portions.value as number) / props.recipe.portions : 1))
 const changed = computed(() => portions.value !== props.recipe.portions)
-// Whole quantity of each ingredient in the recipe, for step ingredients without a partial one.
-const whole = computed(() => {
-  const m = new Map<string, number>()
-  for (const it of props.recipe.items) m.set(it.ingredient_id, (m.get(it.ingredient_id) ?? 0) + it.quantity)
-  return m
-})
-const units = computed(() => new Map(props.recipe.items.map((i) => [i.ingredient_id, i.unit])))
-// Display quantity for the chosen portions, in the ingredient's unit; null = the recipe's whole quantity.
+// Whole quantity of each line, for step mentions without a partial one.
+const whole = computed(() => new Map(props.recipe.items.map((i) => [i.id, i.quantity])))
+const units = computed(() => new Map(props.recipe.items.map((i) => [i.id, i.unit])))
+// Display quantity of a line for the chosen portions, in its unit; null = the line's whole quantity.
 const qty = (id: string, quantity: number | null) => fmtQty((quantity ?? whole.value.get(id) ?? 0) * factor.value, units.value.get(id) ?? 'g')
 const cooking = ref(false)
 // An invalid portion count closes the cooking mode (it does not come back by itself).
@@ -90,8 +86,8 @@ async function cook() {
       <p v-if="!recipe.items.length" class="text-sm text-muted">Aucun ingrédient.</p>
       <ul class="flex flex-col text-sm">
         <li v-for="(it, n) in recipe.items" :key="n" class="qtyrow">
-          <span>{{ it.ingredient }}</span>
-          <span class="num text-right font-semibold">{{ qty(it.ingredient_id, it.quantity) }}</span>
+          <span>{{ it.name }}</span>
+          <span class="num text-right font-semibold">{{ qty(it.id, it.quantity) }}</span>
         </li>
       </ul>
     </section>
@@ -101,7 +97,7 @@ async function cook() {
       <ol class="flex list-decimal flex-col gap-1 ps-6 text-sm">
         <li v-for="(s, n) in recipe.steps" :key="n">
           <span class="whitespace-pre-line">{{ s.text }}</span>
-          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.ingredient} ${fmtQty((i.quantity ?? whole.get(i.ingredient_id) ?? 0) * factor, i.unit)}`).join(' · ') }}</span>
+          <span v-if="s.items.length" class="stepitems">{{ s.items.map((i) => `${i.name} ${fmtQty((i.quantity ?? whole.get(i.item_id) ?? 0) * factor, i.unit)}`).join(' · ') }}</span>
         </li>
       </ol>
     </section>
