@@ -14,7 +14,8 @@ import { changed } from '../composables/revision'
 import { now } from '../composables/today'
 import { api, type DayTotal, type Expenditure, type WeightPoint } from '../api'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import WeightChart from '../charts/WeightChart.vue'
+import TrendChart from '../charts/TrendChart.vue'
+import MeasurementsCard from '../components/MeasurementsCard.vue'
 import WeightSheet from '../sheets/WeightSheet.vue'
 import { addDays, fmt, fmt1, parse } from '../format'
 import BarChart from '../charts/BarChart.vue'
@@ -171,7 +172,16 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
 
     <div class="weightgrid">
       <UCard>
-        <WeightChart v-if="weights.length" :points="weights" :from="from" :to="now" />
+        <TrendChart
+          v-if="weights.length"
+          :points="weights.map((w) => ({ day: w.day, value: w.kg, trend: w.trend, note: w.note }))"
+          :from="from"
+          :to="now"
+          title="Poids"
+          unit="kg"
+          dot="pesée"
+          trend-label="tendance sur 7 jours"
+        />
         <template v-else>
           <p class="font-bold text-highlighted">Poids</p>
           <p class="mt-1 text-sm text-muted">Aucune pesée sur la période.</p>
@@ -215,6 +225,8 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
         />
       </UCard>
     </div>
+
+    <MeasurementsCard :from="from" :to="now" />
 
     <WeightSheet v-if="weighing" :day="now" :kg="exp?.trend_kg" @close="weighing = false" @saved="weighed" />
   </section>

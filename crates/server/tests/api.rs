@@ -1871,3 +1871,69 @@ async fn foods_search(pool: PgPool) {
         StatusCode::UNAUTHORIZED
     );
 }
+
+/// Measurements (#186): the same day completes the entry, `null` clears one value, errors are 422.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn measurements_complete_the_day(pool: PgPool) {
+    let app = app(pool).await;
+    let today = pantrium_core::clock::today(chrono_tz::Europe::Paris).to_string();
+    let (st, m) = call(
+        &app,
+        "POST",
+        "/measurements",
+        Some(json!({ "waist": 90.5 })),
+    )
+    .await;
+    assert_eq!(
+        (st, m["day"].as_str()),
+        (StatusCode::OK, Some(today.as_str()))
+    );
+    let (_, m) = call(
+        &app,
+        "POST",
+        "/measurements",
+        Some(json!({ "hips": 100, "neck": 38 })),
+    )
+    .await;
+    assert_eq!(
+        (m["waist"].clone(), m["hips"].clone()),
+        (json!(90.5), json!(100.0))
+    );
+    let (_, m) = call(&app, "POST", "/measurements", Some(json!({ "neck": null }))).await;
+    assert_eq!(
+        (m["neck"].clone(), m["waist"].clone()),
+        (Value::Null, json!(90.5))
+    );
+
+    for bad in [json!({}), json!({ "waist": 5 }), json!({ "belly": 90 })] {
+        let (st, e) = call(&app, "POST", "/measurements", Some(bad.clone())).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad} → {e}");
+    }
+
+    let (_, l) = call(
+        &app,
+        "GET",
+        &format!("/measurements?from={today}&to={today}"),
+        None,
+    )
+    .await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+    assert_eq!(l[0]["hips"], json!(100.0));
+    let uri = format!("/measurements/{today}");
+    assert_eq!(
+        call(&app, "DELETE", &uri, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&app, "DELETE", &uri, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, l) = call(
+        &app,
+        "GET",
+        &format!("/measurements?from={today}&to={today}"),
+        None,
+    )
+    .await;
+    assert_eq!(l, json!([]));
+}

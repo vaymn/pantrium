@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// Measurements (#140): the questionnaire's answers about the body, edited without redoing it.
+// Body profile (#140): the questionnaire's answers about the body, edited without redoing it.
 // Saving keeps the goals; a recalculation is then proposed and only applied on request. The
-// weight is the weigh-in trend, changed by logging a weigh-in (one source for the weight).
+// weight is the weigh-in trend, changed by logging a weigh-in (one source for the weight). Body
+// measurements (waist, hips…, #186) are another thing, followed in the History.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { api, type Answers, type Estimate, type Goals } from '../../api'
@@ -71,7 +72,7 @@ async function save() {
     answers.value = saved.answers
     const estimate = await api.estimate(saved.answers!)
     proposal.value = { answers: saved.answers!, estimate }
-    toast.add({ title: 'Mensurations enregistrées', icon: 'i-iconoir-check-circle', color: 'success' })
+    toast.add({ title: 'Morphologie enregistrée', icon: 'i-iconoir-check-circle', color: 'success' })
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
   } finally {
@@ -116,10 +117,10 @@ function weighed() {
 
 <template>
   <UCard>
-    <template #header><h2 class="font-bold text-highlighted">Mensurations</h2></template>
+    <template #header><h2 class="font-bold text-highlighted">Morphologie</h2></template>
     <p v-if="!loaded" class="text-sm text-muted">Chargement…</p>
     <div v-else-if="!answers" class="flex flex-col items-start gap-3">
-      <p class="text-sm text-muted">Le questionnaire n'a pas encore été rempli : il demande tes mensurations et ton activité pour te proposer des objectifs.</p>
+      <p class="text-sm text-muted">Le questionnaire n'a pas encore été rempli : il demande ta morphologie et ton activité pour te proposer des objectifs.</p>
       <UButton to="/objectifs/questionnaire" icon="i-iconoir-list">Remplir le questionnaire</UButton>
     </div>
     <form v-else class="flex flex-col gap-4" @submit.prevent="save">
@@ -139,12 +140,13 @@ function weighed() {
         </div>
         <UButton variant="ghost" icon="i-iconoir-scale-frame-enlarge" @click="weighing = true">Noter mon poids</UButton>
       </div>
+      <p class="text-sm text-muted">Tour de taille, hanches, bras… : tes mensurations se suivent dans l'<ULink to="/historique" class="text-primary">historique</ULink>.</p>
       <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
       <UButton type="submit" variant="soft" class="self-start" :loading="busy">Enregistrer</UButton>
     </form>
 
     <div v-if="proposal" class="mt-4 flex flex-col gap-3 border-t border-default pt-4" data-testid="proposal">
-      <p class="font-semibold text-highlighted">{{ same ? 'Tes objectifs restent adaptés.' : 'Objectifs recalculés avec ces mensurations' }}</p>
+      <p class="font-semibold text-highlighted">{{ same ? 'Tes objectifs restent adaptés.' : 'Objectifs recalculés avec ces données' }}</p>
       <div v-if="!same" class="goalcmp text-sm">
         <span />
         <span class="text-muted">Actuel</span>

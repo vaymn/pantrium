@@ -8,7 +8,7 @@ import { useSheet } from '../../composables/sheets'
 import { fmt } from '../../format'
 import GoalsSheet from '../../sheets/GoalsSheet.vue'
 import IdentityCard from './IdentityCard.vue'
-import MeasurementsCard from './MeasurementsCard.vue'
+import BodyCard from './BodyCard.vue'
 import PasswordCard from './PasswordCard.vue'
 
 const router = useRouter()
@@ -34,7 +34,7 @@ function questionnaire() {
 
 <template>
   <IdentityCard />
-  <MeasurementsCard />
+  <BodyCard />
   <UCard>
     <template #header><h2 class="font-bold text-highlighted">Objectifs</h2></template>
     <div class="flex flex-col gap-4">

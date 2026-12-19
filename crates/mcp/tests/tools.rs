@@ -72,7 +72,7 @@ async fn agent_flow(pool: PgPool) {
     }
     // One per #[tool] across the tool routers: a router left out of Pantrium::tool_router()
     // would drop a whole group.
-    assert_eq!(names.len(), 35, "tools: {names:?}");
+    assert_eq!(names.len(), 38, "tools: {names:?}");
 
     let (err, m) = call(&c, "log_meal", json!({ "day": "2026-11-28", "slot": "dinner", "name": "Soupe", "kcal": 250, "protein": 8, "carbs": 30, "fat": 9, "note": "bol 400 ml" })).await;
     assert!(!err);
@@ -222,6 +222,44 @@ async fn dish_tools(pool: PgPool) {
         json!({ "dish_id": d["id"], "day": "2026-11-28", "portions": 10 }),
     )
     .await;
+    assert!(err);
+    c.cancel().await.unwrap();
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn measurement_tools(pool: PgPool) {
+    let c = connect(pool).await;
+    let today = pantrium_core::clock::today(chrono_tz::Europe::Paris);
+    let earlier = (today - chrono::Duration::days(7)).to_string();
+    let (err, m) = call(
+        &c,
+        "log_measurements",
+        json!({ "day": earlier, "waist": 92 }),
+    )
+    .await;
+    assert!(!err, "{m}");
+    call(&c, "log_measurements", json!({ "waist": 90.5 })).await;
+    let (_, m) = call(
+        &c,
+        "log_measurements",
+        json!({ "hips": 101, "note": "à jeun" }),
+    )
+    .await;
+    assert_eq!(
+        (m["day"].as_str(), m["waist"].clone(), m["hips"].clone()),
+        (Some(today.to_string().as_str()), json!(90.5), json!(101.0))
+    );
+    for bad in [json!({}), json!({ "waist": 400 }), json!({ "belly": 90 })] {
+        let (err, e) = call(&c, "log_measurements", bad.clone()).await;
+        assert!(err, "{bad} → {e}");
+    }
+    let (_, l) = call(&c, "list_measurements", json!({})).await;
+    assert_eq!(l["measurements"].as_array().unwrap().len(), 2);
+    assert_eq!(l["changes"]["waist"]["change"], -1.5);
+    assert_eq!(l["changes"]["hips"]["change"], 0.0);
+    let (err, _) = call(&c, "delete_measurements", json!({ "day": earlier })).await;
+    assert!(!err);
+    let (err, _) = call(&c, "delete_measurements", json!({ "day": earlier })).await;
     assert!(err);
     c.cancel().await.unwrap();
 }

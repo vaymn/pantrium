@@ -175,6 +175,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::own_foods::routes())
         .merge(routes::recipes::routes())
         .merge(routes::weights::routes())
+        .merge(routes::measurements::routes())
         .merge(routes::days::routes())
         .with_state(state)
 }

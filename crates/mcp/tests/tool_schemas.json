@@ -848,6 +848,25 @@
     "name": "delete_meal"
   },
   {
+    "description": "Delete the body measurements of a day.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "Day of the measurements to delete, YYYY-MM-DD.",
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day"
+      ],
+      "type": "object"
+    },
+    "name": "delete_measurements"
+  },
+  {
     "description": "Delete one of the user's own foods. Recipes keep the values they copied.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1547,6 +1566,35 @@
     "name": "list_dishes"
   },
   {
+    "description": "List body measurement entries, oldest first (default: the last 90 days), and for each measurement its first and last value over the period with the change in cm.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "default": null,
+          "description": "First day, YYYY-MM-DD; defaults to 90 days before `to`.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": null,
+          "description": "Last day (inclusive), YYYY-MM-DD; defaults to today.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_measurements"
+  },
+  {
     "description": "List the user's own foods: foods the reference table lacks (branded products, home-made bases), with their unit (g: values per 100 g; piece: values per piece).",
     "input_schema": {
       "properties": {},
@@ -1711,6 +1759,133 @@
       "type": "object"
     },
     "name": "log_meal"
+  },
+  {
+    "description": "Log body measurements in cm given by the user (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "arm_left": {
+          "default": null,
+          "description": "Left upper arm circumference in cm, at its widest, relaxed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arm_right": {
+          "default": null,
+          "description": "Right upper arm circumference in cm, at its widest, relaxed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "calf_left": {
+          "default": null,
+          "description": "Left calf circumference in cm, at its widest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "calf_right": {
+          "default": null,
+          "description": "Right calf circumference in cm, at its widest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "chest": {
+          "default": null,
+          "description": "Chest circumference in cm, at nipple height, after breathing out.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "day": {
+          "default": null,
+          "description": "Day of the measurements, YYYY-MM-DD; defaults to today. Logging the same day again completes its entry.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hips": {
+          "default": null,
+          "description": "Hip circumference in cm, around the buttocks at their widest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "neck": {
+          "default": null,
+          "description": "Neck circumference in cm, just below the Adam's apple.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "default": null,
+          "description": "e.g. \"le matin, à jeun\"; empty or null clears it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shoulders": {
+          "default": null,
+          "description": "Shoulder circumference in cm, around both shoulders at their widest.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thigh_left": {
+          "default": null,
+          "description": "Left thigh circumference in cm, at its widest, just below the buttock.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thigh_right": {
+          "default": null,
+          "description": "Right thigh circumference in cm, at its widest, just below the buttock.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "waist": {
+          "default": null,
+          "description": "Waist circumference in cm, at navel height, relaxed, after breathing out (not the body height).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "log_measurements"
   },
   {
     "description": "Log a weigh-in in kg (day defaults to today; a second one the same day replaces it). The goals' body weight then follows the 7-day trend.",
