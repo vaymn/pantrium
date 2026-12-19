@@ -87,9 +87,9 @@ Dans `claude_desktop_config.json` :
 |---|---|
 | `log_meal`, `update_meal`, `delete_meal` | Repas. Mise à jour : `{ id, changes: { … } }`, seuls les champs fournis changent, un champ inconnu est refusé |
 | `log_activity`, `update_activity`, `delete_activity` | Activités (kcal dépensées en plus d'une journée normale) |
-| `day_summary` | Bilan du jour : totaux, objectifs ajustés par le bonus d'activité, reste, repas et activités avec leurs ids |
+| `day_summary` | Bilan du jour : totaux, `base_goals` (avant bonus), `bonus`, `goals` (objectifs du jour, bonus compris), `remaining_kcal` (le reste à annoncer), repas et activités avec leurs ids |
 | `history` | Totaux par jour sur une période (un an maximum) |
-| `get_goals`, `set_goals` | Objectifs journaliers et poids |
+| `get_goals`, `set_goals` | Objectifs journaliers de base (sans le bonus du jour) et poids. `sport_in_goal` : `false` = le sport n'est pas dans l'objectif de base, chaque activité notée ajoute un bonus (50 % des kcal, plafonné à 400) ; `true` = le sport habituel y est déjà, les activités n'ajoutent rien |
 | `log_weight`, `list_weights`, `delete_weight`, `get_expenditure_estimate` | Pesées (une par jour, tendance sur 7 jours) et dépense observée |
 | `log_measurements`, `list_measurements`, `delete_measurements` | Mensurations en cm (cou, épaules, poitrine, tour de taille, hanches, bras, cuisse et mollet gauche/droit), un relevé par jour : renoter le même jour complète le relevé (champ absent gardé, `null` l'efface, au moins une mesure). `list_measurements` (90 derniers jours par défaut) renvoie `measurements` et `changes` (première et dernière valeur de chaque mesure, écart en cm). Sans effet sur les objectifs |
 | `list_dishes` | Plats préparés (batch avec portions restantes, récurrents), disponibles d'abord. Macros par portion |

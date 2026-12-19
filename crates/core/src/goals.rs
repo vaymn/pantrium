@@ -66,8 +66,10 @@ pub struct Goals {
     pub fat: f64,
     /// Body weight in kg, used by the agent to estimate activities.
     pub weight_kg: Option<f64>,
-    /// The user's usual sport is already in the kcal goal (onboarding: "je ne note pas mes
-    /// séances"): logged activities then give no bonus, so sport is not counted twice.
+    /// Where sport is counted, never both. false: the base goal excludes sport, so logged
+    /// activities raise the day's goal (half the burned kcal, capped at 400). true: the base
+    /// goal already includes the usual sport (onboarding: "je ne note pas mes séances"), so
+    /// logged activities add nothing.
     #[serde(default)]
     pub sport_in_goal: bool,
 }

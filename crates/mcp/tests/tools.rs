@@ -226,6 +226,40 @@ async fn dish_tools(pool: PgPool) {
     c.cancel().await.unwrap();
 }
 
+/// sport_in_goal false: a logged activity raises the remaining kcal; true: it changes nothing.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn activity_bonus_follows_sport_in_goal(pool: PgPool) {
+    let c = connect(pool.clone()).await;
+    let remaining = |s: &Value| s["remaining_kcal"].as_f64().unwrap();
+    let day = |d: &str| json!({ "day": d });
+
+    let (_, g) = call(&c, "get_goals", json!({})).await;
+    assert_eq!(g["sport_in_goal"], false);
+    let before = remaining(&call(&c, "day_summary", day("2026-11-28")).await.1);
+    let act = json!({ "day": "2026-11-28", "name": "Vélo", "minutes": 60, "kcal": 500 });
+    let (err, a) = call(&c, "log_activity", act).await;
+    assert!(!err, "{a}");
+    let s = call(&c, "day_summary", day("2026-11-28")).await.1;
+    assert_eq!(remaining(&s), before + 250.0, "{s}");
+    assert_eq!(s["bonus"]["kcal"], 250.0);
+
+    // Set by apply_goals from the questionnaire; set directly here.
+    sqlx::query("UPDATE goals SET sport_in_goal = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, g) = call(&c, "get_goals", json!({})).await;
+    assert_eq!(g["sport_in_goal"], true);
+    let before = remaining(&call(&c, "day_summary", day("2026-11-29")).await.1);
+    let act = json!({ "day": "2026-11-29", "name": "Vélo", "minutes": 60, "kcal": 500 });
+    let (err, a) = call(&c, "log_activity", act).await;
+    assert!(!err, "{a}");
+    let s = call(&c, "day_summary", day("2026-11-29")).await.1;
+    assert_eq!(remaining(&s), before, "{s}");
+    assert_eq!(s["bonus"]["kcal"], 0.0);
+    c.cancel().await.unwrap();
+}
+
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn measurement_tools(pool: PgPool) {
     let c = connect(pool).await;
