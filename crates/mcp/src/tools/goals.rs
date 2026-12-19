@@ -202,7 +202,9 @@ impl Pantrium {
         reply(weights::expenditure(&self.pool, self.uid(&ctx)?, self.today()).await)
     }
 
-    #[tool(description = "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.")]
+    #[tool(
+        description = "Get the user's base daily goals (kcal, protein, carbs, fat), without the day's activity bonus (see day_summary), body weight and sport_in_goal."
+    )]
     async fn get_goals(&self, ctx: RequestContext<RoleServer>) -> Result<CallToolResult, McpError> {
         reply(goals::get(&self.pool, self.uid(&ctx)?).await)
     }
