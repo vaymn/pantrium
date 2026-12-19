@@ -261,7 +261,7 @@ pub fn changes(entries: &[Measurement]) -> BTreeMap<&'static str, Change> {
         let Some((first_day, first)) = seen.next() else {
             continue;
         };
-        let (last_day, last) = seen.last().unwrap_or((first_day, first));
+        let (last_day, last) = seen.next_back().unwrap_or((first_day, first));
         out.insert(
             *name,
             Change {
