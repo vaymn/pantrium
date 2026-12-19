@@ -8,7 +8,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
-use crate::ingredients::normalize_name;
+use crate::own_foods::normalize_name;
 use crate::Result;
 
 /// The data file embedded at build time.
@@ -112,7 +112,7 @@ pub fn parse(data: &str) -> std::result::Result<Table, String> {
 }
 
 /// Loads `data` into `foods` unless it is already the loaded file. Foods gone from the file are
-/// deleted (ingredients made from them keep their values and lose the link), but a file that
+/// deleted (recipe lines copied from them keep their values and lose the link), but a file that
 /// would remove more than a fifth of the loaded foods (empty, truncated, or an older binary) is
 /// refused and the current data kept. Safe to run from several processes at once.
 pub async fn load(pool: &PgPool, data: &str) -> anyhow::Result<bool> {

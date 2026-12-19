@@ -177,25 +177,14 @@ export interface NewActivity {
 
 /** By weight (macros per 100 g, quantities in grams) or by piece (macros per piece, quantities in pieces). */
 export type Unit = 'g' | 'piece'
-export interface Ingredient extends Macros {
+/** One of the user's own foods (absent from the reference table); recipes copy its values. */
+export interface OwnFood extends Macros {
   id: string
   name: string
   unit: Unit
-  /** Reference food the values were copied from. */
-  food: { id: number; name: string } | null
-  /** Weight of one piece in grams (unit piece made from a food). */
-  piece_grams: number | null
   created_at: string
 }
-export type NewIngredient = Macros & { name: string; unit: Unit }
-/** An ingredient from a reference food; an existing one of the same name is returned instead. */
-export interface NewIngredientFromFood {
-  food_id: number
-  name?: string
-  unit?: Unit
-  /** Required with unit piece. */
-  piece_grams?: number
-}
+export type NewOwnFood = Macros & { name: string; unit: Unit }
 
 /** Reference food (Ciqual), values per 100 g. */
 export interface Food extends Macros {
@@ -208,20 +197,56 @@ export interface Food extends Macros {
 export interface FoodSearch {
   /** Attribution to show with the results, null without data. */
   source: string | null
+  /** The user's own foods matching. */
+  own: OwnFood[]
   foods: Food[]
 }
 
 export interface StepItem {
-  ingredient_id: string
-  ingredient: string
+  /** The recipe line used. */
+  item_id: string
+  name: string
   unit: Unit
-  /** Partial quantity in the ingredient's unit; null = the recipe's whole quantity. */
+  /** Partial quantity in the line's unit; null = the line's whole quantity. */
   quantity: number | null
 }
 export interface Step { text: string; items: StepItem[] }
-export interface StepInput { text: string; items: { ingredient_id: string; quantity?: number | null }[] }
-/** `quantity` is in the ingredient's unit. */
-export interface RecipeItem { ingredient_id: string; ingredient: string; unit: Unit; quantity: number; macros: Macros }
+/** `item`: position of the line in the recipe's items (the list sent with it). */
+export interface StepInput { text: string; items: { item: number; quantity?: number | null }[] }
+/** A recipe line: its own copy of a food's values (`per_unit`, per 100 g or per piece). */
+export interface RecipeItem {
+  id: string
+  name: string
+  unit: Unit
+  /** In the line's unit. */
+  quantity: number
+  per_unit: Macros
+  /** For the quantity. */
+  macros: Macros
+  /** Where the values were copied from (null when typed, or gone). */
+  food: { id: number; name: string } | null
+  piece_grams: number | null
+  own_food: { id: string; name: string } | null
+  /** Values changed by hand after the copy. */
+  edited: boolean
+}
+/**
+ * A line to save: `id` keeps an existing line (its values too, unless new ones are given);
+ * `food_id` / `own_food_id` without values copies the source; the four values type them.
+ */
+export interface ItemInput {
+  id?: string
+  quantity: number
+  name?: string
+  unit?: Unit
+  food_id?: number
+  piece_grams?: number
+  own_food_id?: string
+  kcal?: number
+  protein?: number
+  carbs?: number
+  fat?: number
+}
 export interface Recipe {
   id: string
   name: string
@@ -240,7 +265,7 @@ export interface RecipeInput {
   description: string
   portions: number
   default_slot: Slot | null
-  items: { ingredient_id: string; quantity: number }[]
+  items: ItemInput[]
   /** Replaces the whole list; empty steps are dropped by the server. */
   steps: (string | StepInput)[]
 }
@@ -312,12 +337,11 @@ export const api = {
   logWeight: (w: { day: string; kg: number; note: string | null }) => req<Omit<WeightPoint, 'trend'>>('POST', '/weights', w),
   deleteWeight: (day: string) => req<void>('DELETE', `/weights/${day}`),
   expenditure: () => req<Expenditure>('GET', '/weights/expenditure'),
-  ingredients: () => req<Ingredient[]>('GET', '/ingredients'),
-  createIngredient: (i: NewIngredient) => req<Ingredient>('POST', '/ingredients', i),
-  updateIngredient: (id: string, i: Partial<NewIngredient>) => req<Ingredient>('PATCH', `/ingredients/${id}`, i),
-  deleteIngredient: (id: string) => req<void>('DELETE', `/ingredients/${id}`),
-  createIngredientFromFood: (i: NewIngredientFromFood) => req<Ingredient>('POST', '/ingredients/from-food', i),
-  refreshIngredientFromFood: (id: string) => req<Ingredient>('POST', `/ingredients/${id}/refresh-from-food`),
+  ownFoods: () => req<OwnFood[]>('GET', '/foods/mine'),
+  createOwnFood: (f: NewOwnFood) => req<OwnFood>('POST', '/foods/mine', f),
+  updateOwnFood: (id: string, f: Partial<NewOwnFood>) => req<OwnFood>('PATCH', `/foods/mine/${id}`, f),
+  deleteOwnFood: (id: string) => req<void>('DELETE', `/foods/mine/${id}`),
+  food: (id: number) => req<Food>('GET', `/foods/${id}`),
   searchFoods: (q: string, limit = 20) =>
     req<FoodSearch>('GET', `/foods?q=${encodeURIComponent(q)}&limit=${limit}`),
   recipes: () => req<Recipe[]>('GET', '/recipes'),
@@ -326,6 +350,7 @@ export const api = {
   deleteRecipe: (id: string) => req<void>('DELETE', `/recipes/${id}`),
   duplicateRecipe: (id: string, b: { name?: string } = {}) => req<Recipe>('POST', `/recipes/${id}/duplicate`, b),
   cookRecipe: (id: string, b: { scale: number; portions: number }) => req<Dish>('POST', `/recipes/${id}/cook`, b),
+  refreshRecipeItem: (id: string, item: string) => req<Recipe>('POST', `/recipes/${id}/items/${item}/refresh`),
   updateMeal: (id: string, p: MealPatch) => req<Meal>('PATCH', `/meals/${id}`, p),
   deleteMeal: (id: string) => req<void>('DELETE', `/meals/${id}`),
   updateActivity: (id: string, p: ActivityPatch) => req<Activity>('PATCH', `/activities/${id}`, p),

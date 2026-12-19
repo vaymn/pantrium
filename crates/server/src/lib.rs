@@ -172,7 +172,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::goals::routes())
         .merge(routes::dishes::routes())
         .merge(routes::foods::routes())
-        .merge(routes::ingredients::routes())
+        .merge(routes::own_foods::routes())
         .merge(routes::recipes::routes())
         .merge(routes::weights::routes())
         .merge(routes::days::routes())

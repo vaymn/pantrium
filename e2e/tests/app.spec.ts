@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { choose, login, password, uid, user } from './helpers'
+import { addOwnFood, choose, login, password, pickFood, uid, user } from './helpers'
 
 test('wrong password is refused', async ({ page }) => {
   await page.goto('/')
@@ -36,44 +36,30 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   const id = uid()
   await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
 
-  // Lentils by weight (per 100 g), onions by piece (per onion).
-  for (const [name, kcal, p, c, f, piece] of [
-    [`Lentilles ${id}`, '340', '24', '50', '1.5', ''],
-    [`Oignon ${id}`, '44', '1.21', '9.9', '0.11', 'yes'],
-  ]) {
-    await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
-    await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
-    await page.getByLabel('Nom', { exact: true }).fill(name)
-    if (piece) await choose(page, 'Compté', 'À la pièce : valeurs par pièce')
-    await page.getByLabel('kcal', { exact: true }).fill(kcal)
-    await page.getByLabel('Protéines g', { exact: true }).fill(p)
-    await page.getByLabel('Glucides g', { exact: true }).fill(c)
-    await page.getByLabel('Lipides g', { exact: true }).fill(f)
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
-    await expect(page.locator('.ingrow', { hasText: name })).toContainText(piece ? '/ pièce' : '/ 100 g')
-  }
+  // My foods: lentils by weight (per 100 g), onions by piece (per onion).
+  await addOwnFood(page, `Lentilles ${id}`, ['340', '24', '50', '1.5'])
+  await addOwnFood(page, `Oignon ${id}`, ['44', '1.21', '9.9', '0.11'], true)
 
   const recipe = `Dahl ${id}`
-  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   await page.getByLabel('Nom', { exact: true }).fill(recipe)
   await page.getByLabel('Portions', { exact: true }).fill('4')
   // A usual slot that the test later overrides: proves both the prefill and the user's choice.
   await choose(page, 'Moment habituel', 'Dîner')
+  await pickFood(page, 'Aliment de la ligne 1', `lentilles ${id}`, `Lentilles ${id}`)
+  await page.getByLabel(`Quantité de Lentilles ${id}`, { exact: true }).fill('300')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
-  await choose(page, 'Ingrédient 1', `Lentilles ${id}`)
-  await page.getByLabel("Quantité de l'ingrédient 1").fill('300')
-  await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
-  await choose(page, 'Ingrédient 2', `Oignon ${id}`)
-  await page.getByLabel("Quantité de l'ingrédient 2").fill('2')
+  await pickFood(page, 'Aliment de la ligne 2', `oignon ${id}`, `Oignon ${id}`)
+  await page.getByLabel(`Quantité de Oignon ${id}`, { exact: true }).fill('2')
   // 300 g lentils (1020 kcal) + 2 onions (88 kcal) = 1108 kcal, 277 per portion.
   await expect(page.getByText('Par portion : 277 kcal')).toBeVisible()
 
-  // Steps list the recipe ingredients they use, the lentils split over two steps.
+  // Steps list the recipe lines they use, the lentils split over two steps.
   await page.getByRole('button', { name: 'Étape', exact: true }).click()
   await page.getByLabel('Étape 1', { exact: true }).fill('Rincer et cuire les lentilles')
   await choose(page, "Ajouter un ingrédient à l'étape 1", `Lentilles ${id}`)
-  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 1`).fill('200')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 1`, { exact: true }).fill('200')
   // After a pick, the select shows its label again, not the ingredient's id.
   await expect(page.getByLabel("Ajouter un ingrédient à l'étape 1")).toHaveText('+ ingrédient utilisé')
   await expect(page.getByText(`Pas encore utilisé dans une étape : Oignon ${id}`)).toBeVisible()
@@ -81,21 +67,24 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await page.getByLabel('Étape 2', { exact: true }).fill('Ajouter l\'oignon et le reste')
   await choose(page, "Ajouter un ingrédient à l'étape 2", `Oignon ${id}`)
   await choose(page, "Ajouter un ingrédient à l'étape 2", `Lentilles ${id}`)
-  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('100')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`, { exact: true }).fill('100')
   await expect(page.getByText('Pas encore utilisé dans une étape')).toHaveCount(0)
-  // Taking the onion out of the recipe flags its link in step 2; putting it back restores it.
-  await page.getByRole('button', { name: "Retirer l'ingrédient 2" }).click()
+  // Taking the onion out of the recipe flags its link in step 2 (left out at save); a new onion
+  // line is another line, not linked.
+  await page.getByRole('button', { name: `Retirer Oignon ${id}`, exact: true }).click()
   await expect(page.getByText(`Oignon ${id} n'est plus dans la recette : retiré de l'étape 2 à l'enregistrement.`)).toBeVisible()
   await expect(page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`)).toHaveValue('100')
   await page.getByRole('button', { name: 'Ingrédient', exact: true }).click()
-  await choose(page, 'Ingrédient 2', `Oignon ${id}`)
-  await page.getByLabel("Quantité de l'ingrédient 2").fill('2')
+  await pickFood(page, 'Aliment de la ligne 2', `oignon ${id}`, `Oignon ${id}`)
+  await page.getByLabel(`Quantité de Oignon ${id}`, { exact: true }).fill('2')
+  await page.getByRole('button', { name: `Retirer Oignon ${id} de l'étape 2` }).click()
   await expect(page.getByText("n'est plus dans la recette")).toHaveCount(0)
+  await choose(page, "Ajouter un ingrédient à l'étape 2", `Oignon ${id}`)
   // Partial quantities over the recipe's are refused at save.
-  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('101')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`, { exact: true }).fill('101')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByText('les quantités des étapes dépassent celle de la recette (300 g)')).toBeVisible()
-  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`).fill('100')
+  await page.getByLabel(`Quantité de Lentilles ${id} à l'étape 2`, { exact: true }).fill('100')
   // Step quantity fields line up whatever their unit (g, pièce(s)).
   const lefts = await page.locator('.linkrow input').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(new Set(lefts).size, `step quantity fields at ${lefts}`).toBe(1)
@@ -120,7 +109,7 @@ test('recipe: ingredients, cook, eat a portion', async ({ page }, info) => {
   await expect(detail.locator('.qtyrow')).toHaveText([`Lentilles ${id}450 g`, `Oignon ${id}3 pièces`])
   await expect(detail).toContainText(/Total : 1\s662 kcal/)
   // Step ingredients follow the portions too: 200 g → 300 g, the whole onion 220 g → 330 g.
-  await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Oignon ${id} 3 pièces · Lentilles ${id} 150 g`])
+  await expect(detail.locator('.stepitems')).toHaveText([`Lentilles ${id} 300 g`, `Lentilles ${id} 150 g · Oignon ${id} 3 pièces`])
   await detail.getByRole('button', { name: /Revenir à 4/ }).click()
   await expect(detail.locator('.qtyrow').first()).toContainText('300 g')
   // An invalid count disables cooking and says why.
@@ -236,86 +225,103 @@ test('theme picker overrides the system and is remembered', async ({ page }, inf
   await expect.poll(bg).toBe(systemBg)
 })
 
-test('an ingredient created from the recipe editor is saved and added to the recipe', async ({ page }) => {
+test('a line typed in the recipe editor, kept among my foods', async ({ page }) => {
   await login(page)
   const id = uid()
   await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
   await recipe.getByLabel('Nom', { exact: true }).fill(`Omelette ${id}`)
-  // Typed in the ingredient search, then "Créer": the ingredient sheet opens with that name.
-  await recipe.getByLabel('Ingrédient 1', { exact: true }).click()
+  await recipe.getByLabel('Portions', { exact: true }).fill('1')
+  // Typed in the search, then "Créer": the line takes that name and its values open.
+  await recipe.getByLabel('Aliment de la ligne 1', { exact: true }).click()
   await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill(`Œuf maison ${id}`)
   await page.getByRole('option', { name: `Créer "Œuf maison ${id}"` }).click()
-
-  // Two windows are open: the ingredient's own Save button must save the ingredient.
-  const ingredient = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
-  await expect(ingredient.getByLabel('Nom', { exact: true })).toHaveValue(`Œuf maison ${id}`)
-  await ingredient.getByLabel('kcal', { exact: true }).fill('145')
-  await ingredient.getByLabel('Protéines g', { exact: true }).fill('12.5')
-  await ingredient.getByLabel('Glucides g', { exact: true }).fill('0.7')
-  await ingredient.getByLabel('Lipides g', { exact: true }).fill('10')
-  await ingredient.getByRole('button', { name: 'Enregistrer' }).click()
-  await expect(ingredient).toBeHidden()
-
-  await expect(recipe).toBeVisible()
-  await expect(recipe.getByLabel('Nom', { exact: true })).toHaveValue(`Omelette ${id}`)
-  await expect(recipe.getByLabel('Ingrédient 1', { exact: true })).toContainText(`Œuf maison ${id}`)
+  const name = `Œuf maison ${id}`
+  await expect(recipe.getByLabel('Nom de la ligne 1')).toHaveValue(name)
+  await expect(recipe.getByText('Valeurs saisies')).toBeVisible()
+  await recipe.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(recipe.getByText(`${name} : indique une quantité positive.`)).toBeVisible()
+  await choose(page, `Compter ${name}`, 'À la pièce')
+  await recipe.getByLabel(`Quantité de ${name}`, { exact: true }).fill('3')
+  await recipe.getByLabel(`kcal de ${name}`).fill('80')
+  await recipe.getByLabel(`Protéines g de ${name}`).fill('7')
+  await recipe.getByLabel(`Glucides g de ${name}`).fill('0.5')
+  await recipe.getByLabel(`Lipides g de ${name}`).fill('5.5')
+  await recipe.getByRole('checkbox').click()
+  await expect(recipe.getByRole('checkbox')).toHaveAttribute('aria-checked', 'true')
+  await expect(recipe.getByText('Par portion : 240 kcal')).toBeVisible()
+  await recipe.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(recipe).toBeHidden()
+  await expect(page.locator('.recipe', { hasText: `Omelette ${id}` })).toContainText('240 kcal / portion')
+  // The typed food is now among mine, and the line copied it.
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Mes aliments' }).click()
+  await expect(page.locator('.ingrow', { hasText: name })).toContainText('80 kcal')
 })
 
-test('recipe: an existing ingredient, a reference food and a new one, without leaving the editor', async ({ page }, info) => {
+test('recipe lines copy their food: my foods, reference foods, taken again', async ({ page }, info) => {
   await login(page)
   const id = uid()
-  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
-  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
-  // The ingredient sheet fills itself from a reference food.
-  await page.getByRole('button', { name: 'Nouveau', exact: true }).click()
-  const sheet = page.getByRole('dialog', { name: 'Nouvel ingrédient' })
-  await sheet.getByLabel('Aliment de référence').click()
-  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('carotte test')
-  await page.getByRole('option', { name: /^Carotte test, crue.*100 g/ }).click()
-  await expect(sheet.getByLabel('kcal', { exact: true })).toHaveValue('36')
-  await sheet.getByLabel('Nom', { exact: true }).fill(`Carotte ${id}`)
-  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
-  await expect(page.locator('.ingrow', { hasText: `Carotte ${id}` })).toContainText('36 kcal')
+  await addOwnFood(page, `Carotte ${id}`, ['36', '0.8', '6.5', '0.2'])
 
-  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Recettes' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
   await page.getByRole('button', { name: 'Nouvelle', exact: true }).click()
   const recipe = page.getByRole('dialog', { name: 'Nouvelle recette' })
   await recipe.getByLabel('Nom', { exact: true }).fill(`Riz sauté ${id}`)
   await recipe.getByLabel('Portions', { exact: true }).fill('2')
   // 1. One of mine, found by typing without accents.
-  await recipe.getByLabel('Ingrédient 1', { exact: true }).click()
-  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill(`carotte ${id}`)
-  await page.getByRole('option', { name: `Carotte ${id}`, exact: true }).click()
-  await recipe.getByLabel("Quantité de l'ingrédient 1").fill('100')
-  // 2. A reference food, by weight.
+  await pickFood(page, 'Aliment de la ligne 1', `carotte ${id}`, `Carotte ${id}`)
+  await recipe.getByLabel(`Quantité de Carotte ${id}`, { exact: true }).fill('100')
+  await expect(recipe.getByText(`Mes aliments · Carotte ${id}`)).toBeVisible()
+  // 2. A reference food, by weight, renamed on the line.
   await recipe.getByRole('button', { name: 'Ingrédient', exact: true }).click()
-  await recipe.getByLabel('Ingrédient 2', { exact: true }).click()
+  await recipe.getByLabel('Aliment de la ligne 2', { exact: true }).click()
   await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('riz test cuit')
   await expect(page.getByText(/Aliments de référence/)).toBeVisible()
   await page.screenshot({ path: `results/ingredient-search-${info.project.name}.png` })
   await page.getByRole('option', { name: /^Riz basmati test, cuit.*100 g/ }).click()
-  await recipe.getByLabel("Quantité de l'ingrédient 2").fill('300')
+  await recipe.getByLabel('Nom de la ligne 2').fill('Riz basmati')
+  await recipe.getByLabel('Quantité de Riz basmati', { exact: true }).fill('300')
   // 3. A reference food by piece: 50 g eggs.
   await recipe.getByRole('button', { name: 'Ingrédient', exact: true }).click()
-  await recipe.getByLabel('Ingrédient 3', { exact: true }).click()
-  await page.getByPlaceholder('Nom (riz, œuf, carotte…)').fill('OEUF test')
-  await page.getByRole('option', { name: /^Œuf test, cru.*100 g/ }).click()
+  await pickFood(page, 'Aliment de la ligne 3', 'OEUF test', /^Œuf test, cru.*100 g/)
+  await recipe.getByRole('button', { name: 'Valeurs de Œuf test, cru', exact: true }).click()
   await choose(page, 'Compter Œuf test, cru', 'À la pièce')
   await recipe.getByLabel("Poids d'une pièce de Œuf test, cru").fill('50')
-  await recipe.getByLabel("Quantité de l'ingrédient 3").fill('2')
+  await recipe.getByLabel('Quantité de Œuf test, cru', { exact: true }).fill('2')
   // 36 + 390 + 2 × 70 = 566 kcal, 283 per portion.
   await expect(recipe.getByText('Par portion : 283 kcal')).toBeVisible()
+  await expect(recipe.getByText('Ciqual · Œuf test, cru · 50 g la pièce')).toBeVisible()
   await page.screenshot({ path: `results/recipe-foods-${info.project.name}.png` })
   await recipe.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(recipe).toBeHidden()
-  await expect(page.locator('.recipe', { hasText: `Riz sauté ${id}` })).toContainText('283 kcal / portion')
+  const card = page.locator('.recipe', { hasText: `Riz sauté ${id}` })
+  await expect(card).toContainText('283 kcal / portion')
+  await expect(card).toContainText(`Carotte ${id}, Riz basmati, Œuf test, cru`)
 
-  // The foods became ingredients, linked to their source.
-  await page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' }).click()
-  await page.locator('.ingrow', { hasText: 'Œuf test, cru' }).first().click()
-  await expect(page.getByText('Valeurs venues de : Œuf test, cru (50 g la pièce)')).toBeVisible()
+  // Changing my carrot does not change the recipe…
+  await page.getByRole('button', { name: 'Menu du compte' }).click()
+  await page.getByRole('button', { name: 'Mes aliments' }).click()
+  await page.locator('.ingrow', { hasText: `Carotte ${id}` }).click()
+  await page.getByRole('dialog', { name: "Modifier l'aliment" }).getByLabel('kcal', { exact: true }).fill('236')
+  await page.getByRole('dialog', { name: "Modifier l'aliment" }).getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
+  await expect(card).toContainText('283 kcal / portion')
+  // …until its values are taken again; values typed over a copy are flagged.
+  await card.click()
+  await page.getByRole('dialog', { name: `Riz sauté ${id}` }).getByRole('button', { name: 'Modifier' }).click()
+  const editor = page.getByRole('dialog', { name: 'Modifier la recette' })
+  await editor.getByRole('button', { name: `Reprendre les valeurs de Carotte ${id}` }).click()
+  await expect(editor.getByText('Par portion : 383 kcal')).toBeVisible()
+  await editor.getByRole('button', { name: 'Valeurs de Riz basmati', exact: true }).click()
+  await editor.getByLabel('kcal de Riz basmati').fill('140')
+  await expect(editor.getByText('valeurs modifiées')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('recipe-lines.png'), fullPage: true })
+  await editor.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(editor).toBeHidden()
+  // 236 + 420 + 140 = 796 kcal, 398 per portion.
+  await expect(card).toContainText('398 kcal / portion')
 })
 
 test('calendar: month grid, day summary, open a day', async ({ page }, info) => {
@@ -427,14 +433,13 @@ test('recipe steps: add, reorder, read back after reload', async ({ page }, info
 test('cooking mode: ingredients, one step at a time, resume, then cook', async ({ page }, info) => {
   await login(page)
   const id = uid()
-  const ing = await (await page.request.post('/api/ingredients', { data: { name: `Riz ${id}`, kcal: 350, protein: 7, carbs: 78, fat: 1 } })).json()
   const name = `Riz cantonais ${id}`
   const res = await page.request.post('/api/recipes', {
     data: {
       name,
       portions: 2,
-      items: [{ ingredient_id: ing.id, quantity: 200 }],
-      steps: ['Rincer le riz', { text: 'Cuire le riz', items: [{ ingredient_id: ing.id }] }, 'Sauter le tout'],
+      items: [{ name: `Riz ${id}`, quantity: 200, kcal: 350, protein: 7, carbs: 78, fat: 1 }],
+      steps: ['Rincer le riz', { text: 'Cuire le riz', items: [{ item: 0 }] }, 'Sauter le tout'],
     },
   })
   expect(res.ok()).toBeTruthy()
@@ -629,8 +634,13 @@ test('urls: every view can be opened directly, back and forward follow', async (
   await expect(page.getByRole('tab', { name: '30 jours' })).toHaveAttribute('data-state', 'active')
   await page.goto('/plats')
   await active('Plats')
+  // The former ingredients sub-tab leads to the recipes; my foods have their own page.
   await page.goto('/recettes/ingredients')
-  await expect(page.getByRole('group', { name: 'Recettes ou ingrédients' }).getByRole('tab', { name: 'Ingrédients' })).toHaveAttribute('data-state', 'active')
+  await expect(page).toHaveURL(/\/recettes$/)
+  await active('Recettes')
+  await page.goto('/aliments')
+  await expect(page.getByRole('heading', { name: 'Mes aliments' })).toBeVisible()
+  await expect(page).toHaveTitle('Mes aliments · Pantrium')
 
   // A day: arrows change the URL, today has none.
   await page.goto('/jour')

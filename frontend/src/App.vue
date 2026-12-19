@@ -25,6 +25,7 @@ const CalendarView = defineAsyncComponent(() => import('./views/CalendarView.vue
 const OnboardingView = defineAsyncComponent(() => import('./views/OnboardingView.vue'))
 const AccountView = defineAsyncComponent(() => import('./views/AccountView.vue'))
 const AdminView = defineAsyncComponent(() => import('./views/AdminView.vue'))
+const OwnFoodsView = defineAsyncComponent(() => import('./views/OwnFoodsView.vue'))
 const PasswordCard = defineAsyncComponent(() => import('./components/account/PasswordCard.vue'))
 
 const route = useRoute()
@@ -49,7 +50,7 @@ const tabs: TabsItem[] = [
 ]
 
 // Bookmark names. The recipes view names its open recipe itself.
-const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', onboarding: 'Questionnaire', account: 'Compte', admin: 'Administration' }
+const TITLES: Record<View, string> = { day: 'Jour', calendar: 'Calendrier', history: 'Historique', recipes: 'Recettes', dishes: 'Plats', 'own-foods': 'Mes aliments', onboarding: 'Questionnaire', account: 'Compte', admin: 'Administration' }
 watchEffect(() => {
   if (route.name === 'recipe') return
   const what =
@@ -110,6 +111,7 @@ function openPage(path: string) {
       <OnboardingView v-if="view === 'onboarding'" />
       <AccountView v-else-if="view === 'account'" />
       <AdminView v-else-if="view === 'admin' && user.is_admin" />
+      <OwnFoodsView v-else-if="view === 'own-foods'" />
       <HistoryView v-else-if="view === 'history'" />
       <RecipesView v-else-if="view === 'recipes'" />
       <CalendarView v-else-if="view === 'calendar'" />

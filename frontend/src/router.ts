@@ -25,9 +25,12 @@ export const router = createRouter({
     { path: '/calendrier/:month?', name: 'calendar', component: Empty, beforeEnter: (to) => !to.params.month || validMonth(param(to, 'month')) || '/calendrier' },
     { path: '/historique', name: 'history', component: Empty },
     { path: '/recettes', name: 'recipes', component: Empty },
-    { path: '/recettes/ingredients', name: 'ingredients', component: Empty },
+    // The former ingredients sub-tab: own foods now have their page (/aliments).
+    { path: '/recettes/ingredients', redirect: '/recettes' },
     { path: '/recettes/:id', name: 'recipe', component: Empty },
     { path: '/plats', name: 'dishes', component: Empty },
+    // The user's own foods, opened from the menu (no tab of their own).
+    { path: '/aliments', name: 'own-foods', component: Empty },
     { path: '/objectifs/questionnaire', name: 'onboarding', component: Empty },
     // Account pages, opened from the menu (no tab of their own).
     { path: '/compte', redirect: '/compte/profil' },

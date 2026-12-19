@@ -1,13 +1,15 @@
-//! Recipes: ingredients with quantities; macros are computed from the ingredients.
-//! Cooking a recipe creates a batch dish with the recipe's totals.
+//! Recipes: lines (each with its own copy of a food's values) and quantities; macros are
+//! computed from the lines. Cooking a recipe creates a batch dish with the recipe's totals.
 
 mod cook;
 mod copy;
+mod lines;
 mod model;
 mod steps;
 
 pub use cook::{cook, default_portions};
 pub use copy::duplicate;
+pub use lines::refresh_item;
 pub use model::*;
 pub use steps::{MAX_STEPS, MAX_STEP_LEN};
 
@@ -18,8 +20,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::error::{invalid, Error, Result};
-use crate::ingredients::Unit;
 use crate::model::{check_max, check_name, patch, patch_name, patch_text, Macros, Slot};
+use crate::own_foods::Unit;
+use lines::{load_items, set_items, ItemRow, ITEMS};
 use steps::{check_steps, load_steps, prune_step_items, set_steps};
 
 #[derive(sqlx::FromRow)]
@@ -32,32 +35,6 @@ struct Row {
     created_at: DateTime<Utc>,
 }
 
-#[derive(sqlx::FromRow)]
-struct ItemRow {
-    recipe_id: Uuid,
-    ingredient_id: Uuid,
-    ingredient: String,
-    unit: Unit,
-    quantity: f64,
-    kcal: f64,
-    protein: f64,
-    carbs: f64,
-    fat: f64,
-}
-
-impl ItemRow {
-    /// Unrounded macros of this item's quantity × `scale`.
-    fn macros(&self, scale: f64) -> Macros {
-        let k = self.quantity * scale / self.unit.per();
-        Macros {
-            kcal: self.kcal * k,
-            protein: self.protein * k,
-            carbs: self.carbs * k,
-            fat: self.fat * k,
-        }
-    }
-}
-
 fn check_portions(v: f64) -> Result<f64> {
     let v = check_max("portions", v, 1000.0, "portions")?;
     if v <= 0.0 || (v * 2.0).fract() != 0.0 {
@@ -67,16 +44,7 @@ fn check_portions(v: f64) -> Result<f64> {
 }
 
 fn assemble(r: Row, items: Vec<ItemRow>, steps: Vec<Step>) -> Recipe {
-    let items: Vec<RecipeItem> = items
-        .into_iter()
-        .map(|i| RecipeItem {
-            macros: i.macros(1.0),
-            ingredient_id: i.ingredient_id,
-            ingredient: i.ingredient,
-            unit: i.unit,
-            quantity: i.quantity,
-        })
-        .collect();
+    let items: Vec<RecipeItem> = items.into_iter().map(ItemRow::into_item).collect();
     let total = items.iter().fold(Macros::default(), |t, i| t + i.macros);
     let per = Macros {
         kcal: total.kcal / r.portions,
@@ -103,10 +71,6 @@ fn assemble(r: Row, items: Vec<ItemRow>, steps: Vec<Step>) -> Recipe {
         created_at: r.created_at,
     }
 }
-
-const ITEMS: &str = "SELECT ri.recipe_id, ri.ingredient_id, i.name AS ingredient, i.unit, ri.quantity, i.kcal, i.protein, i.carbs, i.fat
-     FROM recipe_items ri JOIN recipes r ON r.id = ri.recipe_id JOIN ingredients i ON i.id = ri.ingredient_id
-     WHERE r.user_id = $1";
 
 pub async fn list(pool: &PgPool, user: Uuid) -> Result<Vec<Recipe>> {
     let rows: Vec<Row> =
@@ -145,66 +109,12 @@ async fn get_in(conn: &mut PgConnection, user: Uuid, id: Uuid) -> Result<Recipe>
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(Error::NotFound)?;
-    let items = sqlx::query_as(&format!(
-        "{ITEMS} AND ri.recipe_id = $2 ORDER BY ri.position"
-    ))
-    .bind(user)
-    .bind(id)
-    .fetch_all(&mut *conn)
-    .await?;
+    let items = load_items(&mut *conn, user, id).await?;
     let steps = load_steps(&mut *conn, user, Some(id))
         .await?
         .remove(&id)
         .unwrap_or_default();
     Ok(assemble(row, items, steps))
-}
-
-/// Replaces the items of a recipe. Each ingredient must belong to the user.
-async fn set_items(
-    conn: &mut PgConnection,
-    user: Uuid,
-    recipe: Uuid,
-    items: &[ItemInput],
-) -> Result<()> {
-    // Shared lock on the ingredients used: an `ingredients::delete` running meanwhile waits for
-    // this transaction, then sees the new use and refuses (instead of cascading it away).
-    let ids: Vec<Uuid> = items.iter().map(|i| i.ingredient_id).collect();
-    let units: HashMap<Uuid, crate::ingredients::Unit> = sqlx::query_as(
-        "SELECT id, unit FROM ingredients WHERE user_id = $1 AND id = ANY($2) FOR SHARE",
-    )
-    .bind(user)
-    .bind(&ids)
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .collect();
-    sqlx::query("DELETE FROM recipe_items WHERE recipe_id = $1")
-        .bind(recipe)
-        .execute(&mut *conn)
-        .await?;
-    for (pos, it) in items.iter().enumerate() {
-        let quantity = check_quantity(it.quantity)?;
-        if units.get(&it.ingredient_id) == Some(&crate::ingredients::Unit::Piece)
-            && quantity > 1000.0
-        {
-            return invalid("quantity cannot exceed 1000 pieces");
-        }
-        let r = sqlx::query(
-            "INSERT INTO recipe_items (recipe_id, position, ingredient_id, quantity)
-             SELECT $1, $2, id, $4 FROM ingredients WHERE user_id = $3 AND id = $5",
-        )
-        .bind(recipe)
-        .bind(pos as i32)
-        .bind(user)
-        .bind(quantity)
-        .bind(it.ingredient_id)
-        .execute(&mut *conn)
-        .await?;
-        if r.rows_affected() == 0 {
-            return invalid(format!("unknown ingredient {}", it.ingredient_id));
-        }
-    }
-    Ok(())
 }
 
 pub async fn create(pool: &PgPool, user: Uuid, r: NewRecipe) -> Result<Recipe> {
@@ -233,13 +143,7 @@ pub(crate) async fn create_in(tx: &mut PgConnection, user: Uuid, r: NewRecipe) -
 pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Result<Recipe> {
     let steps = p.steps.as_deref().map(check_steps).transpose()?;
     let mut tx = pool.begin().await?;
-    // Concurrent saves of the same recipe run one after the other (items are rewritten).
-    sqlx::query("SELECT 1 FROM recipes WHERE user_id = $1 AND id = $2 FOR UPDATE")
-        .bind(user)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::NotFound)?;
+    lock(&mut tx, user, id).await?;
     let cur = get_in(&mut tx, user, id).await?;
     sqlx::query("UPDATE recipes SET name = $3, description = $4, portions = $5, default_slot = $6 WHERE user_id = $1 AND id = $2")
         .bind(user)
@@ -261,6 +165,17 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: RecipePatch) -> Resu
     let recipe = get_in(&mut tx, user, id).await?;
     tx.commit().await?;
     Ok(recipe)
+}
+
+/// Concurrent writes to the same recipe run one after the other (lines are rewritten).
+async fn lock(conn: &mut PgConnection, user: Uuid, id: Uuid) -> Result<()> {
+    sqlx::query("SELECT 1 FROM recipes WHERE user_id = $1 AND id = $2 FOR UPDATE")
+        .bind(user)
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(())
 }
 
 /// Deletes a recipe. Dishes already cooked from it are kept (unlinked).
@@ -289,7 +204,7 @@ fn fmt_quantity_en(q: f64, unit: Unit) -> String {
     }
 }
 
-/// A recipe quantity in the ingredient's unit: a whole number of grams or pieces, > 0.
+/// A recipe quantity in the line's unit: a whole number of grams or pieces, > 0.
 fn check_quantity(q: f64) -> Result<f64> {
     let q = check_max("quantity", q, 100_000.0, "(g or pieces)")?;
     if q <= 0.0 {

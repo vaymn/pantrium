@@ -1,15 +1,15 @@
 import { computed, ref } from 'vue'
 import { router } from '../router'
 
-export type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes' | 'onboarding' | 'account' | 'admin'
-const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', ingredients: 'recipes', recipe: 'recipes', dishes: 'dishes', onboarding: 'onboarding', 'account-profile': 'account', 'account-settings': 'account', admin: 'admin' }
-const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats', onboarding: '/objectifs/questionnaire', account: '/compte/profil', admin: '/admin' }
+export type View = 'day' | 'calendar' | 'history' | 'recipes' | 'dishes' | 'own-foods' | 'onboarding' | 'account' | 'admin'
+const VIEW_OF: Record<string, View> = { day: 'day', calendar: 'calendar', history: 'history', recipes: 'recipes', recipe: 'recipes', dishes: 'dishes', 'own-foods': 'own-foods', onboarding: 'onboarding', 'account-profile': 'account', 'account-settings': 'account', admin: 'admin' }
+const BASE: Record<View, string> = { day: '/jour', calendar: '/calendrier', history: '/historique', recipes: '/recettes', dishes: '/plats', 'own-foods': '/aliments', onboarding: '/objectifs/questionnaire', account: '/compte/profil', admin: '/admin' }
 const viewOf = (name: unknown): View => VIEW_OF[String(name)] ?? 'day'
 
 /** The view shown, read from the URL (router.ts). */
 export const view = computed(() => viewOf(router.currentRoute.value.name))
 
-// Each tab reopens where it was left (day viewed, month, period, sub-tab). An open recipe is not
+// Each tab reopens where it was left (day viewed, month, period). An open recipe is not
 // kept: the tab reopens on the list.
 const lastPath = ref<Partial<Record<View, string>>>({})
 router.afterEach((to) => {
