@@ -3,7 +3,7 @@
 // only the fields changed are sent (an emptied one is cleared), the others are kept. The latest
 // entry before that day shows as placeholders, a reference never saved as new values.
 import Sheet from './Sheet.vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { api, type Measurement, type MeasurementInput } from '../api'
 import { useDeleteConfirm, useSubmit } from '../composables/submit'
 import { addDays, fmt1, parse } from '../format'
@@ -24,22 +24,35 @@ const f = reactive({
 const { busy, error, run } = useSubmit()
 const { armed, confirm } = useDeleteConfirm()
 
-onMounted(async () => {
-  try {
-    // The last two years up to the day: its own entry (when not given) and the one before.
-    const day = f.day
-    const list = await api.measurements(addDays(day, -730), day)
-    const own = list.at(-1)?.day === day ? list.pop()! : null
-    reference.value = list.at(-1) ?? null
-    if (!current.value && own && f.day === day) {
-      current.value = own
-      f.note = own.note ?? ''
-      for (const m of measures) f.values[m.key] = own[m.key] != null ? fmt1(own[m.key]!) : ''
+// For the chosen day (again when a new entry's day changes): its own entry, opened for editing,
+// and the one before as the reference. The fields stay disabled until then, so nothing typed is
+// overwritten; only the latest request applies.
+const loading = ref(true)
+let latest = 0
+watch(
+  () => f.day,
+  async (day) => {
+    const req = ++latest
+    loading.value = true
+    try {
+      const list = day ? await api.measurements(addDays(day, -730), day) : []
+      if (req !== latest) return
+      const own = list.at(-1)?.day === day ? list.pop()! : null
+      reference.value = list.at(-1) ?? null
+      if (!props.entry) {
+        current.value = own
+        f.note = own?.note ?? ''
+        for (const m of measures) f.values[m.key] = own?.[m.key] != null ? fmt1(own[m.key]!) : ''
+      }
+    } catch {
+      // Only a reference: the form works without it.
+      if (req === latest) reference.value = null
+    } finally {
+      if (req === latest) loading.value = false
     }
-  } catch {
-    // Only a reference: the form works without it.
-  }
-})
+  },
+  { immediate: true },
+)
 
 const placeholder = (k: MeasureKey) => {
   const v = reference.value?.[k]
@@ -76,23 +89,23 @@ const remove = () => confirm(() => run(() => api.deleteMeasurements(current.valu
     @close="emit('close')"
     @submit="save"
   >
-    <UFormField label="Jour"><UInput v-model="f.day" type="date" :disabled="!!current" class="w-full" /></UFormField>
+    <UFormField label="Jour"><UInput v-model="f.day" type="date" :disabled="!!props.entry" class="w-full" /></UFormField>
     <p class="text-sm text-muted">
       Tour de taille au nombril, ventre relâché ; poitrine à hauteur des mamelons ; cou sous la pomme d’Adam ; le reste au plus large, muscles relâchés.
       <template v-if="reference">En grisé : ton relevé du {{ since }}.</template>
     </p>
     <div class="grid grid-cols-2 gap-3">
       <UFormField v-for="m in measures" :key="m.key" :label="m.label">
-        <UInput v-model="f.values[m.key]" inputmode="decimal" :placeholder="placeholder(m.key)" class="w-full" :ui="{ trailing: 'pe-3' }">
+        <UInput v-model="f.values[m.key]" :disabled="loading" inputmode="decimal" :placeholder="placeholder(m.key)" class="w-full" :ui="{ trailing: 'pe-3' }">
           <template #trailing><span class="text-xs text-muted">cm</span></template>
         </UInput>
       </UFormField>
     </div>
-    <UFormField label="Note" hint="facultatif"><UInput v-model="f.note" placeholder="ex. le matin, à jeun" class="w-full" /></UFormField>
+    <UFormField label="Note" hint="facultatif"><UInput v-model="f.note" :disabled="loading" placeholder="ex. le matin, à jeun" class="w-full" /></UFormField>
     <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
     <template #actions="{ form }">
       <UButton v-if="current" color="error" variant="soft" icon="i-iconoir-trash" class="me-auto" :loading="busy && armed" @click="remove">{{ armed ? 'Confirmer' : 'Supprimer' }}</UButton>
-      <UButton type="submit" :form="form" :loading="busy && !armed">Enregistrer</UButton>
+      <UButton type="submit" :form="form" :disabled="loading" :loading="busy && !armed">Enregistrer</UButton>
     </template>
   </Sheet>
 </template>

@@ -167,7 +167,7 @@ pub async fn log(
         });
     }
     if values.iter().all(Option::is_none) && m.note.is_none() {
-        return invalid("indique au moins une mesure");
+        return invalid("indique au moins une mesure (pour tout effacer, supprime le relevé)");
     }
     // One statement: each column takes the value sent, or keeps its own when absent ($n = set?).
     let (mut cols, mut ins, mut upd) = (Vec::new(), Vec::new(), Vec::new());

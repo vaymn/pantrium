@@ -240,6 +240,7 @@ async fn anonymous_requests_are_rejected(pool: PgPool) {
         "/goals",
         "/tokens",
         "/auth/me",
+        "/measurements?from=2026-11-01&to=2026-11-28",
     ] {
         assert_eq!(
             call(&t, "GET", uri, None).await.0,
@@ -1888,18 +1889,20 @@ async fn measurements_complete_the_day(pool: PgPool) {
         (st, m["day"].as_str()),
         (StatusCode::OK, Some(today.as_str()))
     );
-    let (_, m) = call(
+    let (st, m) = call(
         &app,
         "POST",
         "/measurements",
         Some(json!({ "hips": 100, "neck": 38 })),
     )
     .await;
+    assert_eq!(st, StatusCode::OK, "{m}");
     assert_eq!(
         (m["waist"].clone(), m["hips"].clone()),
         (json!(90.5), json!(100.0))
     );
-    let (_, m) = call(&app, "POST", "/measurements", Some(json!({ "neck": null }))).await;
+    let (st, m) = call(&app, "POST", "/measurements", Some(json!({ "neck": null }))).await;
+    assert_eq!(st, StatusCode::OK, "{m}");
     assert_eq!(
         (m["neck"].clone(), m["waist"].clone()),
         (Value::Null, json!(90.5))

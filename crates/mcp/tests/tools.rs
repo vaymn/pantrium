@@ -238,7 +238,8 @@ async fn measurement_tools(pool: PgPool) {
     )
     .await;
     assert!(!err, "{m}");
-    call(&c, "log_measurements", json!({ "waist": 90.5 })).await;
+    let (err, m) = call(&c, "log_measurements", json!({ "waist": 90.5 })).await;
+    assert!(!err, "{m}");
     let (_, m) = call(
         &c,
         "log_measurements",
@@ -249,9 +250,14 @@ async fn measurement_tools(pool: PgPool) {
         (m["day"].as_str(), m["waist"].clone(), m["hips"].clone()),
         (Some(today.to_string().as_str()), json!(90.5), json!(101.0))
     );
-    for bad in [json!({}), json!({ "waist": 400 }), json!({ "belly": 90 })] {
+    for (bad, says) in [
+        (json!({}), "au moins une mesure"),
+        (json!({ "waist": 400 }), "entre 10 et 300 cm"),
+        (json!({ "belly": 90 }), "belly"),
+    ] {
         let (err, e) = call(&c, "log_measurements", bad.clone()).await;
         assert!(err, "{bad} → {e}");
+        assert!(e.to_string().contains(says), "{bad} → {e}");
     }
     let (_, l) = call(&c, "list_measurements", json!({})).await;
     assert_eq!(l["measurements"].as_array().unwrap().len(), 2);
