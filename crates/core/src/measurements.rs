@@ -1,0 +1,313 @@
+//! Body measurements (#186): one entry per day, each measurement in cm and optional.
+//!
+//! - logging a day again **completes** its entry: fields not sent are kept, a field sent
+//!   replaces the old value, `null` clears it;
+//! - an entry always holds at least one measurement (an entry whose last value is cleared is
+//!   refused: delete the day instead);
+//! - informative only: goals, the questionnaire and the observed expenditure never read them.
+
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::{invalid, Error, Result};
+use crate::model::{clean_note, nullable};
+
+/// Every measurement column, in display order, with its French label (for messages).
+pub const FIELDS: [(&str, &str); 11] = [
+    ("neck", "cou"),
+    ("shoulders", "épaules"),
+    ("chest", "poitrine"),
+    ("waist", "tour de taille"),
+    ("hips", "hanches"),
+    ("arm_left", "bras gauche"),
+    ("arm_right", "bras droit"),
+    ("thigh_left", "cuisse gauche"),
+    ("thigh_right", "cuisse droite"),
+    ("calf_left", "mollet gauche"),
+    ("calf_right", "mollet droit"),
+];
+
+/// Plausible range of a measurement, in cm.
+pub const MIN_CM: f64 = 10.0;
+pub const MAX_CM: f64 = 300.0;
+
+/// One day's measurements, in cm; absent ones are `null`.
+#[derive(Debug, Clone, Default, Serialize, sqlx::FromRow, PartialEq)]
+pub struct Measurement {
+    pub day: NaiveDate,
+    pub neck: Option<f64>,
+    pub shoulders: Option<f64>,
+    pub chest: Option<f64>,
+    pub waist: Option<f64>,
+    pub hips: Option<f64>,
+    pub arm_left: Option<f64>,
+    pub arm_right: Option<f64>,
+    pub thigh_left: Option<f64>,
+    pub thigh_right: Option<f64>,
+    pub calf_left: Option<f64>,
+    pub calf_right: Option<f64>,
+    pub note: Option<String>,
+}
+
+impl Measurement {
+    /// The values in the order of [`FIELDS`].
+    pub fn values(&self) -> [Option<f64>; 11] {
+        [
+            self.neck,
+            self.shoulders,
+            self.chest,
+            self.waist,
+            self.hips,
+            self.arm_left,
+            self.arm_right,
+            self.thigh_left,
+            self.thigh_right,
+            self.calf_left,
+            self.calf_right,
+        ]
+    }
+}
+
+/// Measurements of a day to log. Only the fields given change: absent = kept, `null` = cleared.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMeasurements {
+    /// Day of the measurements, YYYY-MM-DD; defaults to today. Logging the same day again completes its entry.
+    #[serde(default)]
+    pub day: Option<NaiveDate>,
+    /// Neck circumference in cm, just below the Adam's apple.
+    #[serde(default, deserialize_with = "nullable")]
+    pub neck: Option<Option<f64>>,
+    /// Shoulder circumference in cm, around both shoulders at their widest.
+    #[serde(default, deserialize_with = "nullable")]
+    pub shoulders: Option<Option<f64>>,
+    /// Chest circumference in cm, at nipple height, after breathing out.
+    #[serde(default, deserialize_with = "nullable")]
+    pub chest: Option<Option<f64>>,
+    /// Waist circumference in cm, at navel height, relaxed, after breathing out (not the body height).
+    #[serde(default, deserialize_with = "nullable")]
+    pub waist: Option<Option<f64>>,
+    /// Hip circumference in cm, around the buttocks at their widest.
+    #[serde(default, deserialize_with = "nullable")]
+    pub hips: Option<Option<f64>>,
+    /// Left upper arm circumference in cm, at its widest, relaxed.
+    #[serde(default, deserialize_with = "nullable")]
+    pub arm_left: Option<Option<f64>>,
+    /// Right upper arm circumference in cm, at its widest, relaxed.
+    #[serde(default, deserialize_with = "nullable")]
+    pub arm_right: Option<Option<f64>>,
+    /// Left thigh circumference in cm, at its widest, just below the buttock.
+    #[serde(default, deserialize_with = "nullable")]
+    pub thigh_left: Option<Option<f64>>,
+    /// Right thigh circumference in cm, at its widest, just below the buttock.
+    #[serde(default, deserialize_with = "nullable")]
+    pub thigh_right: Option<Option<f64>>,
+    /// Left calf circumference in cm, at its widest.
+    #[serde(default, deserialize_with = "nullable")]
+    pub calf_left: Option<Option<f64>>,
+    /// Right calf circumference in cm, at its widest.
+    #[serde(default, deserialize_with = "nullable")]
+    pub calf_right: Option<Option<f64>>,
+    /// e.g. "le matin, à jeun"; empty or null clears it.
+    #[serde(default, deserialize_with = "nullable")]
+    pub note: Option<Option<String>>,
+}
+
+impl NewMeasurements {
+    fn values(&self) -> [Option<Option<f64>>; 11] {
+        [
+            self.neck,
+            self.shoulders,
+            self.chest,
+            self.waist,
+            self.hips,
+            self.arm_left,
+            self.arm_right,
+            self.thigh_left,
+            self.thigh_right,
+            self.calf_left,
+            self.calf_right,
+        ]
+    }
+}
+
+/// Rounds a measurement to 0.1 cm after checking its range.
+fn check_cm(label: &str, v: f64) -> Result<f64> {
+    if v.is_finite() && (MIN_CM..=MAX_CM).contains(&v) {
+        Ok((v * 10.0).round() / 10.0)
+    } else {
+        invalid(format!("{label} : entre 10 et 300 cm"))
+    }
+}
+
+const COLUMNS: &str = "day, neck, shoulders, chest, waist, hips, arm_left, arm_right, \
+    thigh_left, thigh_right, calf_left, calf_right, note";
+
+/// Logs or completes the entry of a day (today by default, never in the future) and returns it.
+pub async fn log(
+    pool: &PgPool,
+    user: Uuid,
+    today: NaiveDate,
+    m: NewMeasurements,
+) -> Result<Measurement> {
+    let day = m.day.unwrap_or(today);
+    if day > today {
+        return invalid("pas de mensurations dans le futur");
+    }
+    let mut values = Vec::with_capacity(FIELDS.len());
+    for ((_, label), v) in FIELDS.iter().zip(m.values()) {
+        values.push(match v {
+            Some(Some(v)) => Some(Some(check_cm(label, v)?)),
+            other => other,
+        });
+    }
+    if values.iter().all(Option::is_none) && m.note.is_none() {
+        return invalid("indique au moins une mesure (pour tout effacer, supprime le relevé)");
+    }
+    // One statement: each column takes the value sent, or keeps its own when absent ($n = set?).
+    let (mut cols, mut ins, mut upd) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (name, _)) in FIELDS.iter().enumerate() {
+        let (set, val) = (4 + 2 * i, 5 + 2 * i);
+        cols.push(*name);
+        ins.push(format!("${val}"));
+        upd.push(format!(
+            "{name} = CASE WHEN ${set} THEN ${val} ELSE measurements.{name} END"
+        ));
+    }
+    let sql = format!(
+        "INSERT INTO measurements (user_id, day, note, {cols}) VALUES ($1, $2, $3, {ins})
+         ON CONFLICT (user_id, day) DO UPDATE SET {upd},
+            note = CASE WHEN ${n} THEN $3 ELSE measurements.note END
+         RETURNING {COLUMNS}",
+        cols = cols.join(", "),
+        ins = ins.join(", "),
+        upd = upd.join(", "),
+        n = 4 + 2 * FIELDS.len(),
+    );
+    let mut q = sqlx::query_as::<_, Measurement>(&sql)
+        .bind(user)
+        .bind(day)
+        .bind(clean_note(m.note.clone().flatten()));
+    for v in &values {
+        q = q.bind(v.is_some()).bind(v.flatten());
+    }
+    q = q.bind(m.note.is_some());
+    let mut tx = pool.begin().await?;
+    let saved = q.fetch_one(&mut *tx).await?;
+    // No measurement left (a new day with only a note or nulls, or the last value cleared):
+    // refused, the transaction is dropped and the entry stays as it was.
+    if saved.values().iter().all(Option::is_none) {
+        return invalid("indique au moins une mesure (pour tout effacer, supprime le relevé)");
+    }
+    tx.commit().await?;
+    Ok(saved)
+}
+
+/// Entries between two days (inclusive), oldest first.
+pub async fn list(
+    pool: &PgPool,
+    user: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<Measurement>> {
+    if to < from {
+        return invalid("`to` must not be before `from`");
+    }
+    Ok(sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM measurements WHERE user_id = $1 AND day BETWEEN $2 AND $3 ORDER BY day"
+    ))
+    .bind(user)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn delete(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<()> {
+    let r = sqlx::query("DELETE FROM measurements WHERE user_id = $1 AND day = $2")
+        .bind(user)
+        .bind(day)
+        .execute(pool)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}
+
+/// How a measurement moved over a list of entries: its first and last values.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Change {
+    pub first_day: NaiveDate,
+    pub first: f64,
+    pub last_day: NaiveDate,
+    pub last: f64,
+    /// `last − first`, in cm (negative = smaller).
+    pub change: f64,
+}
+
+/// For each measurement present in `entries` (oldest first), its first and last values.
+pub fn changes(entries: &[Measurement]) -> BTreeMap<&'static str, Change> {
+    let mut out = BTreeMap::new();
+    for (i, (name, _)) in FIELDS.iter().enumerate() {
+        let mut seen = entries
+            .iter()
+            .filter_map(|e| e.values()[i].map(|v| (e.day, v)));
+        let Some((first_day, first)) = seen.next() else {
+            continue;
+        };
+        let (last_day, last) = seen.next_back().unwrap_or((first_day, first));
+        out.insert(
+            *name,
+            Change {
+                first_day,
+                first,
+                last_day,
+                last,
+                change: ((last - first) * 10.0).round() / 10.0,
+            },
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(day: u32, waist: Option<f64>, hips: Option<f64>) -> Measurement {
+        Measurement {
+            day: NaiveDate::from_ymd_opt(2026, 1, day).unwrap(),
+            waist,
+            hips,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn changes_skip_missing_values() {
+        let c = changes(&[
+            entry(1, Some(90.0), None),
+            entry(5, None, Some(100.0)),
+            entry(9, Some(88.4), None),
+        ]);
+        assert_eq!(c.len(), 2);
+        assert_eq!(c["waist"].change, -1.6);
+        assert_eq!(c["waist"].last_day.to_string(), "2026-01-09");
+        assert_eq!(c["hips"].change, 0.0);
+        assert!(!c.contains_key("neck"));
+    }
+
+    #[test]
+    fn range_and_rounding() {
+        assert_eq!(check_cm("cou", 38.26).unwrap(), 38.3);
+        assert!(check_cm("cou", 9.9).is_err());
+        assert!(check_cm("cou", 300.1).is_err());
+        assert!(check_cm("cou", f64::NAN).is_err());
+    }
+}

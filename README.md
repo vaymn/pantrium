@@ -20,6 +20,7 @@ never calls an LLM.
   aim).
 - **Weigh-ins**: 7-day trend, and an observed expenditure estimate from intake and weight change
   that proposes adjusting the goals.
+- **Body measurements**: waist, hips, arms… in cm, one entry per day, and how each one changed.
 - **Recipes**: lines copied from reference foods (Ciqual) or the user's own foods, per 100 g or per piece, ordered steps, totals computed
   on the fly, adjustable portions, a full-screen cooking mode.
 - **Dishes**: cook a recipe into a batch with a portion counter (eating from it decrements the

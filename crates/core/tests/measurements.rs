@@ -1,0 +1,202 @@
+//! Body measurements (#186).
+
+use chrono::NaiveDate;
+use pantrium_core::measurements::{self, NewMeasurements};
+use pantrium_core::{goals, users, Error};
+use sqlx::PgPool;
+
+fn d(s: &str) -> NaiveDate {
+    s.parse().unwrap()
+}
+
+fn input(json: serde_json::Value) -> NewMeasurements {
+    serde_json::from_value(json).unwrap()
+}
+
+const TODAY: &str = "2026-03-10";
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn same_day_completes_the_entry(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let today = d(TODAY);
+    let m = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "waist": 90.04 })),
+    )
+    .await
+    .unwrap();
+    assert_eq!((m.day, m.waist, m.hips), (today, Some(90.0), None));
+
+    // Hips the same day: one entry with both.
+    let m = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "hips": 101.5, "note": "à jeun" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (m.waist, m.hips, m.note.as_deref()),
+        (Some(90.0), Some(101.5), Some("à jeun"))
+    );
+
+    // Waist again: replaces only the waist.
+    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 89 })))
+        .await
+        .unwrap();
+    assert_eq!(
+        (m.waist, m.hips, m.note.as_deref()),
+        (Some(89.0), Some(101.5), Some("à jeun"))
+    );
+
+    // Clearing hips keeps the waist; an empty note clears it.
+    let m = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "hips": null, "note": "" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!((m.waist, m.hips, m.note.clone()), (Some(89.0), None, None));
+
+    let all = measurements::list(&pool, u, today, today).await.unwrap();
+    assert_eq!(all, vec![m]);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn invalid_entries_are_refused(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let today = d(TODAY);
+    let refused = |r: pantrium_core::Result<measurements::Measurement>| {
+        assert!(matches!(r, Err(Error::Validation(_))), "{r:?}")
+    };
+    refused(measurements::log(&pool, u, today, input(serde_json::json!({}))).await);
+    refused(
+        measurements::log(
+            &pool,
+            u,
+            today,
+            input(serde_json::json!({ "note": "rien" })),
+        )
+        .await,
+    );
+    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null }))).await);
+    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 9 }))).await);
+    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 301 }))).await);
+    refused(
+        measurements::log(
+            &pool,
+            u,
+            today,
+            input(serde_json::json!({ "day": "2026-03-11", "waist": 90 })),
+        )
+        .await,
+    );
+    assert!(serde_json::from_value::<NewMeasurements>(serde_json::json!({ "belly": 90 })).is_err());
+    assert!(measurements::list(&pool, u, today, today)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Clearing the last measurement is refused and keeps the entry as it was.
+    measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+        .await
+        .unwrap();
+    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null }))).await);
+    let kept = measurements::list(&pool, u, today, today).await.unwrap();
+    assert_eq!(kept[0].waist, Some(90.0));
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn entries_belong_to_their_user(pool: PgPool) {
+    let me = users::ensure_user(&pool, "moi").await.unwrap();
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    let today = d(TODAY);
+    measurements::log(&pool, me, today, input(serde_json::json!({ "waist": 90 })))
+        .await
+        .unwrap();
+
+    assert!(measurements::list(&pool, other, today, today)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        measurements::delete(&pool, other, today).await,
+        Err(Error::NotFound)
+    ));
+    // The other user's log creates their own entry, mine is unchanged.
+    measurements::log(
+        &pool,
+        other,
+        today,
+        input(serde_json::json!({ "waist": 70 })),
+    )
+    .await
+    .unwrap();
+    let mine = measurements::list(&pool, me, today, today).await.unwrap();
+    assert_eq!(mine[0].waist, Some(90.0));
+
+    measurements::delete(&pool, me, today).await.unwrap();
+    assert!(measurements::list(&pool, me, today, today)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        measurements::list(&pool, other, today, today)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn goals_and_weight_are_untouched(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let before = goals::get(&pool, u).await.unwrap();
+    measurements::log(
+        &pool,
+        u,
+        d(TODAY),
+        input(serde_json::json!({ "waist": 90, "hips": 100 })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(goals::get(&pool, u).await.unwrap(), before);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn list_and_changes(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let today = d(TODAY);
+    for (day, waist) in [
+        ("2026-03-01", 92.0),
+        ("2026-03-05", 91.0),
+        ("2026-03-09", 90.2),
+    ] {
+        measurements::log(
+            &pool,
+            u,
+            today,
+            input(serde_json::json!({ "day": day, "waist": waist })),
+        )
+        .await
+        .unwrap();
+    }
+    let l = measurements::list(&pool, u, d("2026-03-02"), today)
+        .await
+        .unwrap();
+    assert_eq!(
+        l.iter().map(|m| m.day).collect::<Vec<_>>(),
+        [d("2026-03-05"), d("2026-03-09")]
+    );
+    assert_eq!(measurements::changes(&l)["waist"].change, -0.8);
+    assert!(matches!(
+        measurements::list(&pool, u, today, d("2026-03-01")).await,
+        Err(Error::Validation(_))
+    ));
+}

@@ -831,6 +831,64 @@ test('weights: weigh-in from the day view, trend chart and real expenditure in H
   await page.request.patch('/api/goals', { data: { weight_kg: before.weight_kg } })
 })
 
+test('measurements: log, complete the day, change over the period, edit and delete', async ({ page }, info) => {
+  await login(page)
+  // Start from no entry (the database is shared by the tests of a run).
+  for (const e of await (await page.request.get('/api/measurements?from=2000-01-01&to=2100-01-01')).json())
+    await page.request.delete(`/api/measurements/${e.day}`)
+  await page.goto('/historique?periode=30')
+  const card = page.getByTestId('measurements')
+  await expect(card).toContainText('Aucun relevé sur la période')
+
+  await card.getByRole('button', { name: 'Noter mes mensurations' }).click()
+  let sheet = page.getByRole('dialog', { name: 'Noter mes mensurations' })
+  await sheet.getByLabel('Tour de taille').fill('90,5')
+  await sheet.getByLabel('Note').fill('le matin, à jeun')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(card).toContainText('Tour de taille : 90,5 cm')
+
+  // An older entry: the change over the period shows, with a chart.
+  const today = (await (await page.request.get('/api/measurements?from=2000-01-01&to=2100-01-01')).json())[0].day as string
+  const earlier = new Date(new Date(`${today}T12:00:00Z`).getTime() - 10 * 86400000).toISOString().slice(0, 10)
+  expect((await page.request.post('/api/measurements', { data: { day: earlier, waist: 92, hips: 103 } })).ok()).toBeTruthy()
+  await page.reload()
+  await expect(card.getByTestId('measure-change')).toContainText('Tour de taille : −1,5 cm')
+  await expect(card.locator('.wtrend')).toHaveAttribute('d', /^M.+L/)
+
+  // Logging today again completes today's entry: the previous one shows as a reference.
+  await card.getByRole('button', { name: 'Noter mes mensurations' }).click()
+  sheet = page.getByRole('dialog', { name: 'Modifier mes mensurations' })
+  await expect(sheet.getByLabel('Tour de taille')).toHaveValue('90,5')
+  await expect(sheet.getByLabel('Hanches')).toHaveAttribute('placeholder', '103')
+  await sheet.getByLabel('Hanches').fill('101,2')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(card).toContainText('Tour de taille 90,5 · Hanches 101,2')
+  await card.getByRole('combobox', { name: 'Mesure affichée' }).click()
+  await page.getByRole('option', { name: 'Hanches' }).click()
+  await expect(card.getByTestId('measure-change')).toContainText('Hanches : −1,8 cm')
+  await page.screenshot({ path: info.outputPath('measurements.png'), fullPage: true })
+
+  // Out of range, then every value cleared: refused with a message.
+  await card.getByRole('button', { name: /Modifier le relevé du/ }).first().click()
+  sheet = page.getByRole('dialog', { name: 'Modifier mes mensurations' })
+  await sheet.getByLabel('Tour de taille').fill('9')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toContainText('Tour de taille : entre 10 et 300 cm.')
+  await sheet.getByLabel('Tour de taille').fill('')
+  await sheet.getByLabel('Hanches').fill('')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toContainText('Indique au moins une mesure')
+  await page.screenshot({ path: info.outputPath('measurements-sheet.png') })
+  // Delete it (two clicks): the older entry remains.
+  await sheet.getByRole('button', { name: 'Supprimer' }).click()
+  await sheet.getByRole('button', { name: 'Confirmer' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(card.getByRole('button', { name: /Modifier le relevé du/ })).toHaveCount(1)
+  await page.request.delete(`/api/measurements/${earlier}`)
+})
+
 test('signup: from the login page to the day view, with the questionnaire offered', async ({ page }, info) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Créer un compte' }).click()
@@ -988,7 +1046,7 @@ test('profile: names, measurements with a proposed recalculation, password', asy
   const before = await (await page.request.get('/api/goals')).json()
   await page.reload()
   await page.getByLabel('Taille (cm)').fill('180')
-  await page.getByRole('heading', { name: 'Mensurations' }).locator('..').locator('..').getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByRole('heading', { name: 'Morphologie' }).locator('..').locator('..').getByRole('button', { name: 'Enregistrer' }).click()
   const proposal = page.getByTestId('proposal')
   await expect(proposal.getByText('Objectifs recalculés')).toBeVisible()
   // Saving the measurements did not change the goals.

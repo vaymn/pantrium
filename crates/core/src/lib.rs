@@ -12,6 +12,7 @@ pub mod foods;
 pub mod goals;
 pub mod import;
 pub mod meals;
+pub mod measurements;
 pub mod model;
 pub mod own_foods;
 pub mod profile;
