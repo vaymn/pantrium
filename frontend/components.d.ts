@@ -11,11 +11,12 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    BodyCard: typeof import('./src/components/account/BodyCard.vue')['default']
     CookingMode: typeof import('./src/components/CookingMode.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
     FoodPicker: typeof import('./src/components/FoodPicker.vue')['default']
     IdentityCard: typeof import('./src/components/account/IdentityCard.vue')['default']
-    MeasurementsCard: typeof import('./src/components/account/MeasurementsCard.vue')['default']
+    MeasurementsCard: typeof import('./src/components/MeasurementsCard.vue')['default']
     OnboardingResult: typeof import('./src/components/OnboardingResult.vue')['default']
     PasswordCard: typeof import('./src/components/account/PasswordCard.vue')['default']
     ProfilePanel: typeof import('./src/components/account/ProfilePanel.vue')['default']

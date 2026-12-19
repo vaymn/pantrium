@@ -53,6 +53,7 @@ pub(crate) mod dishes;
 pub(crate) mod foods;
 pub(crate) mod goals;
 pub(crate) mod meals;
+pub(crate) mod measurements;
 pub(crate) mod own_foods;
 pub(crate) mod recipes;
 pub(crate) mod weights;

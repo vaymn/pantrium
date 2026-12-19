@@ -77,6 +77,24 @@ export interface Profile { answers: Answers | null; dismissed: boolean }
 
 // Weigh-ins (#124).
 export interface WeightPoint { day: string; kg: number; note: string | null; trend: number }
+/** One day's body measurements, in cm (#186); absent ones are null. */
+export interface Measurement {
+  day: string
+  neck: number | null
+  shoulders: number | null
+  chest: number | null
+  waist: number | null
+  hips: number | null
+  arm_left: number | null
+  arm_right: number | null
+  thigh_left: number | null
+  thigh_right: number | null
+  calf_left: number | null
+  calf_right: number | null
+  note: string | null
+}
+/** Measurements to log: absent = kept, null = cleared (the same day completes its entry). */
+export type MeasurementInput = { day?: string } & Partial<Omit<Measurement, 'day'>>
 export interface Expenditure {
   ready: boolean
   missing: string | null
@@ -337,6 +355,9 @@ export const api = {
   logWeight: (w: { day: string; kg: number; note: string | null }) => req<Omit<WeightPoint, 'trend'>>('POST', '/weights', w),
   deleteWeight: (day: string) => req<void>('DELETE', `/weights/${day}`),
   expenditure: () => req<Expenditure>('GET', '/weights/expenditure'),
+  measurements: (from: string, to: string) => req<Measurement[]>('GET', `/measurements?from=${from}&to=${to}`),
+  logMeasurements: (m: MeasurementInput) => req<Measurement>('POST', '/measurements', m),
+  deleteMeasurements: (day: string) => req<void>('DELETE', `/measurements/${day}`),
   ownFoods: () => req<OwnFood[]>('GET', '/foods/mine'),
   createOwnFood: (f: NewOwnFood) => req<OwnFood>('POST', '/foods/mine', f),
   updateOwnFood: (id: string, f: Partial<NewOwnFood>) => req<OwnFood>('PATCH', `/foods/mine/${id}`, f),
