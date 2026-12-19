@@ -182,7 +182,8 @@ pub async fn import_recipe(pool: &PgPool, user: Uuid, r: ImportRecipe) -> Result
                     .into_iter()
                     .map(|si| match index.get(&normalize_name(&si.name)) {
                         Some(&item) => Ok(StepItemInput {
-                            item,
+                            item: Some(item),
+                            item_id: None,
                             quantity: si.quantity,
                         }),
                         None => invalid(format!(

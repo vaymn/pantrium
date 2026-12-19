@@ -677,10 +677,23 @@
           "additionalProperties": false,
           "properties": {
             "item": {
-              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one).",
+              "default": null,
+              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one). Give `item` or `item_id`.",
               "format": "uint",
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "item_id": {
+              "default": null,
+              "description": "Id of an existing line of the recipe (safer than a position when only the steps change).",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "quantity": {
               "description": "Quantity used in this step, a whole number in the line's unit (grams or pieces), when it\nis split over several steps; omit when the step uses all of it. The partial quantities of\na line add up to at most its quantity.",
@@ -691,9 +704,6 @@
               ]
             }
           },
-          "required": [
-            "item"
-          ],
           "type": "object"
         },
         "Unit": {
@@ -2353,10 +2363,23 @@
           "additionalProperties": false,
           "properties": {
             "item": {
-              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one).",
+              "default": null,
+              "description": "Position of the line in the recipe's `items`, from 0 (the new list when `items` is given\nin the same call, else the current one). Give `item` or `item_id`.",
               "format": "uint",
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "item_id": {
+              "default": null,
+              "description": "Id of an existing line of the recipe (safer than a position when only the steps change).",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "quantity": {
               "description": "Quantity used in this step, a whole number in the line's unit (grams or pieces), when it\nis split over several steps; omit when the step uses all of it. The partial quantities of\na line add up to at most its quantity.",
@@ -2367,9 +2390,6 @@
               ]
             }
           },
-          "required": [
-            "item"
-          ],
           "type": "object"
         },
         "Unit": {

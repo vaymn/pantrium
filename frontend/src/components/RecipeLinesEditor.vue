@@ -59,15 +59,25 @@ async function per100(l: Line) {
 }
 // Counting a reference food otherwise copies its values again for the new unit.
 async function recount(l: Line) {
-  if (!l.food) return
+  if (!l.food) return false
   const p = await per100(l)
-  if (!p) return
+  if (!p) return false
   l.values = foodValues(p, l.unit, l.piece_grams)
   Object.assign(l, { dirty: false, recopy: true })
+  return true
 }
-function setUnit(l: Line, u: Unit) {
+async function setUnit(l: Line, u: Unit) {
+  const before = l.unit
   l.unit = u
-  if (l.food) void recount(l)
+  if (l.food) {
+    // Without the food's values the old ones would be read in the new unit: keep the old unit.
+    if (!(await recount(l))) l.unit = before
+    return
+  }
+  // Typed values were for the other unit: they are to be given again.
+  l.values = { kcal: '', protein: '', carbs: '', fat: '' }
+  l.dirty = true
+  open.add(l.key)
 }
 // "Reprendre les valeurs": copies the origin's current values (saved with the recipe).
 async function retake(l: Line) {

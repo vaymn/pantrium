@@ -572,6 +572,35 @@ async fn lines_copy_their_source(pool: PgPool) {
         "no origin",
     )
     .await;
+    // Values typed over an origin deleted meanwhile (a stale editor): saved, without the origin.
+    let stale = ItemInput {
+        id: Some(r.items[2].id),
+        own_food_id: Some(skyr.id),
+        ..typed("Skyr nature", 150.0, [70.0, 10.0, 4.0, 0.2])
+    };
+    let r4 = recipes::update(
+        &pool,
+        u,
+        r.id,
+        RecipePatch {
+            items: Some(vec![
+                keep(r.items[0].id, 200.0),
+                keep(r.items[1].id, 2.0),
+                stale,
+            ]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            r4.items[2].per_unit.kcal,
+            r4.items[2].own_food.is_none(),
+            r4.items[2].edited
+        ),
+        (70.0, true, false)
+    );
     // A kept line whose origin is gone keeps its values.
     let r3 = recipes::update(
         &pool,
@@ -669,7 +698,8 @@ async fn deleting_a_user_cascades_through_recipes(pool: PgPool) {
     r.steps = vec![StepInput::Detailed(recipes::StepDetail {
         text: "Servir".into(),
         items: vec![recipes::StepItemInput {
-            item: 0,
+            item: Some(0),
+            item_id: None,
             quantity: None,
         }],
     })];
@@ -867,7 +897,8 @@ async fn duplicate_makes_an_independent_copy(pool: PgPool) {
                 StepInput::Detailed(StepDetail {
                     text: "Mijoter".into(),
                     items: vec![StepItemInput {
-                        item: 1,
+                        item: Some(1),
+                        item_id: None,
                         quantity: Some(100.0),
                     }],
                 }),
@@ -958,7 +989,11 @@ async fn step_lines(pool: PgPool) {
             text: text.into(),
             items: items
                 .into_iter()
-                .map(|(item, quantity)| StepItemInput { item, quantity })
+                .map(|(item, quantity)| StepItemInput {
+                    item: Some(item),
+                    item_id: None,
+                    quantity,
+                })
                 .collect(),
         })
     };
@@ -1102,6 +1137,41 @@ async fn step_lines(pool: PgPool) {
     .await
     .unwrap();
     assert!(r.steps[0].items.is_empty());
+
+    // Steps alone may name lines by id; both or neither is refused.
+    let line = r.items[0].id;
+    let by_id = |q: Option<f64>| {
+        patch(
+            serde_json::json!({ "steps": [{ "text": "Cuire", "items": [{ "item_id": line, "quantity": q }] }] }),
+        )
+    };
+    let r = recipes::update(&pool, u, r.id, by_id(Some(150.0)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.steps[0].items[0].item_id, r.steps[0].items[0].quantity),
+        (line, Some(150.0))
+    );
+    refused(
+        recipes::update(&pool, u, r.id, patch(serde_json::json!({ "steps": [{ "text": "x", "items": [{ "item": 0, "item_id": line }] }] }))).await,
+        "one of them",
+    )
+    .await;
+    refused(
+        recipes::update(&pool, u, r.id, patch(serde_json::json!({ "steps": [{ "text": "x", "items": [{ "item": 0 }, { "item_id": line }] }] }))).await,
+        "twice",
+    )
+    .await;
+    // A line counted otherwise loses its partial quantities in the steps.
+    let r = recipes::update(
+        &pool,
+        u,
+        r.id,
+        patch(serde_json::json!({ "items": [{ "id": line, "quantity": 2, "unit": "piece", "kcal": 300, "protein": 50, "carbs": 0, "fat": 12 }] })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.steps[0].items[0].quantity, None);
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]

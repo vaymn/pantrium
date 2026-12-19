@@ -32,8 +32,14 @@ pub const MAX_STEP_LEN: usize = 1000;
 /// A validated step, ready to store.
 pub(super) struct CheckedStep {
     text: String,
-    /// Line positions in the recipe, with partial quantities.
-    items: Vec<(usize, Option<f64>)>,
+    /// Lines (by position or id), with partial quantities.
+    items: Vec<(LineRef, Option<f64>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LineRef {
+    At(usize),
+    Id(Uuid),
 }
 
 /// Trims the steps and drops the empty ones; refuses too many or too long steps, and checks the
@@ -53,14 +59,16 @@ pub(super) fn check_steps(steps: &[StepInput]) -> Result<Vec<CheckedStep>> {
         }
         let mut checked = Vec::with_capacity(items.len());
         for it in items {
-            if checked.iter().any(|(i, _)| *i == it.item) {
-                return invalid("a line is listed twice in the same step");
-            }
+            let r = match (it.item, it.item_id) {
+                (Some(i), None) => LineRef::At(i),
+                (None, Some(id)) => LineRef::Id(id),
+                _ => return invalid("a step line is given by item or item_id (one of them)"),
+            };
             let quantity = match it.quantity {
                 Some(q) => Some(check_quantity(q)?),
                 None => None,
             };
-            checked.push((it.item, quantity));
+            checked.push((r, quantity));
         }
         out.push(CheckedStep {
             text: text.to_string(),
@@ -170,19 +178,34 @@ pub(super) async fn set_steps(
         return Ok(());
     }
     let lines = lines(conn, recipe).await?;
-    let mut parts: HashMap<usize, f64> = HashMap::new();
+    let mut parts: HashMap<Uuid, f64> = HashMap::new();
     let (mut step_pos, mut pos, mut ids, mut quantities) = (vec![], vec![], vec![], vec![]);
     for (n, s) in steps.iter().enumerate() {
-        for (k, (i, g)) in s.items.iter().enumerate() {
-            let Some(&(id, total, unit)) = lines.get(*i) else {
-                return invalid(format!(
-                    "step {}: item {i} is not a line of the recipe (it has {}, from 0)",
-                    n + 1,
-                    lines.len()
-                ));
+        let mut in_step = Vec::new();
+        for (k, (r, g)) in s.items.iter().enumerate() {
+            let found = match r {
+                LineRef::At(i) => lines.get(*i),
+                LineRef::Id(id) => lines.iter().find(|l| l.0 == *id),
             };
+            let Some(&(id, total, unit)) = found else {
+                return invalid(match r {
+                    LineRef::At(i) => format!(
+                        "step {}: item {i} is not a line of the recipe (it has {}, from 0)",
+                        n + 1,
+                        lines.len()
+                    ),
+                    LineRef::Id(id) => format!("step {}: line {id} is not in the recipe", n + 1),
+                });
+            };
+            if in_step.contains(&id) {
+                return invalid(format!(
+                    "step {}: a line is listed twice in the same step",
+                    n + 1
+                ));
+            }
+            in_step.push(id);
             if let Some(g) = g {
-                let sum = parts.entry(*i).or_default();
+                let sum = parts.entry(id).or_default();
                 *sum += g;
                 if *sum > total + 1e-9 {
                     return invalid(format!(

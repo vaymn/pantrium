@@ -112,8 +112,12 @@ pub struct StepDetail {
 #[serde(deny_unknown_fields)]
 pub struct StepItemInput {
     /// Position of the line in the recipe's `items`, from 0 (the new list when `items` is given
-    /// in the same call, else the current one).
-    pub item: usize,
+    /// in the same call, else the current one). Give `item` or `item_id`.
+    #[serde(default)]
+    pub item: Option<usize>,
+    /// Id of an existing line of the recipe (safer than a position when only the steps change).
+    #[serde(default)]
+    pub item_id: Option<Uuid>,
     /// Quantity used in this step, a whole number in the line's unit (grams or pieces), when it
     /// is split over several steps; omit when the step uses all of it. The partial quantities of
     /// a line add up to at most its quantity.

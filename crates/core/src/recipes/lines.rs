@@ -200,7 +200,7 @@ async fn resolve(
     };
     // A new source given replaces the line's; otherwise an existing line keeps its own.
     let new_source = it.food_id.is_some() || it.own_food_id.is_some();
-    let (food_id, own_food_id, piece_grams) = if new_source {
+    let (mut food_id, mut own_food_id, piece_grams) = if new_source {
         (it.food_id, it.own_food_id, it.piece_grams)
     } else {
         cur.map_or((None, None, None), |c| {
@@ -231,7 +231,10 @@ async fn resolve(
         (None, Some(id)) => from_own_food(conn, user, id).await?,
         _ => None,
     };
-    if new_source && source.is_none() {
+    // Typed values whose origin has gone since (deleted meanwhile): kept, without the origin.
+    if new_source && source.is_none() && typed.is_some() {
+        (food_id, own_food_id) = (None, None);
+    } else if new_source && source.is_none() {
         return match (it.food_id, it.own_food_id) {
             (Some(id), _) => invalid(format!("unknown food {id} (see the food search)")),
             _ => invalid("unknown own food"),
@@ -340,6 +343,15 @@ pub(super) async fn set_items(
         lines.push(resolve(conn, user, it, cur).await.map_err(|e| at(n, e))?);
     }
     let kept: Vec<Uuid> = lines.iter().filter_map(|l| l.id).collect();
+    // A kept line counted otherwise: its partial quantities in the steps lose their meaning.
+    let recounted: Vec<Uuid> = lines
+        .iter()
+        .filter_map(|l| l.id.filter(|id| current[id].unit != l.unit))
+        .collect();
+    sqlx::query("UPDATE recipe_step_items SET quantity = NULL WHERE item_id = ANY($1)")
+        .bind(&recounted)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM recipe_items WHERE recipe_id = $1 AND id <> ALL($2)")
         .bind(recipe)
         .bind(&kept)
