@@ -13,7 +13,9 @@ use crate::model::{Macros, Slot};
 pub struct DaySummary {
     pub day: NaiveDate,
     pub totals: Macros,
+    /// Goals before the activity bonus.
     pub base_goals: Goals,
+    /// Activity bonus of the day (zero when `base_goals.sport_in_goal`).
     pub bonus: Bonus,
     /// Goals adjusted by the activity bonus.
     pub goals: Macros,

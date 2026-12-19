@@ -775,7 +775,7 @@
     "name": "create_recipe"
   },
   {
-    "description": "Summary of a day: intake totals, goals adjusted by activity bonus, kcal remaining, macro split, meals and activities with their ids.",
+    "description": "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1295,7 +1295,7 @@
     "name": "get_expenditure_estimate"
   },
   {
-    "description": "Get the user's daily goals (kcal, protein, carbs, fat) and body weight.",
+    "description": "Get the user's base daily goals (kcal, protein, carbs, fat), without the day's activity bonus (see day_summary), body weight and sport_in_goal.",
     "input_schema": {
       "properties": {},
       "type": "object"
@@ -1640,7 +1640,7 @@
     "name": "list_weights"
   },
   {
-    "description": "Log an activity with the estimated extra kcal burned. Put the assumption in `note`.",
+    "description": "Log an activity with the estimated extra kcal burned. Put the assumption in `note`. It raises the day's goal by half these kcal (capped at 400 a day), unless goals.sport_in_goal is true (sport already in the base goal): call day_summary for the new remaining kcal.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

@@ -67,7 +67,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Log an activity with the estimated extra kcal burned. Put the assumption in `note`."
+        description = "Log an activity with the estimated extra kcal burned. Put the assumption in `note`. It raises the day's goal by half these kcal (capped at 400 a day), unless goals.sport_in_goal is true (sport already in the base goal): call day_summary for the new remaining kcal."
     )]
     async fn log_activity(
         &self,
@@ -100,7 +100,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Summary of a day: intake totals, goals adjusted by activity bonus, kcal remaining, macro split, meals and activities with their ids."
+        description = "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids."
     )]
     async fn day_summary(
         &self,
