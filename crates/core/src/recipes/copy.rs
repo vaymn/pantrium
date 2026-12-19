@@ -36,7 +36,7 @@ fn copy_name(name: &str, taken: &HashSet<String>) -> Result<String> {
         .ok_or_else(|| Error::Internal("no free copy name".into()))
 }
 
-/// Copies a recipe with its ingredients, steps and remarks, in one transaction.
+/// Copies a recipe with its lines, steps and remarks, in one transaction.
 pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<Recipe> {
     let given = d.name.as_deref().map(check_name).transpose()?;
     let mut tx = pool.begin().await?;
@@ -76,9 +76,12 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     .bind(&name)
     .fetch_one(&mut *tx)
     .await?;
+    // New lines with new ids; step mentions follow them by position.
     sqlx::query(
-        "INSERT INTO recipe_items (recipe_id, position, ingredient_id, quantity)
-         SELECT $2, position, ingredient_id, quantity FROM recipe_items WHERE recipe_id = $1",
+        "INSERT INTO recipe_items (recipe_id, position, name, unit, quantity, kcal, protein, carbs,
+           fat, food_id, piece_grams, own_food_id, edited)
+         SELECT $2, position, name, unit, quantity, kcal, protein, carbs, fat, food_id, piece_grams,
+           own_food_id, edited FROM recipe_items WHERE recipe_id = $1",
     )
     .bind(d.recipe_id)
     .bind(id)
@@ -93,8 +96,12 @@ pub async fn duplicate(pool: &PgPool, user: Uuid, d: DuplicateRecipe) -> Result<
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO recipe_step_items (recipe_id, step_position, position, ingredient_id, quantity)
-         SELECT $2, step_position, position, ingredient_id, quantity FROM recipe_step_items WHERE recipe_id = $1",
+        "INSERT INTO recipe_step_items (recipe_id, step_position, position, item_id, quantity)
+         SELECT $2, si.step_position, si.position, n.id, si.quantity
+         FROM recipe_step_items si
+         JOIN recipe_items o ON o.id = si.item_id
+         JOIN recipe_items n ON n.recipe_id = $2 AND n.position = o.position
+         WHERE si.recipe_id = $1",
     )
     .bind(d.recipe_id)
     .bind(id)

@@ -72,7 +72,7 @@ async fn agent_flow(pool: PgPool) {
     }
     // One per #[tool] across the tool routers: a router left out of Pantrium::tool_router()
     // would drop a whole group.
-    assert_eq!(names.len(), 36, "tools: {names:?}");
+    assert_eq!(names.len(), 35, "tools: {names:?}");
 
     let (err, m) = call(&c, "log_meal", json!({ "day": "2026-11-28", "slot": "dinner", "name": "Soupe", "kcal": 250, "protein": 8, "carbs": 30, "fat": 9, "note": "bol 400 ml" })).await;
     assert!(!err);
@@ -139,11 +139,8 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
         .contains("grams"));
     assert_eq!(patch["note"]["type"], json!(["string", "null"]));
 
-    // Ingredients say what their macros are for, and their unit is an enum.
-    let ing = tools
-        .iter()
-        .find(|t| t.name == "create_ingredient")
-        .unwrap();
+    // Own foods say what their values are for, and their unit is an enum.
+    let ing = tools.iter().find(|t| t.name == "create_own_food").unwrap();
     let schema = serde_json::to_value(&ing.input_schema).unwrap();
     assert!(schema["properties"]["kcal"]["description"]
         .as_str()
@@ -234,19 +231,20 @@ async fn recipe_tools(pool: PgPool) {
     let c = connect(pool).await;
     let (err, riz) = call(
         &c,
-        "create_ingredient",
-        json!({ "name": "Riz cru", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 }),
+        "create_own_food",
+        json!({ "name": "Riz cru maison", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 }),
     )
     .await;
     assert!(!err, "{riz}");
-    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "ingredient_id": riz["id"], "quantity": 200 }], "steps": ["Rincer", "Cuire"] })).await;
+    let (err, r) = call(&c, "create_recipe", json!({ "name": "Riz", "portions": 2, "items": [{ "own_food_id": riz["id"], "name": "Riz cru", "quantity": 200 }], "steps": ["Rincer", "Cuire"] })).await;
     assert!(!err, "{r}");
     assert_eq!(r["per_portion"]["kcal"], 350.0);
     assert_eq!(step_texts(&r), ["Rincer", "Cuire"]);
+    let line = r["items"][0]["id"].clone();
     let (err, r2) = call(
         &c,
         "update_recipe",
-        json!({ "id": r["id"], "changes": { "steps": [{ "text": "Cuire", "items": [{ "ingredient_id": riz["id"], "quantity": 150 }] }, "Rincer"] } }),
+        json!({ "id": r["id"], "changes": { "steps": [{ "text": "Cuire", "items": [{ "item": 0, "quantity": 150 }] }, "Rincer"] } }),
     )
     .await;
     assert!(!err, "{r2}");
@@ -254,13 +252,13 @@ async fn recipe_tools(pool: PgPool) {
     assert_eq!(step_texts(&list[0]), ["Cuire", "Rincer"]);
     assert_eq!(
         list[0]["steps"][0]["items"],
-        json!([{ "ingredient_id": riz["id"], "ingredient": "Riz cru", "unit": "g", "quantity": 150.0 }])
+        json!([{ "item_id": line, "name": "Riz cru", "unit": "g", "quantity": 150.0 }])
     );
-    // An ingredient outside the recipe is refused.
+    // A line that does not exist is refused.
     let (err, _) = call(
         &c,
         "update_recipe",
-        json!({ "id": r["id"], "changes": { "steps": [{ "text": "x", "items": [{ "ingredient_id": r["id"] }] }] } }),
+        json!({ "id": r["id"], "changes": { "steps": [{ "text": "x", "items": [{ "item": 1 }] }] } }),
     )
     .await;
     assert!(err);
@@ -271,6 +269,18 @@ async fn recipe_tools(pool: PgPool) {
     )
     .await;
     assert!(err, "null steps must be rejected");
+    // Keeping a line by id with a new quantity.
+    let (err, r3) = call(
+        &c,
+        "update_recipe",
+        json!({ "id": r["id"], "changes": { "items": [{ "id": line, "quantity": 400 }] } }),
+    )
+    .await;
+    assert!(!err, "{r3}");
+    assert_eq!(
+        (r3["items"][0]["id"].clone(), r3["total"]["kcal"].clone()),
+        (line.clone(), json!(1400.0))
+    );
     let (err, copy) = call(
         &c,
         "duplicate_recipe",
@@ -278,74 +288,23 @@ async fn recipe_tools(pool: PgPool) {
     )
     .await;
     assert!(!err, "{copy}");
-    assert_eq!(
-        (copy["name"].as_str(), &copy["steps"]),
-        (Some("Riz variante"), &list[0]["steps"])
-    );
+    assert_eq!(copy["name"].as_str(), Some("Riz variante"));
+    assert_eq!(step_texts(&copy), ["Cuire", "Rincer"]);
     let (err, d) = call(&c, "cook_recipe", json!({ "recipe_id": r["id"] })).await;
     assert!(!err, "{d}");
     assert_eq!(d["portions_left"], 2.0);
-    let (err, msg) = call(&c, "delete_ingredient", json!({ "id": riz["id"] })).await;
-    assert!(err, "{msg}");
+    // Own foods go freely: the recipe keeps its copy.
+    let (err, msg) = call(&c, "delete_own_food", json!({ "id": riz["id"] })).await;
+    assert!(!err, "{msg}");
+    let (_, list) = call(&c, "list_own_foods", json!({})).await;
+    assert_eq!(list, json!([]));
+    let (_, recipes) = call(&c, "list_recipes", json!({})).await;
+    assert_eq!(recipes[1]["total"]["kcal"], 1400.0);
     c.cancel().await.unwrap();
 }
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn import_recipe_tool(pool: PgPool) {
-    let c = connect(pool).await;
-    let (err, riz) = call(
-        &c,
-        "create_ingredient",
-        json!({ "name": "Riz basmati cru", "kcal": 350, "protein": 7, "carbs": 78, "fat": 1 }),
-    )
-    .await;
-    assert!(!err, "{riz}");
-    let recipe = |dry_run: bool| {
-        json!({
-            "name": "Riz aux œufs",
-            "portions": 2,
-            "ingredients": [
-                { "name": "riz basmati CRU", "quantity": 150 },
-                { "name": "Œuf", "unit": "piece", "quantity": 2, "kcal": 87, "protein": 7.5, "carbs": 0.4, "fat": 6 }
-            ],
-            "steps": ["Cuire le riz", { "text": "Ajouter les œufs battus", "ingredients": [{ "name": "oeuf" }] }],
-            "dry_run": dry_run
-        })
-    };
-    let (err, dry) = call(&c, "import_recipe", recipe(true)).await;
-    assert!(!err, "{dry}");
-    assert_eq!(
-        (
-            dry["dry_run"].as_bool(),
-            dry["created"].as_array().unwrap().len()
-        ),
-        (Some(true), 1)
-    );
-    let (_, list) = call(&c, "list_recipes", json!({})).await;
-    assert_eq!(list, json!([]));
-
-    let (err, r) = call(&c, "import_recipe", recipe(false)).await;
-    assert!(!err, "{r}");
-    assert_eq!(r["reused"][0]["ingredient"]["id"], riz["id"]);
-    assert_eq!(r["created"][0]["name"], "Œuf");
-    assert_eq!(r["recipe"]["steps"][1]["items"][0]["ingredient"], "Œuf");
-    let (_, list) = call(&c, "list_recipes", json!({})).await;
-    assert_eq!(list.as_array().unwrap().len(), 1);
-
-    // A new ingredient without macros fails, and tells which one.
-    let (err, msg) = call(
-        &c,
-        "import_recipe",
-        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Safran", "quantity": 1 }] }),
-    )
-    .await;
-    assert!(err);
-    assert!(msg.to_string().contains("Safran"), "{msg}");
-    c.cancel().await.unwrap();
-}
-
-#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
-async fn reference_foods_tools(pool: PgPool) {
     pantrium_core::foods::load(
         &pool,
         "# source: Test\n1\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n2\tRiz basmati, cuit\tcéréales\t130\t3\t28\t0,3\n",
@@ -353,61 +312,82 @@ async fn reference_foods_tools(pool: PgPool) {
     .await
     .unwrap();
     let c = connect(pool).await;
-    let (err, found) = call(&c, "search_foods", json!({ "query": "oeuf" })).await;
-    assert!(!err, "{found}");
-    assert_eq!(found[0]["id"], 1);
-
-    let (err, oeuf) = call(
+    let (err, sauce) = call(
         &c,
-        "create_ingredient_from_food",
-        json!({ "food_id": 1, "name": "Œuf", "unit": "piece", "piece_grams": 50 }),
+        "create_own_food",
+        json!({ "name": "Sauce soja Marque", "kcal": 60, "protein": 8, "carbs": 5, "fat": 0 }),
     )
     .await;
-    assert!(!err, "{oeuf}");
-    assert_eq!(oeuf["kcal"], 70.0);
+    assert!(!err, "{sauce}");
+    // The search gives both kinds.
+    let (err, found) = call(&c, "search_foods", json!({ "query": "soja" })).await;
+    assert!(!err, "{found}");
+    assert_eq!(
+        (found["own"][0]["id"].clone(), found["foods"].clone()),
+        (sauce["id"].clone(), json!([]))
+    );
+    let (_, found) = call(&c, "search_foods", json!({ "query": "oeuf" })).await;
+    assert_eq!(found["foods"][0]["id"], 1);
 
-    // Import: one reused, one from the table, one estimated.
+    // Import: one from the table by piece, one from an own food, one estimated.
     let recipe = |dry_run: bool| {
         json!({
             "name": "Riz aux œufs",
             "portions": 2,
             "ingredients": [
-                { "name": "oeuf", "unit": "piece", "quantity": 2 },
+                { "name": "Œufs", "unit": "piece", "quantity": 2, "food_id": 1, "piece_grams": 50 },
                 { "name": "Riz basmati cuit", "quantity": 300, "food_id": 2 },
-                { "name": "Sauce soja Marque", "quantity": 10, "kcal": 60, "protein": 8, "carbs": 5, "fat": 0 }
+                { "name": "Sauce soja", "quantity": 10, "own_food_id": sauce["id"] },
+                { "name": "Gomasio", "quantity": 5, "kcal": 600, "protein": 20, "carbs": 10, "fat": 50 }
             ],
+            "steps": ["Cuire le riz", { "text": "Ajouter les œufs battus", "ingredients": [{ "name": "oeufs" }] }],
             "dry_run": dry_run
         })
     };
     let (err, dry) = call(&c, "import_recipe", recipe(true)).await;
     assert!(!err, "{dry}");
-    let (_, ings) = call(&c, "list_ingredients", json!({})).await;
-    assert_eq!(ings.as_array().unwrap().len(), 1, "dry run saved nothing");
+    assert_eq!(
+        (dry["dry_run"].as_bool(), dry["estimated"].clone()),
+        (Some(true), json!(["Gomasio"]))
+    );
+    let (_, list) = call(&c, "list_recipes", json!({})).await;
+    assert_eq!(list, json!([]));
     let (err, r) = call(&c, "import_recipe", recipe(false)).await;
     assert!(!err, "{r}");
-    assert_eq!(r["reused"][0]["ingredient"]["id"], oeuf["id"]);
-    assert_eq!(r["created"][0]["food"]["id"], 2);
-    assert_eq!(r["created"][0]["kcal"], 130.0);
-    assert_eq!(r["created"][1]["food"], Value::Null);
-    assert_eq!(r["recipe"]["total"]["kcal"], 140.0 + 390.0 + 6.0);
-
-    let (err, msg) = call(
-        &c,
-        "import_recipe",
-        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Riz cru", "quantity": 1, "food_id": 2, "kcal": 1 }] }),
-    )
-    .await;
-    assert!(err && msg.to_string().contains("not both"), "{msg}");
-    let (err, msg) = call(
-        &c,
-        "import_recipe",
-        json!({ "name": "X", "portions": 1, "ingredients": [{ "name": "Pomme", "unit": "piece", "quantity": 1, "piece_grams": 150, "kcal": 80, "protein": 0, "carbs": 20, "fat": 0 }] }),
-    )
-    .await;
-    assert!(
-        err && msg.to_string().contains("only used with food_id"),
-        "{msg}"
+    assert_eq!(r["recipe"]["total"]["kcal"], 140.0 + 390.0 + 6.0 + 30.0);
+    assert_eq!(r["recipe"]["items"][1]["food"]["id"], 2);
+    assert_eq!(r["recipe"]["items"][2]["own_food"]["id"], sauce["id"]);
+    assert_eq!(r["recipe"]["steps"][1]["items"][0]["name"], "Œufs");
+    let (_, own) = call(&c, "list_own_foods", json!({})).await;
+    assert_eq!(
+        own.as_array().unwrap().len(),
+        1,
+        "an import creates no own food"
     );
+
+    // Errors name the ingredient.
+    for (ing, why) in [
+        (json!({ "name": "Safran", "quantity": 1 }), "Safran"),
+        (
+            json!({ "name": "Riz cru", "quantity": 1, "food_id": 2, "kcal": 1 }),
+            "not both",
+        ),
+        (
+            json!({ "name": "Pomme", "unit": "piece", "quantity": 1, "piece_grams": 150, "kcal": 80, "protein": 0, "carbs": 20, "fat": 0 }),
+            "only used with food_id",
+        ),
+    ] {
+        let (err, msg) = call(
+            &c,
+            "import_recipe",
+            json!({ "name": "X", "portions": 1, "ingredients": [ing] }),
+        )
+        .await;
+        assert!(
+            err && msg.to_string().contains(why),
+            "{msg} should say {why}"
+        );
+    }
     c.cancel().await.unwrap();
 }
 

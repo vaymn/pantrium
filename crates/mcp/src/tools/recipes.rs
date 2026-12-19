@@ -1,6 +1,6 @@
-//! Ingredients, recipes, importing and cooking them.
+//! Own foods, food search, recipes, importing and cooking them.
 
-use pantrium_core::{foods, import, ingredients, recipes};
+use pantrium_core::{foods, import, own_foods, recipes};
 use rmcp::{
     handler::server::wrapper::Parameters,
     model::CallToolResult,
@@ -8,7 +8,7 @@ use rmcp::{
     service::RequestContext,
     tool, tool_router, ErrorData as McpError, RoleServer,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{reply, IdArg, Pantrium, Update};
@@ -32,76 +32,85 @@ pub struct SearchFoods {
     pub limit: Option<i64>,
 }
 
+#[derive(Serialize)]
+struct FoodSearch {
+    /// The user's own foods matching (use with own_food_id).
+    own: Vec<own_foods::OwnFood>,
+    /// Reference foods (use with food_id).
+    foods: Vec<foods::Food>,
+}
+
 #[tool_router(router = recipe_tools, vis = "pub(crate)")]
 impl Pantrium {
     #[tool(
-        description = "List the user's ingredients with their unit (g: macros per 100 g; piece: macros per piece)."
+        description = "List the user's own foods: foods the reference table lacks (branded products, home-made bases), with their unit (g: values per 100 g; piece: values per piece)."
     )]
-    async fn list_ingredients(
+    async fn list_own_foods(
         &self,
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
-        reply(ingredients::list(&self.pool, self.uid(&ctx)?).await)
+        reply(own_foods::list(&self.pool, self.uid(&ctx)?).await)
     }
 
     #[tool(
-        description = "Create an ingredient counted by weight (macros per 100 g) or by piece (macros per piece). Names are unique per user."
+        description = "Add a food the reference table lacks to the user's own foods, counted by weight (values per 100 g) or by piece (values per piece). Names are unique per user."
     )]
-    async fn create_ingredient(
+    async fn create_own_food(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(i): Parameters<ingredients::NewIngredient>,
+        Parameters(i): Parameters<own_foods::NewOwnFood>,
     ) -> Result<CallToolResult, McpError> {
-        reply(ingredients::create(&self.pool, self.uid(&ctx)?, i).await)
+        reply(own_foods::create(&self.pool, self.uid(&ctx)?, i).await)
     }
 
     #[tool(
-        description = "Search the reference food table (Anses Ciqual, French generic foods): code, name, group, kcal/protein/carbs/fat per 100 g, and `incomplete` when Ciqual lacks a value (counted as 0). Use it before estimating the macros of a generic ingredient."
+        description = "Search foods by name: the user's own foods (`own`, use their id as own_food_id) and the reference table (`foods`, Anses Ciqual, French generic foods: code to use as food_id, name, group, kcal/protein/carbs/fat per 100 g, `incomplete` when Ciqual lacks a value, counted as 0). Use it before estimating the values of an ingredient."
     )]
     async fn search_foods(
         &self,
         ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<SearchFoods>,
     ) -> Result<CallToolResult, McpError> {
-        self.uid(&ctx)?;
-        reply(foods::search(&self.pool, &a.query, a.limit.unwrap_or(10)).await)
+        let user = self.uid(&ctx)?;
+        let limit = a.limit.unwrap_or(10);
+        let found = async {
+            Ok::<_, pantrium_core::Error>(FoodSearch {
+                own: own_foods::search(&self.pool, user, &a.query, limit.clamp(1, 50) as usize)
+                    .await?,
+                foods: foods::search(&self.pool, &a.query, limit).await?,
+            })
+        };
+        reply(found.await)
     }
 
     #[tool(
-        description = "Create an ingredient from a reference food (search_foods): its values are copied (per 100 g, or per piece with unit piece and piece_grams). Returns the user's ingredient of the same name instead when there is one."
+        description = "Change some fields of one of the user's own foods. Recipes are not affected: they keep the values they copied."
     )]
-    async fn create_ingredient_from_food(
+    async fn update_own_food(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(i): Parameters<ingredients::NewIngredientFromFood>,
+        Parameters(u): Parameters<Update<own_foods::OwnFoodPatch>>,
     ) -> Result<CallToolResult, McpError> {
-        reply(ingredients::create_from_food(&self.pool, self.uid(&ctx)?, i).await)
+        reply(own_foods::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
-    #[tool(description = "Change some fields of an ingredient. Recipes using it are recomputed.")]
-    async fn update_ingredient(
-        &self,
-        ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<Update<ingredients::IngredientPatch>>,
-    ) -> Result<CallToolResult, McpError> {
-        reply(ingredients::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
-    }
-
-    #[tool(description = "Delete an ingredient (refused while a recipe uses it).")]
-    async fn delete_ingredient(
+    #[tool(
+        description = "Delete one of the user's own foods. Recipes keep the values they copied."
+    )]
+    async fn delete_own_food(
         &self,
         ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<IdArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            ingredients::delete(&self.pool, self.uid(&ctx)?, a.id)
+            own_foods::delete(&self.pool, self.uid(&ctx)?, a.id)
                 .await
                 .map(|_| "deleted"),
         )
     }
 
     #[tool(
-        description = "List recipes with their ingredients, steps, total and per-portion macros."
+        description = "List recipes with their lines (name, unit, quantity, values per unit, origin), steps, total and per-portion macros."
     )]
     async fn list_recipes(
         &self,
@@ -111,7 +120,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Create a recipe from existing ingredients (a quantity each, in the ingredient's unit), the number of portions it makes and its ordered steps."
+        description = "Create a recipe: lines (a quantity each, values copied from a reference food or an own food, or typed), the number of portions it makes and its ordered steps (lines referred to by position)."
     )]
     async fn create_recipe(
         &self,
@@ -122,7 +131,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Change some fields of a recipe; `items` and `steps` each replace the whole list."
+        description = "Change some fields of a recipe; `items` and `steps` each replace the whole list (give the id of the lines to keep, with just their quantity to keep their values)."
     )]
     async fn update_recipe(
         &self,
@@ -133,7 +142,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Copy a recipe (ingredients, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\"."
+        description = "Copy a recipe (lines, steps, remarks) to make a variant; then change the copy with update_recipe. Default name \"<name> (copie)\"."
     )]
     async fn duplicate_recipe(
         &self,
@@ -144,7 +153,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Import a complete recipe in one go: reuses the user's ingredients by name (ignoring case and accents), creates the missing ones with the given per-100 g macros, then creates the recipe with its steps. All or nothing. dry_run returns the result without saving. The reply lists the created and reused ingredients."
+        description = "Import a complete recipe in one go: each ingredient copies its values from a reference food (food_id) or an own food (own_food_id), or gives estimated values; steps name the ingredients they use. All or nothing. dry_run returns the result without saving. The reply lists the estimated lines."
     )]
     async fn import_recipe(
         &self,

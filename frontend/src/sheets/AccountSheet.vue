@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The menu (☰): who is logged in, the account pages, the theme and logging out (#139).
+// The menu (☰): who is logged in, the account pages, my foods, the theme and logging out (#139).
 import { onMounted, ref } from 'vue'
 import { useColorMode } from '@vueuse/core'
 import { api, displayName, type User } from '../api'
@@ -32,6 +32,7 @@ async function logout() {
         <nav class="flex flex-col gap-2" aria-label="Compte">
           <UButton block variant="soft" icon="i-iconoir-user" class="justify-start" @click="emit('open', '/compte/profil')">Profil</UButton>
           <UButton block variant="soft" icon="i-iconoir-settings" class="justify-start" @click="emit('open', '/compte/parametres')">Paramètres</UButton>
+          <UButton block variant="soft" icon="i-iconoir-leaf" class="justify-start" @click="emit('open', '/aliments')">Mes aliments</UButton>
           <UButton v-if="user.is_admin" block variant="soft" icon="i-iconoir-shield-check" class="justify-start" @click="emit('open', '/admin')">Administration</UButton>
         </nav>
         <section class="flex flex-col gap-2">

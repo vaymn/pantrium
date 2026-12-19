@@ -13,8 +13,8 @@ declare module 'vue' {
   export interface GlobalComponents {
     CookingMode: typeof import('./src/components/CookingMode.vue')['default']
     DishList: typeof import('./src/components/DishList.vue')['default']
+    FoodPicker: typeof import('./src/components/FoodPicker.vue')['default']
     IdentityCard: typeof import('./src/components/account/IdentityCard.vue')['default']
-    IngredientPicker: typeof import('./src/components/IngredientPicker.vue')['default']
     MeasurementsCard: typeof import('./src/components/account/MeasurementsCard.vue')['default']
     OnboardingResult: typeof import('./src/components/OnboardingResult.vue')['default']
     PasswordCard: typeof import('./src/components/account/PasswordCard.vue')['default']

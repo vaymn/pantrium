@@ -2,7 +2,7 @@
 
 use sqlx::PgPool;
 
-use super::{check_portions, fmt_quantity, CookRecipe, ItemRow, Row, ITEMS};
+use super::{check_portions, fmt_quantity, load_items, CookRecipe, Row};
 use crate::dishes::{self, Dish, DishKind, MacrosFor, NewDish};
 use crate::error::{invalid, Error, Result};
 use crate::model::{check_amount, Macros};
@@ -14,8 +14,7 @@ pub fn default_portions(recipe_portions: f64, scale: f64) -> f64 {
 }
 
 /// Creates a batch dish from a recipe: totals × scale, divided into the portions made.
-/// One transaction: the recipe row is locked (it cannot be deleted meanwhile), quantities and
-/// ingredient macros are read together, and the dish is inserted already linked to the recipe.
+/// One transaction: the recipe row is locked (it cannot be deleted meanwhile), its lines are read together, and the dish is inserted already linked to the recipe.
 pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     let scale = check_amount("scale", c.scale)?;
     if scale <= 0.0 {
@@ -30,13 +29,7 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::NotFound)?;
-    let items: Vec<ItemRow> = sqlx::query_as(&format!(
-        "{ITEMS} AND ri.recipe_id = $2 ORDER BY ri.position"
-    ))
-    .bind(user)
-    .bind(row.id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let items = load_items(&mut tx, user, row.id).await?;
     if items.is_empty() {
         return invalid("this recipe has no ingredients");
     }
@@ -50,13 +43,7 @@ pub async fn cook(pool: &PgPool, user: Uuid, c: CookRecipe) -> Result<Dish> {
         .fold(Macros::default(), |t, i| t + i.macros(scale));
     let description = items
         .iter()
-        .map(|i| {
-            format!(
-                "{} {}",
-                fmt_quantity(i.quantity * scale, i.unit),
-                i.ingredient
-            )
-        })
+        .map(|i| format!("{} {}", fmt_quantity(i.quantity * scale, i.unit), i.name))
         .collect::<Vec<_>>()
         .join(", ");
     let dish = dishes::insert(
