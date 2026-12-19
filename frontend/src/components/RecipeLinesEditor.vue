@@ -186,7 +186,6 @@ const FIELDS = [
               />
             </UFormField>
           </div>
-          <UCheckbox v-if="!it.food && !it.own_food" v-model="it.saveOwn" label="Ajouter à mes aliments" size="sm" />
         </div>
       </template>
     </div>

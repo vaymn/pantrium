@@ -225,7 +225,7 @@ test('theme picker overrides the system and is remembered', async ({ page }, inf
   await expect.poll(bg).toBe(systemBg)
 })
 
-test('a line typed in the recipe editor, kept among my foods', async ({ page }) => {
+test('a line typed in the recipe editor stays in its recipe', async ({ page }) => {
   await login(page)
   const id = uid()
   await page.getByRole('group', { name: 'Vue' }).getByRole('tab', { name: 'Recettes' }).click()
@@ -248,16 +248,15 @@ test('a line typed in the recipe editor, kept among my foods', async ({ page }) 
   await recipe.getByLabel(`Protéines g de ${name}`).fill('7')
   await recipe.getByLabel(`Glucides g de ${name}`).fill('0.5')
   await recipe.getByLabel(`Lipides g de ${name}`).fill('5.5')
-  await recipe.getByRole('checkbox').click()
-  await expect(recipe.getByRole('checkbox')).toHaveAttribute('aria-checked', 'true')
   await expect(recipe.getByText('Par portion : 240 kcal')).toBeVisible()
   await recipe.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(recipe).toBeHidden()
   await expect(page.locator('.recipe', { hasText: `Omelette ${id}` })).toContainText('240 kcal / portion')
-  // The typed food is now among mine, and the line copied it.
+  // It is not added to my foods.
   await page.getByRole('button', { name: 'Menu du compte' }).click()
   await page.getByRole('button', { name: 'Mes aliments' }).click()
-  await expect(page.locator('.ingrow', { hasText: name })).toContainText('80 kcal')
+  await expect(page.getByRole('heading', { name: 'Mes aliments' })).toBeVisible()
+  await expect(page.locator('.ingrow', { hasText: name })).toHaveCount(0)
 })
 
 test('recipe lines copy their food: my foods, reference foods, taken again', async ({ page }, info) => {

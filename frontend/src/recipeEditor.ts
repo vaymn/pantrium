@@ -29,8 +29,6 @@ export type Line = {
   dirty: boolean
   /** Source picked (or taken again) in this editor: the server copies its values on save. */
   recopy: boolean
-  /** A typed line to add to the user's own foods on save. */
-  saveOwn: boolean
 }
 export type StepLink = { line: number; quantity: number | '' }
 /** The key keeps a moved step's textarea (and focus) attached. */
@@ -39,7 +37,7 @@ export type EditStep = { key: number; text: string; items: StepLink[] }
 let keys = 0
 export const nextKey = () => keys++
 const noValues = (): Values => ({ kcal: '', protein: '', carbs: '', fat: '' })
-export const newLine = (): Line => ({ key: nextKey(), name: '', unit: 'g', quantity: '', values: noValues(), piece_grams: '', edited: false, dirty: false, recopy: false, saveOwn: false })
+export const newLine = (): Line => ({ key: nextKey(), name: '', unit: 'g', quantity: '', values: noValues(), piece_grams: '', edited: false, dirty: false, recopy: false })
 
 /** A line as saved. */
 export function fromItem(i: RecipeItem): Line {
@@ -68,14 +66,14 @@ export function foodValues(per100: Macros, unit: Unit, pieceGrams: number | ''):
 /** Fills a line from a reference food (its unit and piece weight kept when it had some). */
 export function pickFood(l: Line, f: Food) {
   if (!l.name.trim() || l.food || l.own_food) l.name = f.name
-  Object.assign(l, { food: { id: f.id, name: f.name, per100: f }, own_food: undefined, dirty: false, recopy: true, saveOwn: false, edited: false })
+  Object.assign(l, { food: { id: f.id, name: f.name, per100: f }, own_food: undefined, dirty: false, recopy: true, edited: false })
   l.values = foodValues(f, l.unit, l.piece_grams)
 }
 
 /** Fills a line from one of the user's own foods (its unit with it). */
 export function pickOwn(l: Line, f: OwnFood) {
   if (!l.name.trim() || l.food || l.own_food) l.name = f.name
-  Object.assign(l, { own_food: { id: f.id, name: f.name }, food: undefined, piece_grams: '', unit: f.unit, dirty: false, recopy: true, saveOwn: false, edited: false })
+  Object.assign(l, { own_food: { id: f.id, name: f.name }, food: undefined, piece_grams: '', unit: f.unit, dirty: false, recopy: true, edited: false })
   l.values = { kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat }
 }
 
