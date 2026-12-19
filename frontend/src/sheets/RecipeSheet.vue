@@ -58,15 +58,6 @@ function save() {
   const checked = check(items.value, steps.value)
   if (typeof checked === 'string') return void (error.value = checked)
   run(async () => {
-    // Lines to keep among "my foods" are added first, then copied from there. Each line points at
-    // its food as soon as it exists, so a retry after an error does not create it again.
-    for (const l of items.value) {
-      if (!l.saveOwn || l.food || l.own_food) continue
-      const [kcal, protein, carbs, fat] = [l.values.kcal, l.values.protein, l.values.carbs, l.values.fat].map(num)
-      const own = await api.createOwnFood({ name: l.name.trim(), unit: l.unit, kcal: kcal!, protein: protein!, carbs: carbs!, fat: fat! })
-      // Sent with its values and the new origin: the server sees them equal, not edited.
-      Object.assign(l, { own_food: { id: own.id, name: own.name }, saveOwn: false, dirty: true })
-    }
     const body = {
       name: f.name,
       description: f.description,
