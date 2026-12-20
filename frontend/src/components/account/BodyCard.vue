@@ -133,6 +133,19 @@ async function apply() {
     busy.value = false
   }
 }
+// Automatic adjustments (#194), off by default: saved as soon as switched.
+const switching = ref(false)
+async function setAuto(on: boolean) {
+  switching.value = true
+  try {
+    goals.value = await api.updateGoals({ auto_adjust: on })
+    changed()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
+  } finally {
+    switching.value = false
+  }
+}
 function weighed() {
   weighing.value = false
   changed()
@@ -171,6 +184,14 @@ function weighed() {
         </div>
         <UButton variant="ghost" icon="i-iconoir-scale-frame-enlarge" @click="weighing = true">Noter mon poids</UButton>
       </div>
+      <USwitch
+        :model-value="goals?.auto_adjust ?? false"
+        :loading="switching"
+        :disabled="!goals"
+        label="Ajuster mes objectifs automatiquement"
+        description="Quand ton poids ou ta masse grasse évoluent, tes objectifs sont recalculés et appliqués seuls, au plus une fois par semaine. Tu es prévenu et tu peux annuler."
+        @update:model-value="setAuto"
+      />
       <p class="text-sm text-muted">Tour de taille, hanches, bras… : tes mensurations se suivent dans l'<ULink to="/historique" class="text-primary">historique</ULink>.</p>
       <UAlert v-if="error" color="error" variant="soft" :title="error" icon="i-iconoir-warning-circle" />
       <UButton type="submit" variant="soft" class="self-start" :loading="busy">Enregistrer</UButton>

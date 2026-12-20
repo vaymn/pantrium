@@ -28,6 +28,21 @@ export interface Goals extends Macros {
   weight_kg: number | null
   /** Usual sport already in the goal: logged activities add no bonus. */
   sport_in_goal: boolean
+  /** Recomputed goals applied automatically, at most once every 7 days (#194). */
+  auto_adjust: boolean
+}
+
+/** An automatic adjustment of the goals (#194). */
+export interface Adjustment {
+  id: string
+  day: string
+  at: string
+  goals_before: Macros
+  goals_after: Macros
+  weight_kg: number | null
+  body_fat_pct: number | null
+  undone_on: string | null
+  seen_at: string | null
 }
 
 // Onboarding questionnaire (#119): mirrors pantrium_core::profile.
@@ -139,6 +154,8 @@ export interface DaySummary {
   slots: { slot: Slot; kcal: number }[]
   meals: Meal[]
   activities: Activity[]
+  /** Goals just adjusted automatically, not acknowledged yet. */
+  goals_adjusted: Adjustment | null
 }
 
 export interface DayTotal extends Macros {
@@ -358,7 +375,10 @@ export const api = {
   createMeal: (m: NewMeal) => req<Meal>('POST', '/meals', m),
   createActivity: (a: NewActivity) => req<Activity>('POST', '/activities', a),
   goals: () => req<Goals>('GET', '/goals'),
-  updateGoals: (p: Partial<Macros> & { weight_kg?: number | null }) => req<Goals>('PATCH', '/goals', p),
+  updateGoals: (p: Partial<Macros> & { weight_kg?: number | null; auto_adjust?: boolean }) => req<Goals>('PATCH', '/goals', p),
+  adjustments: () => req<Adjustment[]>('GET', '/goals/adjustments'),
+  undoAdjustment: (id: string) => req<Goals>('POST', `/goals/adjustments/${id}/undo`),
+  seenAdjustment: (id: string) => req<Adjustment>('POST', `/goals/adjustments/${id}/seen`),
   profile: () => req<Profile>('GET', '/profile'),
   estimate: (a: Answers) => req<Estimate>('POST', '/profile/estimate', a),
   applyProfile: (p: Macros & { answers: Answers }) => req<Goals>('POST', '/profile/apply', p),

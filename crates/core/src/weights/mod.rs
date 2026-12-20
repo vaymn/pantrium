@@ -84,6 +84,8 @@ pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Res
     .await?;
     sync_goal_weight(&mut tx, user).await?;
     tx.commit().await?;
+    // A new trend may move the goals (when the user turned automatic adjustments on).
+    crate::adjust::after_write(pool, user, today).await;
     Ok(saved)
 }
 

@@ -775,7 +775,7 @@
     "name": "create_recipe"
   },
   {
-    "description": "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids.",
+    "description": "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids; `goals_adjusted` when the goals were just adjusted automatically (tell the user, who can undo it in the app).",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1965,6 +1965,11 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "auto_adjust": {
+          "default": null,
+          "description": "Apply recomputed goals automatically (at most once every 7 days, the user is told and can\nundo). Change it only at the user's request.",
+          "type": "boolean"
+        },
         "carbs": {
           "default": null,
           "description": "Daily carbohydrate goal, in grams.",
