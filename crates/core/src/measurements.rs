@@ -5,7 +5,9 @@
 //!   replaces the old value, `null` clears it;
 //! - an entry always holds at least one measurement (an entry whose last value is cleared is
 //!   refused: delete the day instead);
-//! - informative only: goals, the questionnaire and the observed expenditure never read them.
+//! - circumferences are informative only; body fat readings give the body fat trend
+//!   ([`body_fat_trend`]) that the recomputed goals use ([`crate::goals::recompute`], #193), never
+//!   written into the questionnaire's answers by themselves.
 
 use std::collections::BTreeMap;
 

@@ -1,5 +1,29 @@
 //! Domain model, business rules and data access shared by the HTTP API and the MCP server.
-//! Every function takes the acting `user_id`: all data is scoped per user.
+//! Every function takes the acting `user_id`: all data is scoped per user; the day "today", when
+//! needed, comes last (from [`clock::today`]).
+//!
+//! # Map
+//! - base: [`error`], [`clock`], [`model`] (shared types and checks, partial patches), `db`;
+//! - accounts: [`auth`], [`admin`], [`users`];
+//! - journal: [`meals`], [`activities`], and [`summary`] (the day view, per-day totals);
+//! - kitchen: [`dishes`], [`recipes`] (with `import`), [`foods`] (Ciqual and the user's own);
+//! - body: [`weights`] (weigh-ins and their trend), [`measurements`];
+//! - goals: [`goals`] decides them (bonus, questionnaire result, observed expenditure, goals
+//!   recomputed from the trends, automatic adjustments), from the answers of [`profile`].
+//!
+//! # Dependencies
+//! Three kinds of functions:
+//! - **storage**, one table family each. They never read another entity's tables, except in
+//!   the documented transactional composites: eating a dish logs a meal, deleting a dish meal
+//!   gives the portions back, cooking a recipe creates a dish, recipe lines copy a food;
+//! - **pure rules**, no database (`goals::bonus`, `profile::estimate`, `weights::trend`,
+//!   `goals::expenditure::observe`, `goals::recompute`), unit-tested next to them;
+//! - **use cases**, which compose them: `goals::update`, `profile::{apply, save_answers}`,
+//!   `goals::expenditure::load`, `goals::auto`, `summary::{day, range}`.
+//!
+//! Only `goals` writes the goals (`goals::store` holds the only SQL on that table). The one call
+//! back up is the trigger of the automatic adjustment: `weights::log` and `measurements::log`
+//! call `goals::auto::after_write` once their write is committed.
 
 pub mod activities;
 pub mod admin;

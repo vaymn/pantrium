@@ -86,7 +86,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Log body measurements given by the user: circumferences in cm and body fat in % (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged."
+        description = "Log body measurements given by the user: circumferences in cm and body fat in % (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Circumferences never change the goals; body fat feeds the recomputed goals (`update` of get_expenditure_estimate), applied automatically only when goals.auto_adjust is on."
     )]
     async fn log_measurements(
         &self,
