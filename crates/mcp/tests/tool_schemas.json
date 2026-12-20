@@ -1761,7 +1761,7 @@
     "name": "log_meal"
   },
   {
-    "description": "Log body measurements in cm given by the user (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged.",
+    "description": "Log body measurements given by the user: circumferences in cm and body fat in % (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1778,6 +1778,15 @@
         "arm_right": {
           "default": null,
           "description": "Right upper arm circumference in cm, at its widest, relaxed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "body_fat_pct": {
+          "default": null,
+          "description": "Body fat in %, as measured (impedance scale, DXA, calipers); never estimate it.",
           "format": "double",
           "type": [
             "number",

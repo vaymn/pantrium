@@ -1908,7 +1908,13 @@ async fn measurements_complete_the_day(pool: PgPool) {
         (Value::Null, json!(90.5))
     );
 
-    for bad in [json!({}), json!({ "waist": 5 }), json!({ "belly": 90 })] {
+    for bad in [
+        json!({}),
+        json!({ "waist": 5 }),
+        json!({ "belly": 90 }),
+        json!({ "body_fat_pct": 2 }),
+        json!({ "body_fat_pct": 71 }),
+    ] {
         let (st, e) = call(&app, "POST", "/measurements", Some(bad.clone())).await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad} → {e}");
     }

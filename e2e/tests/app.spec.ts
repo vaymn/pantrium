@@ -889,6 +889,54 @@ test('measurements: log, complete the day, change over the period, edit and dele
   await page.request.delete(`/api/measurements/${earlier}`)
 })
 
+test('body fat: logged with the measurements, offered in the profile, saved only on click', async ({ page }, info) => {
+  await login(page)
+  for (const e of await (await page.request.get('/api/measurements?from=2000-01-01&to=2100-01-01')).json())
+    await page.request.delete(`/api/measurements/${e.day}`)
+  await page.goto('/historique?periode=30')
+  const card = page.getByTestId('measurements')
+  await card.getByRole('button', { name: 'Noter mes mensurations' }).click()
+  let sheet = page.getByRole('dialog', { name: 'Noter mes mensurations' })
+  await sheet.getByLabel('Masse grasse (%)').fill('71')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toContainText('Masse grasse : entre 3 et 70 %.')
+  await sheet.getByLabel('Masse grasse (%)').fill('21,4')
+  await sheet.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(card).toContainText('Masse grasse 21,4 %')
+
+  // An older reading: the change is in points.
+  const today = (await (await page.request.get('/api/measurements?from=2000-01-01&to=2100-01-01')).json())[0].day as string
+  const earlier = new Date(new Date(`${today}T12:00:00Z`).getTime() - 7 * 86400000).toISOString().slice(0, 10)
+  expect((await page.request.post('/api/measurements', { data: { day: earlier, body_fat_pct: 22.6 } })).ok()).toBeTruthy()
+  await page.reload()
+  await expect(card.getByTestId('measure-change')).toContainText('Masse grasse : −1,2 point')
+  await page.screenshot({ path: info.outputPath('body-fat.png'), fullPage: true })
+
+  // The profile offers it; "Utiliser" only fills the field.
+  // Answers saved first (the card shows the form only once the questionnaire is filled).
+  let profile = await (await page.request.get('/api/profile')).json()
+  if (!profile.answers) {
+    const answers = { sex: 'male', birth_year: 1990, height_cm: 178, weight_kg: 80, body: 'unknown', work: 'seated', walking: 'medium', logs_sport: true, aim: 'maintain' }
+    expect((await page.request.put('/api/profile/answers', { data: { answers } })).ok()).toBeTruthy()
+    profile = await (await page.request.get('/api/profile')).json()
+  }
+  expect(profile.answers.body_fat_pct ?? null).not.toBe(21.4)
+  await page.goto('/compte/profil')
+  const offer = page.getByTestId('measured-fat')
+  await expect(offer).toContainText('Dernière mesure : 21,4 %')
+  const writes: string[] = []
+  page.on('request', (r) => r.method() !== 'GET' && r.url().includes('/api/profile') && writes.push(r.url()))
+  await offer.getByRole('button', { name: 'Utiliser' }).click()
+  await expect(page.getByLabel('Masse grasse (%)')).toHaveValue('21.4')
+  await page.waitForTimeout(500)
+  expect(writes).toEqual([])
+  await page.screenshot({ path: info.outputPath('body-fat-profile.png'), fullPage: true })
+  // Nothing saved without the click on Enregistrer.
+  expect((await (await page.request.get('/api/profile')).json()).answers).toEqual(profile.answers)
+  for (const d of [today, earlier]) await page.request.delete(`/api/measurements/${d}`)
+})
+
 test('signup: from the login page to the day view, with the questionnaire offered', async ({ page }, info) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Créer un compte' }).click()

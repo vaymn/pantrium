@@ -149,7 +149,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Log body measurements in cm given by the user (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged."
+        description = "Log body measurements given by the user: circumferences in cm and body fat in % (day defaults to today). Logging the same day again completes its entry: measurements not given are kept, one given replaces the old value, null clears it. Returns the day's whole entry. Informative only: goals are unchanged."
     )]
     async fn log_measurements(
         &self,

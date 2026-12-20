@@ -7,7 +7,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { api, type Measurement, type MeasurementInput } from '../api'
 import { useDeleteConfirm, useSubmit } from '../composables/submit'
 import { addDays, fmt1, parse } from '../format'
-import { measures, type MeasureKey } from '../measurements'
+import { bodyFat, circumferences, measures, type MeasureKey } from '../measurements'
 import { dec, isBlank } from '../numbers'
 
 const props = defineProps<{ day: string; entry?: Measurement | null }>()
@@ -70,7 +70,7 @@ async function save() {
       continue
     }
     const v = dec(typed)
-    if (!(v >= 10 && v <= 300)) return void (error.value = `${m.label} : entre 10 et 300 cm.`)
+    if (!(v >= m.min && v <= m.max)) return void (error.value = `${m.label} : entre ${m.min} et ${m.max} ${m.unit}.`)
     if (Math.round(v * 10) !== Math.round((before ?? NaN) * 10)) body[m.key] = v
   }
   const note = f.note.trim()
@@ -85,17 +85,22 @@ const remove = () => confirm(() => run(() => api.deleteMeasurements(current.valu
 <template>
   <Sheet
     :title="current ? 'Modifier mes mensurations' : 'Noter mes mensurations'"
-    description="En cm, toutes facultatives. Mesure toujours au même endroit, idéalement le matin, pour pouvoir comparer."
+    description="Toutes facultatives. Mesure toujours dans les mêmes conditions, idéalement le matin, pour pouvoir comparer."
     @close="emit('close')"
     @submit="save"
   >
     <UFormField label="Jour"><UInput v-model="f.day" type="date" :disabled="!!props.entry" class="w-full" /></UFormField>
+    <UFormField :label="`${bodyFat.label} (%)`" hint="balance impédancemètre…" class="border-b border-default pb-4">
+      <UInput v-model="f.values.body_fat_pct" :disabled="loading" inputmode="decimal" :placeholder="placeholder('body_fat_pct')" class="w-full sm:w-1/2" :ui="{ trailing: 'pe-3' }">
+        <template #trailing><span class="text-xs text-muted">%</span></template>
+      </UInput>
+    </UFormField>
     <p class="text-sm text-muted">
-      Tour de taille au nombril, ventre relâché ; poitrine à hauteur des mamelons ; cou sous la pomme d’Adam ; le reste au plus large, muscles relâchés.
+      En cm. Tour de taille au nombril, ventre relâché ; poitrine à hauteur des mamelons ; cou sous la pomme d’Adam ; le reste au plus large, muscles relâchés.
       <template v-if="reference">En grisé : ton relevé du {{ since }}.</template>
     </p>
     <div class="grid grid-cols-2 gap-3">
-      <UFormField v-for="m in measures" :key="m.key" :label="m.label">
+      <UFormField v-for="m in circumferences" :key="m.key" :label="m.label">
         <UInput v-model="f.values[m.key]" :disabled="loading" inputmode="decimal" :placeholder="placeholder(m.key)" class="w-full" :ui="{ trailing: 'pe-3' }">
           <template #trailing><span class="text-xs text-muted">cm</span></template>
         </UInput>
