@@ -1,4 +1,5 @@
-//! Body measurements (#186): one entry per day, each measurement in cm and optional.
+//! Body measurements (#186): one entry per day, each measurement optional: circumferences in
+//! cm and body fat in % (#192).
 //!
 //! - logging a day again **completes** its entry: fields not sent are kept, a field sent
 //!   replaces the old value, `null` clears it;
@@ -17,29 +18,53 @@ use uuid::Uuid;
 use crate::error::{invalid, Error, Result};
 use crate::model::{clean_note, nullable};
 
-/// Every measurement column, in display order, with its French label (for messages).
-pub const FIELDS: [(&str, &str); 11] = [
-    ("neck", "cou"),
-    ("shoulders", "épaules"),
-    ("chest", "poitrine"),
-    ("waist", "tour de taille"),
-    ("hips", "hanches"),
-    ("arm_left", "bras gauche"),
-    ("arm_right", "bras droit"),
-    ("thigh_left", "cuisse gauche"),
-    ("thigh_right", "cuisse droite"),
-    ("calf_left", "mollet gauche"),
-    ("calf_right", "mollet droit"),
+/// A measurement column: its French label (for messages), plausible range and unit.
+pub struct Field {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub min: f64,
+    pub max: f64,
+    pub unit: &'static str,
+}
+
+const fn cm(name: &'static str, label: &'static str) -> Field {
+    Field {
+        name,
+        label,
+        min: 10.0,
+        max: 300.0,
+        unit: "cm",
+    }
+}
+
+/// Every measurement column, in display order.
+pub const FIELDS: [Field; 12] = [
+    // Same range as the questionnaire's body fat.
+    Field {
+        name: "body_fat_pct",
+        label: "masse grasse",
+        min: 3.0,
+        max: 70.0,
+        unit: "%",
+    },
+    cm("neck", "cou"),
+    cm("shoulders", "épaules"),
+    cm("chest", "poitrine"),
+    cm("waist", "tour de taille"),
+    cm("hips", "hanches"),
+    cm("arm_left", "bras gauche"),
+    cm("arm_right", "bras droit"),
+    cm("thigh_left", "cuisse gauche"),
+    cm("thigh_right", "cuisse droite"),
+    cm("calf_left", "mollet gauche"),
+    cm("calf_right", "mollet droit"),
 ];
 
-/// Plausible range of a measurement, in cm.
-pub const MIN_CM: f64 = 10.0;
-pub const MAX_CM: f64 = 300.0;
-
-/// One day's measurements, in cm; absent ones are `null`.
+/// One day's measurements (circumferences in cm, body fat in %); absent ones are `null`.
 #[derive(Debug, Clone, Default, Serialize, sqlx::FromRow, PartialEq)]
 pub struct Measurement {
     pub day: NaiveDate,
+    pub body_fat_pct: Option<f64>,
     pub neck: Option<f64>,
     pub shoulders: Option<f64>,
     pub chest: Option<f64>,
@@ -56,8 +81,9 @@ pub struct Measurement {
 
 impl Measurement {
     /// The values in the order of [`FIELDS`].
-    pub fn values(&self) -> [Option<f64>; 11] {
+    pub fn values(&self) -> [Option<f64>; 12] {
         [
+            self.body_fat_pct,
             self.neck,
             self.shoulders,
             self.chest,
@@ -80,6 +106,9 @@ pub struct NewMeasurements {
     /// Day of the measurements, YYYY-MM-DD; defaults to today. Logging the same day again completes its entry.
     #[serde(default)]
     pub day: Option<NaiveDate>,
+    /// Body fat in %, as measured (impedance scale, DXA, calipers); never estimate it.
+    #[serde(default, deserialize_with = "nullable")]
+    pub body_fat_pct: Option<Option<f64>>,
     /// Neck circumference in cm, just below the Adam's apple.
     #[serde(default, deserialize_with = "nullable")]
     pub neck: Option<Option<f64>>,
@@ -119,8 +148,9 @@ pub struct NewMeasurements {
 }
 
 impl NewMeasurements {
-    fn values(&self) -> [Option<Option<f64>>; 11] {
+    fn values(&self) -> [Option<Option<f64>>; 12] {
         [
+            self.body_fat_pct,
             self.neck,
             self.shoulders,
             self.chest,
@@ -136,16 +166,20 @@ impl NewMeasurements {
     }
 }
 
-/// Rounds a measurement to 0.1 cm after checking its range.
-fn check_cm(label: &str, v: f64) -> Result<f64> {
-    if v.is_finite() && (MIN_CM..=MAX_CM).contains(&v) {
+/// Rounds a measurement to 0.1 after checking its range.
+fn check(f: &Field, v: f64) -> Result<f64> {
+    if v.is_finite() && (f.min..=f.max).contains(&v) {
         Ok((v * 10.0).round() / 10.0)
     } else {
-        invalid(format!("{label} : entre 10 et 300 cm"))
+        invalid(format!(
+            "{} : entre {} et {} {}",
+            f.label, f.min, f.max, f.unit
+        ))
     }
 }
 
-const COLUMNS: &str = "day, neck, shoulders, chest, waist, hips, arm_left, arm_right, \
+const COLUMNS: &str =
+    "day, body_fat_pct, neck, shoulders, chest, waist, hips, arm_left, arm_right, \
     thigh_left, thigh_right, calf_left, calf_right, note";
 
 /// Logs or completes the entry of a day (today by default, never in the future) and returns it.
@@ -160,9 +194,9 @@ pub async fn log(
         return invalid("pas de mensurations dans le futur");
     }
     let mut values = Vec::with_capacity(FIELDS.len());
-    for ((_, label), v) in FIELDS.iter().zip(m.values()) {
+    for (f, v) in FIELDS.iter().zip(m.values()) {
         values.push(match v {
-            Some(Some(v)) => Some(Some(check_cm(label, v)?)),
+            Some(Some(v)) => Some(Some(check(f, v)?)),
             other => other,
         });
     }
@@ -171,7 +205,7 @@ pub async fn log(
     }
     // One statement: each column takes the value sent, or keeps its own when absent ($n = set?).
     let (mut cols, mut ins, mut upd) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, (name, _)) in FIELDS.iter().enumerate() {
+    for (i, Field { name, .. }) in FIELDS.iter().enumerate() {
         let (set, val) = (4 + 2 * i, 5 + 2 * i);
         cols.push(*name);
         ins.push(format!("${val}"));
@@ -247,14 +281,14 @@ pub struct Change {
     pub first: f64,
     pub last_day: NaiveDate,
     pub last: f64,
-    /// `last − first`, in cm (negative = smaller).
+    /// `last − first`, in the measurement's unit (cm, or points for body fat; negative = smaller).
     pub change: f64,
 }
 
 /// For each measurement present in `entries` (oldest first), its first and last values.
 pub fn changes(entries: &[Measurement]) -> BTreeMap<&'static str, Change> {
     let mut out = BTreeMap::new();
-    for (i, (name, _)) in FIELDS.iter().enumerate() {
+    for (i, Field { name, .. }) in FIELDS.iter().enumerate() {
         let mut seen = entries
             .iter()
             .filter_map(|e| e.values()[i].map(|v| (e.day, v)));
@@ -305,9 +339,15 @@ mod tests {
 
     #[test]
     fn range_and_rounding() {
-        assert_eq!(check_cm("cou", 38.26).unwrap(), 38.3);
-        assert!(check_cm("cou", 9.9).is_err());
-        assert!(check_cm("cou", 300.1).is_err());
-        assert!(check_cm("cou", f64::NAN).is_err());
+        let (fat, neck) = (&FIELDS[0], &FIELDS[1]);
+        assert_eq!(check(neck, 38.26).unwrap(), 38.3);
+        assert!(check(neck, 9.9).is_err());
+        assert!(check(neck, 300.1).is_err());
+        assert!(check(neck, f64::NAN).is_err());
+        assert_eq!(check(fat, 21.44).unwrap(), 21.4);
+        assert!(check(fat, 2.9).is_err());
+        assert!(
+            matches!(check(fat, 71.0), Err(Error::Validation(m)) if m == "masse grasse : entre 3 et 70 %")
+        );
     }
 }

@@ -9,7 +9,7 @@ import { changed } from '../composables/revision'
 import { useSheet } from '../composables/sheets'
 import { now } from '../composables/today'
 import { fmt1, parse } from '../format'
-import { measures, present, type MeasureKey } from '../measurements'
+import { measures, present, signedChange, type MeasureKey } from '../measurements'
 import MeasurementsSheet from '../sheets/MeasurementsSheet.vue'
 
 const props = defineProps<{ from: string; to: string }>()
@@ -24,7 +24,8 @@ watch(available, (a) => {
   if (a.length && !a.some((m) => m.key === picked.value)) picked.value = a[0]!.key
 })
 const items = computed(() => available.value.map((m) => ({ label: m.label, value: m.key })))
-const label = computed(() => measures.find((m) => m.key === picked.value)!.label)
+const measure = computed(() => measures.find((m) => m.key === picked.value)!)
+const label = computed(() => measure.value.label)
 
 const points = computed(() =>
   entries.value.flatMap((e) => (e[picked.value] !== null ? [{ day: e.day, value: e[picked.value]!, note: e.note }] : [])),
@@ -33,14 +34,13 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { day: 'numeri
 const change = computed(() => {
   const p = points.value
   if (p.length < 2) return null
-  const v = Math.round((p[p.length - 1]!.value - p[0]!.value) * 10) / 10
-  return { text: `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt1(Math.abs(v))} cm`, since: short(p[0]!.day) }
+  return { text: signedChange(p[p.length - 1]!.value - p[0]!.value, measure.value), since: short(p[0]!.day) }
 })
 
 const newest = computed(() => [...entries.value].reverse())
 const summary = (e: Measurement) =>
   present(e)
-    .map((m) => `${m.label} ${fmt1(e[m.key]!)}`)
+    .map((m) => `${m.label} ${fmt1(e[m.key]!)}${m.unit === '%' ? ' %' : ''}`)
     .join(' · ')
 
 // The sheet: a new entry (today), or an entry of the list to edit.
@@ -62,9 +62,9 @@ function saved() {
     <template v-else>
       <p class="mt-1 text-sm num" data-testid="measure-change">
         <template v-if="change"><b class="text-highlighted">{{ label }} : {{ change.text }}</b> <span class="text-muted">depuis le {{ change.since }}</span></template>
-        <span v-else class="text-muted">{{ label }} : {{ fmt1(points[0]!.value) }} cm le {{ short(points[0]!.day) }}. Un autre relevé montrera l'évolution.</span>
+        <span v-else class="text-muted">{{ label }} : {{ fmt1(points[0]!.value) }} {{ measure.unit }} le {{ short(points[0]!.day) }}. Un autre relevé montrera l'évolution.</span>
       </p>
-      <TrendChart v-if="points.length > 1" class="mt-3" :points="points" :from="from" :to="to" :title="label" unit="cm" dot="relevé" bare />
+      <TrendChart v-if="points.length > 1" class="mt-3" :points="points" :from="from" :to="to" :title="label" :unit="measure.unit" dot="relevé" bare />
       <ul class="mt-3 flex flex-col divide-y divide-default">
         <li v-for="e in newest" :key="e.day">
           <button type="button" class="flex w-full flex-col items-start gap-0.5 py-2 text-start hover:bg-elevated/50" :aria-label="`Modifier le relevé du ${short(e.day)}`" @click="editing = e">

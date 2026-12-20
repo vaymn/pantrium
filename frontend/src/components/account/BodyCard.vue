@@ -5,11 +5,11 @@
 // measurements (waist, hips…, #186) are another thing, followed in the History.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { api, type Answers, type Estimate, type Goals } from '../../api'
+import { api, type Answers, type Estimate, type Goals, type Measurement } from '../../api'
 import { changed, revision } from '../../composables/revision'
 import { useSheet } from '../../composables/sheets'
 import { now } from '../../composables/today'
-import { fmt, fmt1 } from '../../format'
+import { addDays, fmt, fmt1, parse } from '../../format'
 import { num, valid } from '../../numbers'
 import { bodyItems, sexItems } from '../../onboarding'
 import WeightSheet from '../../sheets/WeightSheet.vue'
@@ -22,7 +22,20 @@ const error = ref('')
 // Fields as typed (numbers may be '' while editing).
 const f = reactive({ sex: 'male' as Answers['sex'], birth_year: '' as number | '', height_cm: '' as number | '', body: 'unknown' as Answers['body'], body_fat_pct: '' as number | '' })
 
+// The latest body fat logged with the measurements (#192), offered for the field, never copied
+// by itself: "Utiliser" fills the field, saving stays the user's click.
+const measuredFat = ref<Measurement | null>(null)
+function loadMeasuredFat() {
+  api
+    .measurements(addDays(now.value, -730), now.value)
+    .then((l) => (measuredFat.value = l.filter((m) => m.body_fat_pct !== null).at(-1) ?? null))
+    .catch(() => (measuredFat.value = null))
+}
+const measuredOn = computed(() => measuredFat.value && parse(measuredFat.value.day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))
+const useMeasuredFat = () => (f.body_fat_pct = measuredFat.value!.body_fat_pct!)
+
 async function load() {
+  loadMeasuredFat()
   try {
     const [p, g] = await Promise.all([api.profile(), api.goals()])
     answers.value = p.answers
@@ -39,6 +52,7 @@ onMounted(load)
 // Changed elsewhere (questionnaire redone, weigh-in, goals): the answers saved later start from
 // the latest ones, so fields this card does not show are not overwritten; the fields being
 // typed are left alone.
+watch(revision, loadMeasuredFat)
 watch(revision, () =>
   Promise.all([api.profile(), api.goals()])
     .then(([p, g]) => {
@@ -132,6 +146,10 @@ function weighed() {
       <div class="grid grid-cols-2 gap-3">
         <UFormField label="Silhouette"><USelect v-model="f.body" :items="bodyItems" class="w-full" /></UFormField>
         <UFormField label="Masse grasse (%)" hint="facultatif"><UInput v-model="f.body_fat_pct" type="number" inputmode="decimal" step="0.1" class="w-full" /></UFormField>
+      </div>
+      <div v-if="measuredFat" class="-mt-2 flex flex-wrap items-center justify-end gap-2 text-sm text-muted" data-testid="measured-fat">
+        <span class="num">Dernière mesure : {{ fmt1(measuredFat.body_fat_pct!) }} % le {{ measuredOn }}</span>
+        <UButton size="xs" variant="soft" :disabled="Number(f.body_fat_pct) === measuredFat.body_fat_pct" @click="useMeasuredFat">Utiliser</UButton>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-elevated/50 px-3 py-2">
         <div>
