@@ -48,6 +48,7 @@ pub(crate) use entity_handlers;
 
 pub(crate) mod activities;
 pub(crate) mod admin;
+pub(crate) mod auth;
 pub(crate) mod days;
 pub(crate) mod dishes;
 pub(crate) mod foods;
