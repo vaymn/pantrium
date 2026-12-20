@@ -77,9 +77,11 @@ export interface Profile { answers: Answers | null; dismissed: boolean }
 
 // Weigh-ins (#124).
 export interface WeightPoint { day: string; kg: number; note: string | null; trend: number }
-/** One day's body measurements, in cm (#186); absent ones are null. */
+/** One day's body measurements (#186): circumferences in cm, body fat in %; absent ones are null. */
 export interface Measurement {
   day: string
+  /** Body fat, in % (#192). */
+  body_fat_pct: number | null
   neck: number | null
   shoulders: number | null
   chest: number | null

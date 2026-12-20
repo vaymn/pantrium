@@ -200,3 +200,93 @@ async fn list_and_changes(pool: PgPool) {
         Err(Error::Validation(_))
     ));
 }
+
+/// Body fat (#192): a measurement like the others, in %, 3 to 70, informative only.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn body_fat_is_a_measurement(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let today = d(TODAY);
+    // Saved answers with another body fat, so "unchanged" is checked against a real profile.
+    let saved: pantrium_core::profile::Answers = serde_json::from_value(serde_json::json!({
+        "sex": "male", "birth_year": 1990, "height_cm": 178, "weight_kg": 80, "body": "unknown",
+        "body_fat_pct": 18, "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain"
+    }))
+    .unwrap();
+    pantrium_core::profile::save_answers(&pool, u, saved, today)
+        .await
+        .unwrap();
+    let answers = pantrium_core::profile::get(&pool, u).await.unwrap().answers;
+    assert_eq!(answers.as_ref().unwrap().body_fat_pct, Some(18.0));
+    let goals_before = goals::get(&pool, u).await.unwrap();
+
+    // Alone, it makes an entry; the waist the same day completes it.
+    let m = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "body_fat_pct": 21.44 })),
+    )
+    .await
+    .unwrap();
+    assert_eq!((m.body_fat_pct, m.waist), (Some(21.4), None));
+    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+        .await
+        .unwrap();
+    assert_eq!((m.body_fat_pct, m.waist), (Some(21.4), Some(90.0)));
+
+    for bad in [2.0, 71.0] {
+        let r = measurements::log(
+            &pool,
+            u,
+            today,
+            input(serde_json::json!({ "body_fat_pct": bad })),
+        )
+        .await;
+        assert!(
+            matches!(&r, Err(Error::Validation(m)) if m.contains("entre 3 et 70 %")),
+            "{r:?}"
+        );
+    }
+    // Clearing it keeps the waist, and the other way round.
+    let m = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "body_fat_pct": null })),
+    )
+    .await
+    .unwrap();
+    assert_eq!((m.body_fat_pct, m.waist), (None, Some(90.0)));
+    measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "body_fat_pct": 22 })),
+    )
+    .await
+    .unwrap();
+    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null })))
+        .await
+        .unwrap();
+    assert_eq!((m.body_fat_pct, m.waist), (Some(22.0), None));
+
+    let earlier = measurements::log(
+        &pool,
+        u,
+        today,
+        input(serde_json::json!({ "day": "2026-03-01", "body_fat_pct": 23.2 })),
+    )
+    .await
+    .unwrap();
+    let all = measurements::list(&pool, u, earlier.day, today)
+        .await
+        .unwrap();
+    assert_eq!(measurements::changes(&all)["body_fat_pct"].change, -1.2);
+
+    // Informative only: neither the goals nor the questionnaire's answers change.
+    assert_eq!(goals::get(&pool, u).await.unwrap(), goals_before);
+    assert_eq!(
+        pantrium_core::profile::get(&pool, u).await.unwrap().answers,
+        answers
+    );
+}

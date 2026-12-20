@@ -268,7 +268,7 @@ async fn measurement_tools(pool: PgPool) {
     let (err, m) = call(
         &c,
         "log_measurements",
-        json!({ "day": earlier, "waist": 92 }),
+        json!({ "day": earlier, "waist": 92, "body_fat_pct": 23.5 }),
     )
     .await;
     assert!(!err, "{m}");
@@ -277,7 +277,7 @@ async fn measurement_tools(pool: PgPool) {
     let (_, m) = call(
         &c,
         "log_measurements",
-        json!({ "hips": 101, "note": "à jeun" }),
+        json!({ "hips": 101, "body_fat_pct": 22.3, "note": "à jeun" }),
     )
     .await;
     assert_eq!(
@@ -288,6 +288,8 @@ async fn measurement_tools(pool: PgPool) {
         (json!({}), "au moins une mesure"),
         (json!({ "waist": 400 }), "entre 10 et 300 cm"),
         (json!({ "belly": 90 }), "belly"),
+        (json!({ "body_fat_pct": 2 }), "entre 3 et 70 %"),
+        (json!({ "body_fat_pct": 71 }), "entre 3 et 70 %"),
     ] {
         let (err, e) = call(&c, "log_measurements", bad.clone()).await;
         assert!(err, "{bad} → {e}");
@@ -297,6 +299,7 @@ async fn measurement_tools(pool: PgPool) {
     assert_eq!(l["measurements"].as_array().unwrap().len(), 2);
     assert_eq!(l["changes"]["waist"]["change"], -1.5);
     assert_eq!(l["changes"]["hips"]["change"], 0.0);
+    assert_eq!(l["changes"]["body_fat_pct"]["change"], -1.2);
     let (err, _) = call(&c, "delete_measurements", json!({ "day": earlier })).await;
     assert!(!err);
     let (err, _) = call(&c, "delete_measurements", json!({ "day": earlier })).await;
