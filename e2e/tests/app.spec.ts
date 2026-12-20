@@ -960,7 +960,7 @@ test('goals recomputed from the trends: proposed in History, put off, applied', 
   await expect(alert).toBeVisible()
   await page.screenshot({ path: info.outputPath('goal-update.png'), fullPage: true })
   await alert.getByRole('button', { name: 'Appliquer' }).click()
-  await expect(page.getByText(/Objectif ajusté : [\d\s\u202f]+ kcal/)).toBeVisible()
+  await expect(page.getByText(/Objectif ajusté : [\d\s\u202f]+ kcal/).first()).toBeVisible()
   await expect(alert).toBeHidden()
   const after = await (await page.request.get('/api/goals')).json()
   expect(after.kcal).toBeLessThan(est.kcal - 49)
@@ -971,6 +971,37 @@ test('goals recomputed from the trends: proposed in History, put off, applied', 
   if (profileBefore.answers) {
     await page.request.post('/api/profile/apply', { data: { answers: profileBefore.answers, kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat } })
   }
+  await page.request.patch('/api/goals', { data: { kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat, weight_kg: goalsBefore.weight_kg } })
+})
+
+test('real expenditure: the proposed adjustment is applied on click', async ({ page }) => {
+  await login(page)
+  const goalsBefore = await (await page.request.get('/api/goals')).json()
+  const profileBefore = await (await page.request.get('/api/profile')).json()
+  const answers = { sex: 'male', birth_year: 1990, height_cm: 178, weight_kg: 80, body: 'unknown', work: 'seated', walking: 'medium', logs_sport: true, aim: 'maintain', adjust_pct: 0 }
+  const est = await (await page.request.post('/api/profile/estimate', { data: answers })).json()
+  expect((await page.request.post('/api/profile/apply', { data: { answers, kcal: est.kcal, protein: est.protein, carbs: est.carbs, fat: est.fat } })).ok()).toBeTruthy()
+  for (const e of await (await page.request.get('/api/weights?from=2000-01-01&to=2100-01-01')).json())
+    await page.request.delete(`/api/weights/${e.day}`)
+  // 21 days at a steady 80 kg eating far more than the estimate: a +5 % step is proposed.
+  const today = (await (await page.request.post('/api/weights', { data: { kg: 80 } })).json()).day as string
+  const base = new Date(`${today}T12:00:00Z`).getTime()
+  const meals: string[] = []
+  for (let n = 0; n <= 20; n++) {
+    const day = new Date(base - n * 86400000).toISOString().slice(0, 10)
+    await page.request.post('/api/weights', { data: { day, kg: 80 } })
+    const m = await (await page.request.post('/api/meals', { data: { day, slot: 'lunch', name: 'Test', kcal: 3600, protein: 150, carbs: 400, fat: 120 } })).json()
+    meals.push(m.id)
+  }
+  await page.goto('/historique')
+  const card = page.locator('.expenditure')
+  await card.getByRole('button', { name: 'Appliquer' }).click()
+  await expect(page.getByText(/Objectif ajusté : [\d\s\u202f]+ kcal/).first()).toBeVisible()
+  expect((await (await page.request.get('/api/profile')).json()).answers.adjust_pct).toBe(5)
+
+  for (const id of meals) await page.request.delete(`/api/meals/${id}`)
+  for (let n = 0; n <= 20; n++) await page.request.delete(`/api/weights/${new Date(base - n * 86400000).toISOString().slice(0, 10)}`)
+  if (profileBefore.answers) await page.request.post('/api/profile/apply', { data: { answers: profileBefore.answers, kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat } })
   await page.request.patch('/api/goals', { data: { kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat, weight_kg: goalsBefore.weight_kg } })
 })
 

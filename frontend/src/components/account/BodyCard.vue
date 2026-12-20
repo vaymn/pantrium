@@ -165,6 +165,9 @@ function weighed() {
         <div>
           <p class="text-sm text-muted">Poids (tendance des pesées)</p>
           <p class="font-bold text-highlighted num">{{ weight !== null ? `${fmt1(weight)} kg` : '–' }}</p>
+          <p v-if="weight !== null && answers && Math.round(answers.weight_kg * 10) !== Math.round(weight * 10)" class="text-xs text-muted num" data-testid="answers-weight">
+            questionnaire : {{ fmt1(answers.weight_kg) }} kg (objectifs recalculés proposés dans l'historique)
+          </p>
         </div>
         <UButton variant="ghost" icon="i-iconoir-scale-frame-enlarge" @click="weighing = true">Noter mon poids</UButton>
       </div>

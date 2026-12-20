@@ -324,6 +324,12 @@ async fn body_fat_trend_needs_two_recent_readings(pool: PgPool) {
         measurements::body_fat_trend(&pool, u, today).await.unwrap(),
         Some(21.8)
     );
+    // 27 days before is still in the window.
+    log("2026-02-11", 24.4).await;
+    assert_eq!(
+        measurements::body_fat_trend(&pool, u, today).await.unwrap(),
+        Some(22.6)
+    );
     // Another user's readings never count.
     let other = users::ensure_user(&pool, "autre").await.unwrap();
     assert_eq!(

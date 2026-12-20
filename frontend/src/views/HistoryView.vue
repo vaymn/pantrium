@@ -14,7 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLatestLoad } from '../composables/load'
 import { changed } from '../composables/revision'
 import { now } from '../composables/today'
-import { api, type DayTotal, type Expenditure, type GoalUpdate, type WeightPoint } from '../api'
+import { api, type Answers, type DayTotal, type Estimate, type Expenditure, type GoalUpdate, type WeightPoint } from '../api'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import TrendChart from '../charts/TrendChart.vue'
 import MeasurementsCard from '../components/MeasurementsCard.vue'
@@ -79,8 +79,7 @@ const updateTitle = computed(() => {
 
 // Apply the proposed personal adjustment or recomputed goals: only on the user's click.
 const applying = ref(false)
-async function applyProposal(p = exp.value?.proposal ?? update.value) {
-  if (!p) return
+async function applyProposal(p: { answers: Answers; estimate: Estimate }) {
   applying.value = true
   try {
     // The proposal carries the answers it was computed from (adjustment, trends).
@@ -223,7 +222,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
             icon="i-iconoir-light-bulb"
             :title="`Ajuster ton objectif à ${fmt(exp.proposal.estimate.kcal)} kcal ?`"
             :description="`Ajustement personnel ${exp.proposal.adjust_pct > 0 ? '+' : ''}${exp.proposal.adjust_pct} % (un pas de 5 % à la fois, pour lisser). Rien ne change sans ton accord.`"
-            :actions="[{ label: 'Appliquer', loading: applying, onClick: applyProposal }]"
+            :actions="[{ label: 'Appliquer', loading: applying, onClick: () => applyProposal(exp!.proposal!) }]"
           />
           <p v-else-if="exp.expected !== null" class="mt-2 text-sm text-muted">L'estimation colle à ce que tu dépenses vraiment : rien à ajuster.</p>
           <p v-else class="mt-2 text-sm text-muted">Remplis le questionnaire pour comparer avec l'estimation.</p>
@@ -239,7 +238,7 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
           :title="updateTitle"
           description="Tes réponses au questionnaire, avec tes dernières tendances. Rien ne change sans ton accord."
           :actions="[
-            { label: 'Appliquer', loading: applying, onClick: () => applyProposal(update) },
+            { label: 'Appliquer', loading: applying, onClick: () => applyProposal(update!) },
             { label: 'Plus tard', color: 'neutral', variant: 'ghost', onClick: () => later.add(updateKey(update!)) },
           ]"
         />

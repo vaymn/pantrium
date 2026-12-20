@@ -264,7 +264,8 @@ fn with_trends(a: &profile::Answers, trend_kg: Option<f64>, fat: Option<f64>) ->
 }
 
 /// Goals recomputed with the trends, when a trend changed the answers and the kcal goal moves by
-/// [`UPDATE_MIN_KCAL`] or more.
+/// [`UPDATE_MIN_KCAL`] or more. The trends themselves must move the estimate that much: goals set
+/// by hand away from the estimate are not undone because of a 0.1 kg change.
 fn goal_update(
     a: &profile::Answers,
     trend_kg: Option<f64>,
@@ -289,14 +290,18 @@ fn goal_update(
     }
     // Answers the questionnaire would now refuse: nothing to propose.
     let estimate = profile::estimate(&answers, today).ok()?;
+    let saved = profile::estimate(a, today).ok()?;
     let kcal_change = (estimate.kcal - goal_kcal).round();
-    (kcal_change.abs() >= UPDATE_MIN_KCAL).then_some(GoalUpdate {
-        answers,
-        estimate,
-        kcal_change,
-        weight_kg,
-        body_fat_pct,
-    })
+    let by_trends = (estimate.kcal - saved.kcal).round();
+    (kcal_change.abs() >= UPDATE_MIN_KCAL && by_trends.abs() >= UPDATE_MIN_KCAL).then_some(
+        GoalUpdate {
+            answers,
+            estimate,
+            kcal_change,
+            weight_kg,
+            body_fat_pct,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -575,6 +580,24 @@ mod tests {
             })
         );
         assert!(u.weight_kg.is_none());
+
+        // Goals set by hand 300 kcal above the estimate: a 0.5 kg trend change is not enough.
+        let goal = profile::estimate(&near_answers(&same), today())
+            .unwrap()
+            .kcal
+            + 300.0;
+        let e = observe(Observation {
+            goal_kcal: goal,
+            ..obs(&ws, &ds, Some(near_answers(&same)))
+        });
+        assert!(e.update.is_none(), "{:?}", e.update);
+    }
+
+    fn near_answers(a: &Answers) -> Answers {
+        Answers {
+            weight_kg: a.weight_kg + 0.5,
+            ..a.clone()
+        }
     }
 
     #[test]
