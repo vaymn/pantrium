@@ -56,10 +56,10 @@ pub(crate) fn check_kg(kg: f64) -> Result<f64> {
         Err(Error::Validation("poids : entre 30 et 300 kg".into()))
     }
 }
-pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Result<Weight> {
+/// Logs the weigh-in of a day (today by default, never in the future: it would become the latest
+/// trend); the goals' weight follows the new trend.
+pub async fn log(pool: &PgPool, user: Uuid, w: NewWeight, today: NaiveDate) -> Result<Weight> {
     let kg = check_kg(w.kg)?;
-    // `day` is today: no weigh-in in the future (it would become the latest trend).
-    let today = day;
     let day = w.day.unwrap_or(today);
     if day > today {
         return Err(Error::Validation("pas de pesée dans le futur".into()));

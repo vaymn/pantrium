@@ -43,7 +43,7 @@ async fn weigh(pool: &PgPool, u: Uuid, day: &str, kg: f64) {
         kg,
         note: None,
     };
-    weights::log(pool, u, d(day), w).await.unwrap();
+    weights::log(pool, u, w, d(day)).await.unwrap();
 }
 
 async fn turn_on(pool: &PgPool, u: Uuid) {

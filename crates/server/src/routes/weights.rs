@@ -25,7 +25,7 @@ async fn log_weight(
     Json(w): Json<weights::NewWeight>,
 ) -> ApiResult<weights::Weight> {
     Ok(Json(
-        weights::log(&s.pool, user.id, clock::today(s.tz), w).await?,
+        weights::log(&s.pool, user.id, w, clock::today(s.tz)).await?,
     ))
 }
 async fn list_weights(

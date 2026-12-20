@@ -308,12 +308,12 @@ async fn concurrent_edits_are_not_lost(pool: PgPool) {
             weights::log(
                 &pool,
                 u,
-                d("2026-11-28"),
                 weights::NewWeight {
                     day: None,
                     kg,
                     note: None,
                 },
+                d("2026-11-28")
             ),
         );
         g.unwrap();

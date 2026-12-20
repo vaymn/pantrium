@@ -58,7 +58,7 @@ impl Pantrium {
         ctx: RequestContext<RoleServer>,
         Parameters(w): Parameters<weights::NewWeight>,
     ) -> Result<CallToolResult, McpError> {
-        reply(weights::log(&self.pool, self.uid(&ctx)?, self.today(), w).await)
+        reply(weights::log(&self.pool, self.uid(&ctx)?, w, self.today()).await)
     }
 
     #[tool(description = "List weigh-ins with their 7-day trend (default: the last 30 days).")]
@@ -93,7 +93,7 @@ impl Pantrium {
         ctx: RequestContext<RoleServer>,
         Parameters(m): Parameters<measurements::NewMeasurements>,
     ) -> Result<CallToolResult, McpError> {
-        reply(measurements::log(&self.pool, self.uid(&ctx)?, self.today(), m).await)
+        reply(measurements::log(&self.pool, self.uid(&ctx)?, m, self.today()).await)
     }
 
     #[tool(

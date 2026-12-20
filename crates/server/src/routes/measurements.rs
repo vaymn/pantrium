@@ -24,7 +24,7 @@ async fn log(
     Json(m): Json<measurements::NewMeasurements>,
 ) -> ApiResult<measurements::Measurement> {
     Ok(Json(
-        measurements::log(&s.pool, user.id, clock::today(s.tz), m).await?,
+        measurements::log(&s.pool, user.id, m, clock::today(s.tz)).await?,
     ))
 }
 async fn list(

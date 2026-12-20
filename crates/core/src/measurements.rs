@@ -186,8 +186,8 @@ const COLUMNS: &str =
 pub async fn log(
     pool: &PgPool,
     user: Uuid,
-    today: NaiveDate,
     m: NewMeasurements,
+    today: NaiveDate,
 ) -> Result<Measurement> {
     let day = m.day.unwrap_or(today);
     if day > today {
