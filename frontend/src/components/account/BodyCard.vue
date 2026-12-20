@@ -25,6 +25,8 @@ const f = reactive({ sex: 'male' as Answers['sex'], birth_year: '' as number | '
 // The latest body fat logged with the measurements (#192), offered for the field, never copied
 // by itself: "Utiliser" fills the field, saving stays the user's click.
 const measuredFat = ref<Measurement | null>(null)
+// Mean of the readings of the last 28 days (#193), the value recomputed goals use.
+const fatTrend = ref<number | null>(null)
 let fatReq = 0
 function loadMeasuredFat() {
   // Only the latest request applies (mount and every save reload it).
@@ -33,6 +35,10 @@ function loadMeasuredFat() {
     .measurements(addDays(now.value, -730), now.value)
     .then((l) => req === fatReq && (measuredFat.value = l.filter((m) => m.body_fat_pct !== null).at(-1) ?? null))
     .catch(() => req === fatReq && (measuredFat.value = null))
+  api
+    .expenditure()
+    .then((e) => req === fatReq && (fatTrend.value = e.body_fat_trend))
+    .catch(() => req === fatReq && (fatTrend.value = null))
 }
 const sameFat = computed(() => Math.round(Number(f.body_fat_pct) * 10) === Math.round((measuredFat.value?.body_fat_pct ?? NaN) * 10))
 const measuredOn = computed(() => measuredFat.value && parse(measuredFat.value.day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))
@@ -152,7 +158,7 @@ function weighed() {
         <UFormField label="Masse grasse (%)" hint="facultatif"><UInput v-model="f.body_fat_pct" type="number" inputmode="decimal" step="0.1" class="w-full" /></UFormField>
       </div>
       <div v-if="measuredFat" class="-mt-2 flex flex-wrap items-center justify-end gap-2 text-sm text-muted" data-testid="measured-fat">
-        <span class="num">Dernière mesure : {{ fmt1(measuredFat.body_fat_pct!) }} % le {{ measuredOn }}</span>
+        <span class="num">Dernière mesure : {{ fmt1(measuredFat.body_fat_pct!) }} % le {{ measuredOn }}<template v-if="fatTrend !== null"> · tendance {{ fmt1(fatTrend) }} %</template></span>
         <UButton size="xs" variant="soft" :disabled="sameFat" @click="useMeasuredFat">Utiliser</UButton>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-elevated/50 px-3 py-2">

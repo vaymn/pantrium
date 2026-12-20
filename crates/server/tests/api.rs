@@ -756,8 +756,8 @@ async fn weights_trend_and_observed_expenditure(pool: PgPool) {
         call(&app, "GET", "/profile", None).await.1["answers"]["adjust_pct"],
         0
     );
-    // Trend 1.x kg below the questionnaire's 80 kg: no recalculation suggested yet.
-    assert_eq!(e["recalc_suggested"], false);
+    // The adjustment proposal carries the trend weight: no separate update.
+    assert_eq!(e["update"], Value::Null);
 
     assert_eq!(
         call(&app, "DELETE", &format!("/weights/{}", day(0)), None)
@@ -1945,4 +1945,64 @@ async fn measurements_complete_the_day(pool: PgPool) {
     )
     .await;
     assert_eq!(l, json!([]));
+}
+
+/// Goals recomputed with the trends (#193): proposed when the kcal goal moves by 50 or more,
+/// applied only through /profile/apply, then nothing left to propose.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn goals_update_from_the_trends(pool: PgPool) {
+    use chrono::Datelike;
+    let app = app(pool).await;
+    let today = pantrium_core::clock::today(chrono_tz::Europe::Paris);
+    let day = |n: i64| (today - chrono::Duration::days(n)).to_string();
+    let answers = json!({ "sex": "male", "birth_year": today.year() - 35, "height_cm": 178, "weight_kg": 90,
+        "body": "unknown", "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain" });
+    let (_, est) = call(&app, "POST", "/profile/estimate", Some(answers.clone())).await;
+    let apply = json!({ "answers": answers, "kcal": est["kcal"], "protein": est["protein"], "carbs": est["carbs"], "fat": est["fat"] });
+    assert_eq!(
+        call(&app, "POST", "/profile/apply", Some(apply)).await.0,
+        StatusCode::OK
+    );
+    let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
+    assert_eq!(e["update"], Value::Null);
+
+    // Weighing 80 kg, body fat 24 and 26 %: a lower goal is proposed, nothing applied.
+    for n in [3, 0] {
+        call(
+            &app,
+            "POST",
+            "/weights",
+            Some(json!({ "day": day(n), "kg": 80 })),
+        )
+        .await;
+        call(
+            &app,
+            "POST",
+            "/measurements",
+            Some(json!({ "day": day(n), "body_fat_pct": 24 + n / 3 * 2 })),
+        )
+        .await;
+    }
+    let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
+    let u = &e["update"];
+    assert!(u["kcal_change"].as_f64().unwrap() <= -50.0, "{e}");
+    assert_eq!(u["weight_kg"], json!({ "before": 90.0, "after": 80.0 }));
+    assert_eq!(u["body_fat_pct"], json!({ "before": null, "after": 25.0 }));
+    assert_eq!(u["answers"]["body_fat_pct"], 25.0);
+    let (_, g) = call(&app, "GET", "/goals", None).await;
+    assert_eq!(g["kcal"], est["kcal"]);
+    assert_eq!(
+        call(&app, "GET", "/profile", None).await.1["answers"]["weight_kg"],
+        90.0
+    );
+
+    let new = &u["estimate"];
+    let apply = json!({ "answers": u["answers"], "kcal": new["kcal"], "protein": new["protein"], "carbs": new["carbs"], "fat": new["fat"] });
+    let (st, g) = call(&app, "POST", "/profile/apply", Some(apply)).await;
+    assert_eq!(
+        (st, g["kcal"].clone()),
+        (StatusCode::OK, new["kcal"].clone())
+    );
+    let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
+    assert_eq!(e["update"], Value::Null, "{e}");
 }

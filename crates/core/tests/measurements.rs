@@ -290,3 +290,46 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
         answers
     );
 }
+
+/// Body fat trend (#193): the mean of the last 28 days, from 2 readings.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn body_fat_trend_needs_two_recent_readings(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let today = d(TODAY);
+    let log = |day: &'static str, fat: f64| {
+        let pool = pool.clone();
+        async move {
+            measurements::log(
+                &pool,
+                u,
+                d(TODAY),
+                input(serde_json::json!({ "day": day, "body_fat_pct": fat })),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    // Too old (29 days before), then a single recent one: no trend.
+    log("2026-02-09", 30.0).await;
+    log("2026-03-01", 22.0).await;
+    measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+        .await
+        .unwrap();
+    assert_eq!(
+        measurements::body_fat_trend(&pool, u, today).await.unwrap(),
+        None
+    );
+    log("2026-03-10", 21.5).await;
+    assert_eq!(
+        measurements::body_fat_trend(&pool, u, today).await.unwrap(),
+        Some(21.8)
+    );
+    // Another user's readings never count.
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    assert_eq!(
+        measurements::body_fat_trend(&pool, other, today)
+            .await
+            .unwrap(),
+        None
+    );
+}

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::error::{Error, Result};
 use crate::model::clean_note;
-use crate::{goals, profile, summary};
+use crate::{goals, measurements, profile, summary};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, PartialEq)]
 pub struct Weight {
@@ -175,19 +175,19 @@ pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<
         .await?
         .map(|t| t.trend);
     let answers = profile::get(pool, user).await?.answers;
-    let (days, sport_in_goal) = match (ws.first(), ws.last()) {
-        (Some(first), Some(last)) => (
-            summary::range(pool, user, first.day, last.day).await?,
-            goals::get(pool, user).await?.sport_in_goal,
-        ),
-        _ => (Vec::new(), false),
+    let goals = goals::get(pool, user).await?;
+    let days = match (ws.first(), ws.last()) {
+        (Some(first), Some(last)) => summary::range(pool, user, first.day, last.day).await?,
+        _ => Vec::new(),
     };
     Ok(analysis::observe(Observation {
         weigh_ins: &ws,
         days: &days,
         trend_kg,
         answers,
-        sport_in_goal,
+        body_fat_trend: measurements::body_fat_trend(pool, user, today).await?,
+        goal_kcal: goals.kcal,
+        sport_in_goal: goals.sport_in_goal,
         today,
     }))
 }

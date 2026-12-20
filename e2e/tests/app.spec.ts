@@ -937,6 +937,43 @@ test('body fat: logged with the measurements, offered in the profile, saved only
   for (const d of [today, earlier]) await page.request.delete(`/api/measurements/${d}`)
 })
 
+test('goals recomputed from the trends: proposed in History, put off, applied', async ({ page }, info) => {
+  await login(page)
+  const goalsBefore = await (await page.request.get('/api/goals')).json()
+  const profileBefore = await (await page.request.get('/api/profile')).json()
+  // Answers at 95 kg; weighing 80 kg today and the day before (trend 80 kg).
+  const answers = { sex: 'male', birth_year: 1990, height_cm: 178, weight_kg: 95, body: 'unknown', work: 'seated', walking: 'medium', logs_sport: true, aim: 'maintain' }
+  const est = await (await page.request.post('/api/profile/estimate', { data: answers })).json()
+  expect((await page.request.post('/api/profile/apply', { data: { answers, kcal: est.kcal, protein: est.protein, carbs: est.carbs, fat: est.fat } })).ok()).toBeTruthy()
+  for (const e of await (await page.request.get('/api/weights?from=2000-01-01&to=2100-01-01')).json())
+    await page.request.delete(`/api/weights/${e.day}`)
+  const today = (await (await page.request.post('/api/weights', { data: { kg: 80 } })).json()).day as string
+
+  await page.goto('/historique')
+  const alert = page.getByTestId('goal-update')
+  await expect(alert).toContainText('Objectifs recalculés avec ton poids (80 kg)')
+  // Put off: hidden for the session; the goals are unchanged.
+  await alert.getByRole('button', { name: 'Plus tard' }).click()
+  await expect(alert).toBeHidden()
+  expect((await (await page.request.get('/api/goals')).json()).kcal).toBe(est.kcal)
+  await page.reload()
+  await expect(alert).toBeVisible()
+  await page.screenshot({ path: info.outputPath('goal-update.png'), fullPage: true })
+  await alert.getByRole('button', { name: 'Appliquer' }).click()
+  await expect(page.getByText(/Objectif ajusté : [\d\s\u202f]+ kcal/)).toBeVisible()
+  await expect(alert).toBeHidden()
+  const after = await (await page.request.get('/api/goals')).json()
+  expect(after.kcal).toBeLessThan(est.kcal - 49)
+  expect((await (await page.request.get('/api/profile')).json()).answers.weight_kg).toBe(80)
+
+  // Leave things as they were for later tests.
+  await page.request.delete(`/api/weights/${today}`)
+  if (profileBefore.answers) {
+    await page.request.post('/api/profile/apply', { data: { answers: profileBefore.answers, kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat } })
+  }
+  await page.request.patch('/api/goals', { data: { kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat, weight_kg: goalsBefore.weight_kg } })
+})
+
 test('signup: from the login page to the day view, with the questionnaire offered', async ({ page }, info) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Créer un compte' }).click()

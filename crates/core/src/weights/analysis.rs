@@ -19,8 +19,8 @@ pub const MIN_WEIGH_INS: usize = 4;
 pub const MIN_LOGGED_SHARE: f64 = 0.7;
 /// Gap (kcal/day) between observed and estimated beyond which an adjustment is proposed.
 pub const PROPOSE_GAP_KCAL: f64 = 100.0;
-/// Trend change (kg) since the questionnaire beyond which a recalculation is suggested.
-pub const RECALC_KG: f64 = 2.0;
+/// Smallest kcal change worth proposing goals recomputed from the trends (#193).
+pub const UPDATE_MIN_KCAL: f64 = 50.0;
 
 /// 7-day trend of each weigh-in (`ws` sorted by day).
 pub fn trend(ws: &[Weight]) -> Vec<WeightPoint> {
@@ -66,6 +66,28 @@ pub struct Proposal {
     pub estimate: profile::Estimate,
 }
 
+/// A value of the answers before and after the update.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema, PartialEq)]
+pub struct Delta {
+    pub before: Option<f64>,
+    pub after: f64,
+}
+
+/// Goals recomputed from the saved answers with the latest trends (#193): weight and body fat.
+#[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
+pub struct GoalUpdate {
+    /// The answers to save: the saved ones with the trends.
+    pub answers: profile::Answers,
+    /// The questionnaire's result for these answers (the goals to save).
+    pub estimate: profile::Estimate,
+    /// New kcal goal − current kcal goal.
+    pub kcal_change: f64,
+    /// Weight (kg) of the answers → trend of the weigh-ins, when it changed.
+    pub weight_kg: Option<Delta>,
+    /// Body fat (%) of the answers → trend of the readings, when it changed.
+    pub body_fat_pct: Option<Delta>,
+}
+
 #[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
 pub struct Expenditure {
     /// Enough data for an observed expenditure.
@@ -96,9 +118,13 @@ pub struct Expenditure {
     pub trend_kg: Option<f64>,
     /// Weight given in the questionnaire, in kg.
     pub profile_weight_kg: Option<f64>,
-    /// The trend moved by 2 kg or more since the questionnaire: redo or recompute it.
-    pub recalc_suggested: bool,
+    /// Mean body fat of the readings of the last 28 days (at least 2), in %.
+    pub body_fat_trend: Option<f64>,
+    /// A new personal adjustment, from the observed expenditure (with the trends).
     pub proposal: Option<Proposal>,
+    /// Goals recomputed with the trends of weight and body fat, when they move the kcal goal by
+    /// 50 or more. Never both: `proposal`, which also uses the trends, wins.
+    pub update: Option<GoalUpdate>,
 }
 
 /// What the observed expenditure is computed from, loaded by [`super::expenditure`].
@@ -111,6 +137,10 @@ pub struct Observation<'a> {
     pub trend_kg: Option<f64>,
     /// Saved questionnaire answers.
     pub answers: Option<profile::Answers>,
+    /// Mean body fat of recent readings (see [`crate::measurements::body_fat_trend`]), in %.
+    pub body_fat_trend: Option<f64>,
+    /// Current kcal goal.
+    pub goal_kcal: f64,
     /// The usual sport is in the goal (then logged sport is not added to the expected expenditure).
     pub sport_in_goal: bool,
     pub today: NaiveDate,
@@ -123,8 +153,9 @@ pub fn observe(o: Observation) -> Expenditure {
     let answers = o.answers;
     let today = o.today;
     let profile_weight_kg = answers.as_ref().map(|a| a.weight_kg);
-    let recalc_suggested =
-        matches!((trend_kg, profile_weight_kg), (Some(t), Some(p)) if (t - p).abs() >= RECALC_KG);
+    let update = answers
+        .as_ref()
+        .and_then(|a| goal_update(a, trend_kg, o.body_fat_trend, o.goal_kcal, today));
 
     let mut e = Expenditure {
         ready: false,
@@ -142,8 +173,9 @@ pub fn observe(o: Observation) -> Expenditure {
         gap: None,
         trend_kg,
         profile_weight_kg,
-        recalc_suggested,
+        body_fat_trend: o.body_fat_trend,
         proposal: None,
+        update,
     };
     let (Some(from), Some(to)) = (e.from, e.to) else {
         e.missing = Some(format!("Pèse-toi régulièrement : il faut au moins {MIN_SPAN_DAYS} jours entre la première et la dernière pesée."));
@@ -185,10 +217,7 @@ pub fn observe(o: Observation) -> Expenditure {
     e.observed = Some(observed.round());
 
     let Some(answers) = answers else { return e };
-    let mut current = answers.clone();
-    if let Some(t) = trend_kg {
-        current.weight_kg = t;
-    }
+    let current = with_trends(&answers, trend_kg, o.body_fat_trend);
     // Answers the questionnaire would now refuse (e.g. a weight out of its range): the observed
     // expenditure stays, without comparison.
     let Ok(est) = profile::estimate(&current, today) else {
@@ -214,10 +243,60 @@ pub fn observe(o: Observation) -> Expenditure {
                     answers,
                     estimate,
                 });
+                // Its answers carry the trends too: applying both would count them twice.
+                e.update = None;
             }
         }
     }
     e
+}
+
+/// The saved answers with the latest trends: weight, and body fat when readings give one.
+fn with_trends(a: &profile::Answers, trend_kg: Option<f64>, fat: Option<f64>) -> profile::Answers {
+    let mut current = a.clone();
+    if let Some(t) = trend_kg {
+        current.weight_kg = t;
+    }
+    if let Some(f) = fat {
+        current.body_fat_pct = Some(f);
+    }
+    current
+}
+
+/// Goals recomputed with the trends, when a trend changed the answers and the kcal goal moves by
+/// [`UPDATE_MIN_KCAL`] or more.
+fn goal_update(
+    a: &profile::Answers,
+    trend_kg: Option<f64>,
+    fat: Option<f64>,
+    goal_kcal: f64,
+    today: NaiveDate,
+) -> Option<GoalUpdate> {
+    let answers = with_trends(a, trend_kg, fat);
+    let moved = |x: f64, y: f64| (x * 10.0).round() != (y * 10.0).round();
+    let weight_kg = moved(answers.weight_kg, a.weight_kg).then_some(Delta {
+        before: Some(a.weight_kg),
+        after: answers.weight_kg,
+    });
+    let body_fat_pct = match (a.body_fat_pct, answers.body_fat_pct) {
+        (before, Some(after)) if before.is_none_or(|b| moved(b, after)) => {
+            Some(Delta { before, after })
+        }
+        _ => None,
+    };
+    if weight_kg.is_none() && body_fat_pct.is_none() {
+        return None;
+    }
+    // Answers the questionnaire would now refuse: nothing to propose.
+    let estimate = profile::estimate(&answers, today).ok()?;
+    let kcal_change = (estimate.kcal - goal_kcal).round();
+    (kcal_change.abs() >= UPDATE_MIN_KCAL).then_some(GoalUpdate {
+        answers,
+        estimate,
+        kcal_change,
+        weight_kg,
+        body_fat_pct,
+    })
 }
 
 #[cfg(test)]
@@ -324,6 +403,8 @@ mod tests {
             days: ds,
             trend_kg: ws.last().map(|w| w.kg),
             answers: a,
+            body_fat_trend: None,
+            goal_kcal: 2200.0,
             sport_in_goal: false,
             today: today(),
         }
@@ -444,18 +525,75 @@ mod tests {
     }
 
     #[test]
-    fn suggests_redoing_the_questionnaire_after_2_kg() {
+    fn goals_follow_the_trends_when_they_move_the_goal() {
+        // Meals on 5 days only: no observed expenditure, so no adjustment proposal in the way
+        // (the update needs neither).
         let ws = flat(20);
-        let ds = days(20, 21, 2500.0, 0.0);
+        let ds = days(20, 5, 2500.0, 0.0);
+        let base = answers();
+        // The current goal is the one the saved answers gave.
+        let at = |a: Answers, fat: Option<f64>| {
+            let goal = profile::estimate(&a, today()).unwrap().kcal;
+            observe(Observation {
+                body_fat_trend: fat,
+                goal_kcal: goal,
+                ..obs(&ws, &ds, Some(a))
+            })
+        };
+        // Same weight as the trend, no body fat reading: nothing.
+        let same = Answers {
+            weight_kg: ws.last().unwrap().kg,
+            ..base.clone()
+        };
+        assert!(at(same.clone(), None).update.is_none());
+        // 0.5 kg off: under 50 kcal, nothing.
         let near = Answers {
-            weight_kg: 81.9,
-            ..answers()
+            weight_kg: same.weight_kg + 0.5,
+            ..base.clone()
         };
-        assert!(!observe(obs(&ws, &ds, Some(near))).recalc_suggested);
+        assert!(at(near, None).update.is_none());
+        // 5 kg off: the goal moves, with the trend weight.
         let far = Answers {
-            weight_kg: 82.0,
+            weight_kg: same.weight_kg + 5.0,
+            ..base.clone()
+        };
+        let u = at(far.clone(), None).update.expect("update");
+        assert!(u.kcal_change <= -UPDATE_MIN_KCAL, "{u:?}");
+        assert_eq!(u.answers.weight_kg, same.weight_kg);
+        assert_eq!(u.weight_kg.unwrap().before, Some(far.weight_kg));
+        assert!(u.body_fat_pct.is_none());
+        // A body fat trend far from the answers (none given): used, Cunningham comes in.
+        let e = at(same.clone(), Some(12.0));
+        assert!(!e.ready && e.proposal.is_none());
+        let u = e.update.expect("update");
+        assert_eq!(u.answers.body_fat_pct, Some(12.0));
+        assert_eq!(
+            u.body_fat_pct,
+            Some(Delta {
+                before: None,
+                after: 12.0
+            })
+        );
+        assert!(u.weight_kg.is_none());
+    }
+
+    #[test]
+    fn the_adjustment_proposal_wins_over_the_update() {
+        // Eating 3500 kcal at a steady weight: a +5 % step is proposed; with the answers 5 kg
+        // off, the update would apply too, but the proposal already carries the trend weight.
+        let ws = flat(20);
+        let ds = days(20, 21, 3500.0, 0.0);
+        let far = Answers {
+            weight_kg: ws.last().unwrap().kg + 5.0,
             ..answers()
         };
-        assert!(observe(obs(&ws, &ds, Some(far))).recalc_suggested);
+        let goal = profile::estimate(&far, today()).unwrap().kcal;
+        let e = observe(Observation {
+            goal_kcal: goal,
+            ..obs(&ws, &ds, Some(far))
+        });
+        let p = e.proposal.expect("proposal");
+        assert_eq!(p.answers.weight_kg, ws.last().unwrap().kg);
+        assert!(e.update.is_none());
     }
 }

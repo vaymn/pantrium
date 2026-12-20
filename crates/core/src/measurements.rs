@@ -262,6 +262,27 @@ pub async fn list(
     .await?)
 }
 
+/// Days of body fat readings averaged into its trend (#193), and how many readings it needs.
+pub const FAT_TREND_DAYS: i64 = 28;
+pub const FAT_TREND_MIN: i64 = 2;
+
+/// Mean body fat of the readings of the last 28 days up to `today`, in % (rounded to 0.1), when
+/// there are at least 2: one impedance reading varies by several points.
+pub async fn body_fat_trend(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<f64>> {
+    let (n, mean): (i64, Option<f64>) = sqlx::query_as(
+        "SELECT count(body_fat_pct), avg(body_fat_pct) FROM measurements
+         WHERE user_id = $1 AND day BETWEEN $2 AND $3",
+    )
+    .bind(user)
+    .bind(today - chrono::Duration::days(FAT_TREND_DAYS - 1))
+    .bind(today)
+    .fetch_one(pool)
+    .await?;
+    Ok(mean
+        .filter(|_| n >= FAT_TREND_MIN)
+        .map(|m| (m * 10.0).round() / 10.0))
+}
+
 pub async fn delete(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<()> {
     let r = sqlx::query("DELETE FROM measurements WHERE user_id = $1 AND day = $2")
         .bind(user)

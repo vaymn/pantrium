@@ -193,7 +193,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Expenditure observed over the last 28 days (average intake − weight trend × 7700) vs the questionnaire's estimate, what data is missing if not enough yet, whether to redo the questionnaire (weight moved 2 kg), and a proposed personal adjustment with its goals. Saves nothing."
+        description = "Expenditure observed over the last 28 days (average intake − weight trend × 7700) vs the questionnaire's estimate, what data is missing if not enough yet, a proposed personal adjustment with its goals (`proposal`), or else goals recomputed with the trends of weight and body fat (`update`, when the kcal goal moves by 50 or more). Saves nothing."
     )]
     async fn get_expenditure_estimate(
         &self,
