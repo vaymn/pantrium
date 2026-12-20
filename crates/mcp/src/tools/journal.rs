@@ -100,7 +100,7 @@ impl Pantrium {
     }
 
     #[tool(
-        description = "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids."
+        description = "Summary of a day: intake totals; `base_goals` (before the activity bonus), `bonus` (zero when base_goals.sport_in_goal is true) and `goals` (the day's goals, bonus included); `remaining_kcal` (the value to tell the user); macro split, meals and activities with their ids; `goals_adjusted` when the goals were just adjusted automatically (tell the user, who can undo it in the app)."
     )]
     async fn day_summary(
         &self,
@@ -108,10 +108,11 @@ impl Pantrium {
         Parameters(a): Parameters<DayArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            summary::day(
+            pantrium_core::adjust::day(
                 &self.pool,
                 self.uid(&ctx)?,
                 a.day.unwrap_or_else(|| self.today()),
+                self.today(),
             )
             .await,
         )

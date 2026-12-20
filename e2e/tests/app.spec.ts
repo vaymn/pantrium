@@ -1005,6 +1005,46 @@ test('real expenditure: the proposed adjustment is applied on click', async ({ p
   await page.request.patch('/api/goals', { data: { kcal: goalsBefore.kcal, protein: goalsBefore.protein, carbs: goalsBefore.carbs, fat: goalsBefore.fat, weight_kg: goalsBefore.weight_kg } })
 })
 
+test('automatic adjustment: switched on in the profile, told on the day view, undone', async ({ page }, info) => {
+  // Desktop only: it signs up a new account (no adjustment yet, one every 7 days at most) and
+  // signups are limited to 5 per hour; the phone layout is checked below with a phone viewport.
+  test.skip(info.project.name !== 'desktop', 'one signup per run')
+  await page.goto('/')
+  const email = `auto-${uid()}@exemple.fr`
+  expect((await page.request.post('/api/auth/signup', { data: { email, password: 'rhubarbe violette 2026 !' } })).ok()).toBeTruthy()
+  const answers = { sex: 'male', birth_year: 1990, height_cm: 178, weight_kg: 95, body: 'unknown', work: 'seated', walking: 'medium', logs_sport: true, aim: 'maintain' }
+  const est = await (await page.request.post('/api/profile/estimate', { data: answers })).json()
+  expect((await page.request.post('/api/profile/apply', { data: { answers, kcal: est.kcal, protein: est.protein, carbs: est.carbs, fat: est.fat } })).ok()).toBeTruthy()
+  expect((await page.request.post('/api/weights', { data: { kg: 80 } })).ok()).toBeTruthy()
+
+  await page.goto('/compte/profil')
+  const toggle = page.getByRole('switch', { name: 'Ajuster mes objectifs automatiquement' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  expect((await (await page.request.get('/api/goals')).json()).auto_adjust).toBe(true)
+  await page.screenshot({ path: info.outputPath('auto-adjust-profile.png'), fullPage: true })
+
+  await page.goto('/jour')
+  const alert = page.getByTestId('goals-adjusted')
+  await expect(alert).toContainText('Objectifs ajustés')
+  await expect(alert).toContainText('poids 80 kg')
+  const adjusted = (await (await page.request.get('/api/goals')).json()).kcal
+  expect(adjusted).toBeLessThan(est.kcal - 49)
+  await page.screenshot({ path: info.outputPath('auto-adjust-day.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.screenshot({ path: info.outputPath('auto-adjust-day-phone-dark.png'), fullPage: true })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await alert.getByRole('button', { name: 'Annuler' }).click()
+  await expect(alert).toBeHidden()
+  expect((await (await page.request.get('/api/goals')).json()).kcal).toBe(est.kcal)
+  // Not applied again right away.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: "Aujourd'hui" })).toBeVisible()
+  await expect(alert).toBeHidden()
+})
+
 test('signup: from the login page to the day view, with the questionnaire offered', async ({ page }, info) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Créer un compte' }).click()

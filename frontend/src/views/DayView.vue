@@ -14,6 +14,7 @@ import { api, type DaySummary, type DayTotal, type Dish } from '../api'
 import WeekChart from '../charts/WeekChart.vue'
 import DishList from '../components/DishList.vue'
 import SummaryCard from '../components/SummaryCard.vue'
+import { useToast } from '@nuxt/ui/composables/useToast'
 import { useLatestLoad } from '../composables/load'
 import { changed } from '../composables/revision'
 import { user } from '../composables/session'
@@ -97,6 +98,38 @@ function addMeal(d: Dish | null) {
   eating.value = d
   adding.value = 'meal'
 }
+const toast = useToast()
+// Goals adjusted automatically (#194): told until "OK" or undone.
+const adjusted = computed(() => summary.value?.goals_adjusted ?? null)
+const adjustedTitle = computed(() => {
+  const a = adjusted.value
+  if (!a) return ''
+  const diff = a.goals_after.kcal - a.goals_before.kcal
+  return `Objectifs ajustés : ${fmt(a.goals_after.kcal)} kcal (${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff))})`
+})
+const adjustedWith = computed(() => {
+  const a = adjusted.value
+  if (!a) return ''
+  const what = [a.weight_kg !== null && `poids ${fmt1(a.weight_kg)} kg`, a.body_fat_pct !== null && `masse grasse ${fmt1(a.body_fat_pct)} %`].filter(Boolean).join(', ')
+  return `Recalculés avec tes tendances (${what}), comme tu l'as demandé. Tu peux annuler.`
+})
+const adjusting = ref(false)
+async function onAdjusted(undo: boolean) {
+  const a = adjusted.value
+  if (!a) return
+  adjusting.value = true
+  try {
+    if (undo) await api.undoAdjustment(a.id)
+    else await api.seenAdjustment(a.id)
+    if (undo) toast.add({ title: 'Objectifs précédents remis', icon: 'i-iconoir-undo', color: 'success' })
+    changed()
+  } catch (e) {
+    toast.add({ title: e instanceof Error ? e.message : 'Échec, réessaie.', color: 'error', icon: 'i-iconoir-warning-circle' })
+  } finally {
+    adjusting.value = false
+  }
+}
+
 function saved() {
   adding.value = null
   eating.value = null
@@ -128,6 +161,20 @@ function saved() {
     :actions="[
       { label: 'Commencer', to: '/objectifs/questionnaire' },
       { label: 'Plus tard', color: 'neutral', variant: 'ghost', onClick: dismissOnboarding },
+    ]"
+  />
+
+  <UAlert
+    v-if="adjusted"
+    color="primary"
+    variant="soft"
+    icon="i-iconoir-refresh"
+    data-testid="goals-adjusted"
+    :title="adjustedTitle"
+    :description="adjustedWith"
+    :actions="[
+      { label: 'OK', loading: adjusting, onClick: () => onAdjusted(false) },
+      { label: 'Annuler', color: 'neutral', variant: 'ghost', loading: adjusting, onClick: () => onAdjusted(true) },
     ]"
   />
 
