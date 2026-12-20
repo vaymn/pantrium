@@ -1819,7 +1819,7 @@ async fn admin_guards_on_oneself_and_the_last_admin(pool: PgPool) {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn foods_search(pool: PgPool) {
-    pantrium_core::foods::load(
+    pantrium_core::foods::ciqual::load(
         &pool,
         "# source: Test\n1\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n",
     )

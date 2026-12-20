@@ -5,8 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::foods::Unit;
 use crate::model::{Macros, Slot};
-use crate::own_foods::Unit;
 
 /// A line of a recipe: its own copy of a food's values, and a quantity.
 #[derive(Debug, Clone, Serialize)]

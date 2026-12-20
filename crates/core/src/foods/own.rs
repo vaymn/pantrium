@@ -8,48 +8,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::{check_macro, normalize_name, Unit};
 use crate::db::{fetch_owned, Lock};
-use crate::error::{invalid, Error, Result};
-use crate::model::{check_amount, check_name};
-
-/// How a food is counted.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, sqlx::Type,
-)]
-#[sqlx(type_name = "ingredient_unit", rename_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
-pub enum Unit {
-    /// By weight: macros per 100 g, quantities in grams.
-    #[default]
-    G,
-    /// By piece (egg, onion, garlic clove): macros per piece, quantities in pieces.
-    Piece,
-}
-
-impl Unit {
-    /// Quantity the macros are given for: 100 g, or 1 piece.
-    pub fn per(self) -> f64 {
-        match self {
-            Unit::G => 100.0,
-            Unit::Piece => 1.0,
-        }
-    }
-
-    /// Largest kcal and grams of each macro allowed for that quantity.
-    fn limits(self) -> (f64, f64) {
-        match self {
-            Unit::G => (900.0, 100.0),
-            Unit::Piece => (2000.0, 200.0),
-        }
-    }
-
-    fn per_label(self) -> &'static str {
-        match self {
-            Unit::G => "per 100 g",
-            Unit::Piece => "per piece",
-        }
-    }
-}
+use crate::error::{Error, Result};
+use crate::model::check_name;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct OwnFood {
@@ -116,17 +78,6 @@ pub struct OwnFoodPatch {
 
 pub(crate) const COLS: &str = "id, name, unit, kcal, protein, carbs, fat, created_at";
 
-/// A macro value for the unit's reference quantity (100 g or one piece).
-pub(crate) fn check_macro(field: &str, v: f64, unit: Unit) -> Result<f64> {
-    let v = check_amount(field, v)?;
-    let (kcal_max, g_max) = unit.limits();
-    let max = if field == "kcal" { kcal_max } else { g_max };
-    if v > max {
-        return invalid(format!("{field} {} cannot exceed {max}", unit.per_label()));
-    }
-    Ok(v)
-}
-
 /// Unique names per user: report the conflict instead of a database error.
 pub(crate) fn conflict(e: sqlx::Error) -> Error {
     match &e {
@@ -183,40 +134,6 @@ fn name_taken(existing: &str) -> Error {
     Error::Conflict(format!(
         "one of your foods already has this name: \"{existing}\""
     ))
-}
-
-/// Name key for matching: lowercase, without accents (French/Latin letters, composed or not),
-/// ligatures spelled out, typographic apostrophes and dashes made plain, inner spaces collapsed. "Œufs  frais" and "oeufs frais" match.
-pub fn normalize_name(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    for c in name.trim().to_lowercase().chars() {
-        match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => out.push('a'),
-            'ç' => out.push('c'),
-            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
-            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
-            'ñ' => out.push('n'),
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => out.push('o'),
-            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
-            'ý' | 'ÿ' => out.push('y'),
-            'œ' => out.push_str("oe"),
-            'æ' => out.push_str("ae"),
-            'ø' => out.push('o'),
-            'ß' => out.push_str("ss"),
-            // Typographic apostrophes and dashes from web pages.
-            '’' | '‘' | 'ʼ' | '`' | '´' => out.push('\''),
-            '‐' | '‑' | '‒' | '–' | '—' => out.push('-'),
-            // Combining accents (decomposed text): dropped.
-            '\u{0300}'..='\u{036f}' => {}
-            c if c.is_whitespace() => {
-                if !out.ends_with(' ') {
-                    out.push(' ')
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 async fn insert(db: impl PgExecutor<'_>, user: Uuid, i: NewOwnFood) -> Result<OwnFood> {

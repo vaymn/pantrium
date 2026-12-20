@@ -141,7 +141,7 @@ impl Recorder {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn api_snapshot(pool: PgPool) {
-    pantrium_core::foods::load(
+    pantrium_core::foods::ciqual::load(
         &pool,
         "# source: Test\n1\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n2\tPomme, crue\tfruits\t53\t0,3\t11,6\t0,2\n",
     )

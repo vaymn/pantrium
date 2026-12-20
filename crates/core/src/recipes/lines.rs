@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::{check_quantity, ItemInput, Recipe, RecipeItem, Source};
 use crate::error::{invalid, Error, Result};
+use crate::foods::{check_macro, Unit};
 use crate::model::{check_amount, check_name, Macros};
-use crate::own_foods::{check_macro, Unit};
 
 /// A stored line, with the names of its origins.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -98,7 +98,7 @@ pub(super) async fn load_items(
 
 /// Values of a reference food for the unit: per 100 g, or per piece of `piece_grams`.
 fn food_values(
-    food: &crate::foods::Food,
+    food: &crate::foods::ciqual::Food,
     unit: Unit,
     piece_grams: Option<f64>,
 ) -> Result<[f64; 4]> {
@@ -152,7 +152,7 @@ async fn from_food(
     unit: Unit,
     piece_grams: Option<f64>,
 ) -> Result<Option<Copied>> {
-    let food = match crate::foods::get(&mut *conn, id).await {
+    let food = match crate::foods::ciqual::get(&mut *conn, id).await {
         Ok(f) => f,
         Err(Error::NotFound) => return Ok(None),
         Err(e) => return Err(e),
@@ -165,7 +165,7 @@ async fn from_food(
 }
 
 async fn from_own_food(conn: &mut PgConnection, user: Uuid, id: Uuid) -> Result<Option<Copied>> {
-    match crate::own_foods::get(&mut *conn, user, id).await {
+    match crate::foods::own::get(&mut *conn, user, id).await {
         Ok(f) => Ok(Some(Copied {
             name: f.name,
             unit: f.unit,
