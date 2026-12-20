@@ -1,9 +1,25 @@
+//! Daily goals: everything that decides them lives here.
+//!
+//! - [`Goals`]: the targets (kcal, protein, carbs, fat), the body weight (it follows the weigh-in
+//!   trend), `sport_in_goal` and `auto_adjust`; [`update`] is the user's own change;
+//! - [`bonus`](activity_bonus): logged activities raise the day's goal (unless sport is in it);
+//! - the questionnaire ([`crate::profile`]) proposes goals, saved by `profile::apply`;
+//! - [`expenditure`]: what the weigh-ins reveal, and the proposal it may make (#124);
+//! - [`recompute`]: the saved answers with the weight and body fat trends (#193);
+//! - [`auto`]: that update applied automatically, when the user turned it on (#194). Triggered by
+//!   the day view and after a weigh-in or a body fat reading.
+//!
+//! `store` holds the only SQL on the `goals` table.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+pub mod auto;
 mod bonus;
+pub mod expenditure;
+pub mod recompute;
 pub(crate) mod store;
 
 pub use bonus::{activity_bonus, adjusted, Bonus, BONUS_CAP_KCAL, BONUS_SHARE};

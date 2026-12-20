@@ -1,6 +1,6 @@
 //! Goals applied automatically from the trends (#194), an opt-in setting (`goals.auto_adjust`).
 //!
-//! - what is applied is the update of [`crate::weights::analysis::GoalUpdate`] (#193): the saved
+//! - what is applied is the update of [`super::recompute::GoalUpdate`] (#193): the saved
 //!   answers with the weight and body fat trends, when they move the kcal goal by 50 or more;
 //!   the personal adjustment proposed by the observed expenditure is **never** applied by itself
 //!   (when there is one, there is no update);
@@ -59,7 +59,7 @@ pub async fn run(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<A
     if !on || too_soon(pool, user, today).await? {
         return Ok(None);
     }
-    let Some(update) = crate::weights::expenditure(pool, user, today).await?.update else {
+    let Some(update) = super::expenditure::load(pool, user, today).await?.update else {
         return Ok(None);
     };
     let mut tx = pool.begin().await?;
@@ -70,7 +70,7 @@ pub async fn run(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<A
         return Ok(None);
     }
     let e = &update.estimate;
-    if (e.kcal - cur.kcal).abs() < crate::weights::UPDATE_MIN_KCAL {
+    if (e.kcal - cur.kcal).abs() < super::recompute::UPDATE_MIN_KCAL {
         return Ok(None);
     }
     let before: Option<Answers> = sqlx::query_as::<_, (Option<Json<Answers>>,)>(

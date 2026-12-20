@@ -1,16 +1,11 @@
-//! Weigh-ins and the expenditure they reveal (#124).
-//!
-//! - one weigh-in per day (the last one replaces it); the day's weight varies by ±1 kg with
-//!   water, so what counts is the **trend**: the mean of the weigh-ins of the last 7 days;
-//! - after at least 14 days between the first and last weigh-in, with meals logged on most days,
-//!   the **observed expenditure** = average intake − weight change × 7 700 kcal/kg, the weight
-//!   change being the least-squares slope of the weigh-ins (less noisy than two end points);
-//! - compared with the questionnaire's estimate (#119), it may **propose** a new personal
-//!   adjustment, one 5 % step at a time (smoothed), never applied without the user's agreement.
+//! Weigh-ins (#124): one per day (the last one replaces it). The day's weight varies by ±1 kg
+//! with water, so what counts is the **trend**: the mean of the weigh-ins of the last 7 days
+//! ([`trend`]), which the goals' body weight follows. What the weigh-ins reveal about the
+//! expenditure is computed in [`crate::goals::expenditure`].
 
-mod analysis;
+mod trend;
 
-pub use analysis::*;
+pub use trend::*;
 
 use chrono::NaiveDate;
 use schemars::JsonSchema;
@@ -19,8 +14,8 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
+use crate::goals;
 use crate::model::clean_note;
-use crate::{goals, measurements, profile, summary};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, PartialEq)]
 pub struct Weight {
@@ -85,7 +80,7 @@ pub async fn log(pool: &PgPool, user: Uuid, day: NaiveDate, w: NewWeight) -> Res
     sync_goal_weight(&mut tx, user).await?;
     tx.commit().await?;
     // A new trend may move the goals (when the user turned automatic adjustments on).
-    crate::adjust::after_write(pool, user, today).await;
+    goals::auto::after_write(pool, user, today).await;
     Ok(saved)
 }
 
@@ -104,7 +99,7 @@ pub async fn delete(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<()> {
     Ok(())
 }
 
-async fn between(
+pub(crate) async fn between(
     db: impl PgExecutor<'_>,
     user: Uuid,
     from: NaiveDate,
@@ -141,7 +136,10 @@ pub async fn list(
 }
 
 /// The latest trend, used as the body weight of the goals (activity estimates, questionnaire).
-async fn latest_trend(conn: &mut PgConnection, user: Uuid) -> Result<Option<WeightPoint>> {
+pub(crate) async fn latest_trend(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<Option<WeightPoint>> {
     let (last,): (Option<NaiveDate>,) =
         sqlx::query_as("SELECT max(day) FROM weights WHERE user_id = $1")
             .bind(user)
@@ -163,29 +161,4 @@ async fn sync_goal_weight(conn: &mut PgConnection, user: Uuid) -> Result<()> {
         goals::store::set_weight(&mut *conn, user, Some(t.trend)).await?;
     }
     Ok(())
-}
-/// Observed vs estimated expenditure over the last 28 days, and a proposal if they differ:
-/// loads what [`analysis::observe`] needs.
-pub async fn expenditure(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Expenditure> {
-    let start = today - chrono::Duration::days(WINDOW_DAYS - 1);
-    let ws = between(pool, user, start, today).await?;
-    let trend_kg = latest_trend(&mut *pool.acquire().await?, user)
-        .await?
-        .map(|t| t.trend);
-    let answers = profile::get(pool, user).await?.answers;
-    let goals = goals::get(pool, user).await?;
-    let days = match (ws.first(), ws.last()) {
-        (Some(first), Some(last)) => summary::range(pool, user, first.day, last.day).await?,
-        _ => Vec::new(),
-    };
-    Ok(analysis::observe(Observation {
-        weigh_ins: &ws,
-        days: &days,
-        trend_kg,
-        answers,
-        body_fat_trend: measurements::body_fat_trend(pool, user, today).await?,
-        goal_kcal: goals.kcal,
-        sport_in_goal: goals.sport_in_goal,
-        today,
-    }))
 }

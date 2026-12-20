@@ -241,7 +241,7 @@ pub async fn log(
     tx.commit().await?;
     // A new body fat trend may move the goals (when automatic adjustments are on).
     if saved.body_fat_pct.is_some() {
-        crate::adjust::after_write(pool, user, today).await;
+        crate::goals::auto::after_write(pool, user, today).await;
     }
     Ok(saved)
 }

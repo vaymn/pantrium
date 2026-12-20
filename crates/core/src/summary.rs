@@ -27,8 +27,8 @@ pub struct DaySummary {
     pub meals: Vec<Meal>,
     pub activities: Vec<Activity>,
     /// Goals adjusted automatically lately (#194), not yet acknowledged: tell the user (they can
-    /// undo it in the app). Only filled by [`crate::adjust::day`].
-    pub goals_adjusted: Option<crate::adjust::Adjustment>,
+    /// undo it in the app). Only filled by [`crate::goals::auto::day`].
+    pub goals_adjusted: Option<crate::goals::auto::Adjustment>,
 }
 
 #[derive(Debug, Serialize)]

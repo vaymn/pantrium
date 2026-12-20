@@ -199,7 +199,7 @@ impl Pantrium {
         &self,
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
-        reply(weights::expenditure(&self.pool, self.uid(&ctx)?, self.today()).await)
+        reply(goals::expenditure::load(&self.pool, self.uid(&ctx)?, self.today()).await)
     }
 
     #[tool(
