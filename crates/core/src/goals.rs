@@ -72,6 +72,10 @@ pub struct Goals {
     /// logged activities add nothing.
     #[serde(default)]
     pub sport_in_goal: bool,
+    /// Goals recomputed from the weight and body fat trends are applied automatically, at most
+    /// once every 7 days (#194). Change it only at the user's request.
+    #[serde(default)]
+    pub auto_adjust: bool,
 }
 
 impl Goals {
@@ -114,11 +118,16 @@ pub struct GoalsPatch {
     #[serde(default, deserialize_with = "crate::model::nullable")]
     #[schemars(with = "Option<f64>")]
     pub weight_kg: Option<Option<f64>>,
+    /// Apply recomputed goals automatically (at most once every 7 days, the user is told and can
+    /// undo). Change it only at the user's request.
+    #[serde(default, deserialize_with = "crate::model::present")]
+    #[schemars(with = "bool")]
+    pub auto_adjust: Option<bool>,
 }
 
 pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
     sqlx::query_as(
-        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal FROM goals WHERE user_id = $1",
+        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust FROM goals WHERE user_id = $1",
     )
     .bind(user)
     .fetch_optional(pool)
@@ -130,7 +139,7 @@ pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
 pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
     let mut tx = pool.begin().await?;
     let cur: Goals = sqlx::query_as(
-        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal FROM goals WHERE user_id = $1 FOR UPDATE",
+        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust FROM goals WHERE user_id = $1 FOR UPDATE",
     )
     .bind(user)
     .fetch_optional(&mut *tx)
@@ -144,14 +153,16 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
         fat: pick("fat", p.fat, cur.fat)?,
         weight_kg: patch_nullable(p.weight_kg, cur.weight_kg, crate::weights::check_kg)?,
         sport_in_goal: cur.sport_in_goal,
+        auto_adjust: p.auto_adjust.unwrap_or(cur.auto_adjust),
     };
-    sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6 WHERE user_id = $1")
+    sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6, auto_adjust = $7 WHERE user_id = $1")
         .bind(user)
         .bind(g.kcal)
         .bind(g.protein)
         .bind(g.carbs)
         .bind(g.fat)
         .bind(g.weight_kg)
+        .bind(g.auto_adjust)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

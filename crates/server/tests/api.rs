@@ -2006,3 +2006,76 @@ async fn goals_update_from_the_trends(pool: PgPool) {
     let (_, e) = call(&app, "GET", "/weights/expenditure", None).await;
     assert_eq!(e["update"], Value::Null, "{e}");
 }
+
+/// Automatic adjustments (#194): the setting, the day view telling it, seen, undo.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn goals_adjusted_automatically(pool: PgPool) {
+    use chrono::Datelike;
+    let app = app(pool).await;
+    let today = pantrium_core::clock::today(chrono_tz::Europe::Paris);
+    let answers = json!({ "sex": "male", "birth_year": today.year() - 35, "height_cm": 178, "weight_kg": 95,
+        "body": "unknown", "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain" });
+    let (_, est) = call(&app, "POST", "/profile/estimate", Some(answers.clone())).await;
+    let apply = json!({ "answers": answers, "kcal": est["kcal"], "protein": est["protein"], "carbs": est["carbs"], "fat": est["fat"] });
+    call(&app, "POST", "/profile/apply", Some(apply)).await;
+    call(&app, "POST", "/weights", Some(json!({ "kg": 80 }))).await;
+    let uri = format!("/days/{today}");
+    // Off: nothing told, goals unchanged.
+    assert_eq!(
+        call(&app, "GET", &uri, None).await.1["goals_adjusted"],
+        Value::Null
+    );
+    assert_eq!(
+        call(&app, "GET", "/goals", None).await.1["kcal"],
+        est["kcal"]
+    );
+
+    let (st, g) = call(
+        &app,
+        "PATCH",
+        "/goals",
+        Some(json!({ "auto_adjust": true })),
+    )
+    .await;
+    assert_eq!(
+        (st, g["auto_adjust"].clone()),
+        (StatusCode::OK, json!(true))
+    );
+    let (_, s) = call(&app, "GET", &uri, None).await;
+    let a = &s["goals_adjusted"];
+    assert_eq!(a["goals_before"]["kcal"], est["kcal"], "{s}");
+    assert_eq!(s["base_goals"]["kcal"], a["goals_after"]["kcal"]);
+    let id = a["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&app, "GET", "/goals/adjustments", None)
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let (st, g) = call(&app, "POST", &format!("/goals/adjustments/{id}/undo"), None).await;
+    assert_eq!(
+        (st, g["kcal"].clone()),
+        (StatusCode::OK, est["kcal"].clone())
+    );
+    let (st, _) = call(&app, "POST", &format!("/goals/adjustments/{id}/undo"), None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&app, "GET", &uri, None).await.1["goals_adjusted"],
+        Value::Null
+    );
+    let (st, a) = call(&app, "POST", &format!("/goals/adjustments/{id}/seen"), None).await;
+    assert_eq!(st, StatusCode::OK, "{a}");
+    let missing = uuid::Uuid::new_v4();
+    let (st, _) = call(
+        &app,
+        "POST",
+        &format!("/goals/adjustments/{missing}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

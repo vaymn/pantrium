@@ -7,7 +7,7 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveDate;
-use pantrium_core::summary;
+use pantrium_core::{adjust, clock, summary};
 
 use crate::{ApiResult, AppState, AuthUser};
 
@@ -22,7 +22,9 @@ async fn day_summary(
     AuthUser(user): AuthUser,
     Path(day): Path<NaiveDate>,
 ) -> ApiResult<summary::DaySummary> {
-    Ok(Json(summary::day(&s.pool, user.id, day).await?))
+    Ok(Json(
+        adjust::day(&s.pool, user.id, day, clock::today(s.tz)).await?,
+    ))
 }
 async fn days_range(
     State(s): State<AppState>,

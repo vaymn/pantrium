@@ -26,6 +26,9 @@ pub struct DaySummary {
     pub slots: Vec<SlotTotal>,
     pub meals: Vec<Meal>,
     pub activities: Vec<Activity>,
+    /// Goals adjusted automatically lately (#194), not yet acknowledged: tell the user (they can
+    /// undo it in the app). Only filled by [`crate::adjust::day`].
+    pub goals_adjusted: Option<crate::adjust::Adjustment>,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,6 +84,7 @@ pub async fn day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<DaySummary
         slots,
         meals,
         activities,
+        goals_adjusted: None,
     })
 }
 

@@ -1,17 +1,21 @@
 //! Goals and the onboarding questionnaire (profile).
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
     routing::{get, post},
     Json, Router,
 };
-use pantrium_core::{clock, goals, profile};
+use pantrium_core::{adjust, clock, goals, profile};
+use uuid::Uuid;
 
 use crate::{ApiResult, AppState, AuthUser};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/goals", get(get_goals).patch(update_goals))
+        .route("/goals/adjustments", get(list_adjustments))
+        .route("/goals/adjustments/{id}/undo", post(undo_adjustment))
+        .route("/goals/adjustments/{id}/seen", post(seen_adjustment))
         .route("/profile", get(get_profile))
         .route("/profile/estimate", post(estimate_profile))
         .route("/profile/apply", post(apply_profile))
@@ -28,6 +32,31 @@ async fn update_goals(
     Json(p): Json<goals::GoalsPatch>,
 ) -> ApiResult<goals::Goals> {
     Ok(Json(goals::update(&s.pool, user.id, p).await?))
+}
+
+/// Automatic adjustments (#194), newest first.
+async fn list_adjustments(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<Vec<adjust::Adjustment>> {
+    Ok(Json(adjust::list(&s.pool, user.id).await?))
+}
+/// Puts back the goals from before the latest adjustment.
+async fn undo_adjustment(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<goals::Goals> {
+    Ok(Json(
+        adjust::undo(&s.pool, user.id, id, clock::today(s.tz)).await?,
+    ))
+}
+async fn seen_adjustment(
+    State(s): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<adjust::Adjustment> {
+    Ok(Json(adjust::seen(&s.pool, user.id, id).await?))
 }
 
 async fn get_profile(

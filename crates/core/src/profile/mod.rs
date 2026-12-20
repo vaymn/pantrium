@@ -116,28 +116,47 @@ pub async fn apply(
         amount("fat", p.fat)?,
     );
     let mut tx = pool.begin().await?;
+    let g = write(
+        &mut tx,
+        user,
+        &p.answers,
+        [kcal, protein, carbs, fat],
+        e.sport_in_goal,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(g)
+}
+
+/// Writes answers and goals (checked by the caller) inside the caller's transaction.
+pub(crate) async fn write(
+    tx: &mut sqlx::PgConnection,
+    user: Uuid,
+    answers: &Answers,
+    [kcal, protein, carbs, fat]: [f64; 4],
+    sport_in_goal: bool,
+) -> Result<crate::goals::Goals> {
     sqlx::query(
         "INSERT INTO profiles (user_id, answers, updated_at) VALUES ($1, $2, now())
          ON CONFLICT (user_id) DO UPDATE SET answers = $2, updated_at = now()",
     )
     .bind(user)
-    .bind(sqlx::types::Json(&p.answers))
+    .bind(sqlx::types::Json(answers))
     .execute(&mut *tx)
     .await?;
     let g: crate::goals::Goals = sqlx::query_as(
         "UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6, sport_in_goal = $7
-         WHERE user_id = $1 RETURNING kcal, protein, carbs, fat, weight_kg, sport_in_goal",
+         WHERE user_id = $1 RETURNING kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust",
     )
     .bind(user)
     .bind(kcal)
     .bind(protein)
     .bind(carbs)
     .bind(fat)
-    .bind(p.answers.weight_kg)
-    .bind(e.sport_in_goal)
+    .bind(answers.weight_kg)
+    .bind(sport_in_goal)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::NotFound)?;
-    tx.commit().await?;
     Ok(g)
 }

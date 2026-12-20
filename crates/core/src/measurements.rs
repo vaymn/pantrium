@@ -239,6 +239,10 @@ pub async fn log(
         return invalid("indique au moins une mesure (pour tout effacer, supprime le relevé)");
     }
     tx.commit().await?;
+    // A new body fat trend may move the goals (when automatic adjustments are on).
+    if saved.body_fat_pct.is_some() {
+        crate::adjust::run(pool, user, today).await?;
+    }
     Ok(saved)
 }
 
