@@ -25,12 +25,16 @@ const f = reactive({ sex: 'male' as Answers['sex'], birth_year: '' as number | '
 // The latest body fat logged with the measurements (#192), offered for the field, never copied
 // by itself: "Utiliser" fills the field, saving stays the user's click.
 const measuredFat = ref<Measurement | null>(null)
+let fatReq = 0
 function loadMeasuredFat() {
+  // Only the latest request applies (mount and every save reload it).
+  const req = ++fatReq
   api
     .measurements(addDays(now.value, -730), now.value)
-    .then((l) => (measuredFat.value = l.filter((m) => m.body_fat_pct !== null).at(-1) ?? null))
-    .catch(() => (measuredFat.value = null))
+    .then((l) => req === fatReq && (measuredFat.value = l.filter((m) => m.body_fat_pct !== null).at(-1) ?? null))
+    .catch(() => req === fatReq && (measuredFat.value = null))
 }
+const sameFat = computed(() => Math.round(Number(f.body_fat_pct) * 10) === Math.round((measuredFat.value?.body_fat_pct ?? NaN) * 10))
 const measuredOn = computed(() => measuredFat.value && parse(measuredFat.value.day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))
 const useMeasuredFat = () => (f.body_fat_pct = measuredFat.value!.body_fat_pct!)
 
@@ -149,7 +153,7 @@ function weighed() {
       </div>
       <div v-if="measuredFat" class="-mt-2 flex flex-wrap items-center justify-end gap-2 text-sm text-muted" data-testid="measured-fat">
         <span class="num">Dernière mesure : {{ fmt1(measuredFat.body_fat_pct!) }} % le {{ measuredOn }}</span>
-        <UButton size="xs" variant="soft" :disabled="Number(f.body_fat_pct) === measuredFat.body_fat_pct" @click="useMeasuredFat">Utiliser</UButton>
+        <UButton size="xs" variant="soft" :disabled="sameFat" @click="useMeasuredFat">Utiliser</UButton>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-elevated/50 px-3 py-2">
         <div>

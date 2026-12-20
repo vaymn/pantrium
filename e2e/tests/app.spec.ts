@@ -925,8 +925,12 @@ test('body fat: logged with the measurements, offered in the profile, saved only
   await page.goto('/compte/profil')
   const offer = page.getByTestId('measured-fat')
   await expect(offer).toContainText('Dernière mesure : 21,4 %')
+  const writes: string[] = []
+  page.on('request', (r) => r.method() !== 'GET' && r.url().includes('/api/profile') && writes.push(r.url()))
   await offer.getByRole('button', { name: 'Utiliser' }).click()
   await expect(page.getByLabel('Masse grasse (%)')).toHaveValue('21.4')
+  await page.waitForTimeout(500)
+  expect(writes).toEqual([])
   await page.screenshot({ path: info.outputPath('body-fat-profile.png'), fullPage: true })
   // Nothing saved without the click on Enregistrer.
   expect((await (await page.request.get('/api/profile')).json()).answers).toEqual(profile.answers)
