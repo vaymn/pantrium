@@ -106,6 +106,53 @@ async fn applied_at_most_once_every_7_days(pool: PgPool) {
     assert!(all[0].goals_after.0.kcal < all[0].goals_before.0.kcal);
 }
 
+/// The 7-day rule is checked again under the goals lock: a `run` that passed the first check
+/// while another adjustment was being written applies nothing.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn the_rule_is_checked_again_under_the_lock(pool: PgPool) {
+    let (u, _) = setup(&pool, "moi").await;
+    turn_on(&pool, u).await;
+    let today = d(TODAY);
+    // Hold the lock, start a run (it passes the unlocked check and waits for the lock).
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM goals WHERE user_id = $1 FOR UPDATE")
+        .bind(u)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let waiting = tokio::spawn({
+        let pool = pool.clone();
+        async move { adjust::run(&pool, u, today).await }
+    });
+    // Wait until it is blocked on the lock.
+    for _ in 0..100 {
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if n > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // Meanwhile, an adjustment of today is written.
+    sqlx::query(
+        "INSERT INTO goal_adjustments (user_id, day, goals_before, goals_after, sport_in_goal_before)
+         VALUES ($1, $2, $3, $3, false)",
+    )
+    .bind(u)
+    .bind(today)
+    .bind(serde_json::json!({ "kcal": 2000, "protein": 100, "carbs": 250, "fat": 70 }))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap(), None);
+    assert_eq!(adjust::list(&pool, u).await.unwrap().len(), 1);
+}
+
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn two_reads_at_once_apply_once(pool: PgPool) {
     let (u, _) = setup(&pool, "moi").await;
@@ -135,7 +182,14 @@ async fn undo_puts_back_goals_and_answers(pool: PgPool) {
         Err(Error::NotFound)
     ));
 
+    // The flag of before is put back exactly, even if it changed since (set here by hand).
+    sqlx::query("UPDATE goals SET sport_in_goal = true WHERE user_id = $1")
+        .bind(u)
+        .execute(&pool)
+        .await
+        .unwrap();
     let g = adjust::undo(&pool, u, a.id, today).await.unwrap();
+    assert_eq!(g.sport_in_goal, before.sport_in_goal);
     assert_eq!(
         (g.kcal, g.protein, g.carbs, g.fat),
         (before.kcal, before.protein, before.carbs, before.fat)

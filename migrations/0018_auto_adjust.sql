@@ -11,6 +11,7 @@ CREATE TABLE goal_adjustments (
     goals_before   JSONB NOT NULL,
     goals_after    JSONB NOT NULL,
     answers_before JSONB,
+    sport_in_goal_before BOOLEAN NOT NULL,
     weight_kg      DOUBLE PRECISION,
     body_fat_pct   DOUBLE PRECISION,
     -- Undone: goals and answers put back; the next adjustment waits 7 days from this day.

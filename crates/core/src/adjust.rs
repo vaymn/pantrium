@@ -5,9 +5,10 @@
 //!   the personal adjustment proposed by the observed expenditure is **never** applied by itself
 //!   (when there is one, there is no update);
 //! - at most once every 7 days, counted from the last adjustment or from its undoing;
-//! - run when the day is read (app day view, MCP `day_summary`) and after a weigh-in or
-//!   measurements: no background task. The goals row is locked (`FOR UPDATE`) and the 7-day
-//!   rule checked again under the lock, so two reads at once apply it once;
+//! - run when the day is read (app day view, MCP `day_summary`) and after a weigh-in or a body
+//!   fat reading, once it is committed and best-effort ([`after_write`]): no background task.
+//!   The goals row is locked (`FOR UPDATE`) and the 7-day rule checked again under the lock, so
+//!   two reads at once apply it once;
 //! - each adjustment is logged with the goals and answers before, shown to the user until seen,
 //!   and can be undone while the goals are still the ones it set.
 
@@ -103,8 +104,8 @@ pub async fn run(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<A
     )
     .await?;
     let a: Adjustment = sqlx::query_as(&format!(
-        "INSERT INTO goal_adjustments (user_id, day, goals_before, goals_after, answers_before, weight_kg, body_fat_pct)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLUMNS}"
+        "INSERT INTO goal_adjustments (user_id, day, goals_before, goals_after, answers_before, weight_kg, body_fat_pct, sport_in_goal_before)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {COLUMNS}"
     ))
     .bind(user)
     .bind(today)
@@ -113,6 +114,7 @@ pub async fn run(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<A
     .bind(before.map(Json))
     .bind(update.answers.weight_kg)
     .bind(update.answers.body_fat_pct)
+    .bind(cur.sport_in_goal)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -142,6 +144,14 @@ pub async fn day(
     let mut s = crate::summary::day(pool, user, day).await?;
     s.goals_adjusted = pending(pool, user, today).await?;
     Ok(s)
+}
+
+/// After a weigh-in or a body fat reading, already committed: a failure here is logged, never
+/// reported as a failure of the write.
+pub async fn after_write(pool: &PgPool, user: Uuid, today: NaiveDate) {
+    if let Err(e) = run(pool, user, today).await {
+        tracing::warn!("automatic goal adjustment failed: {e}");
+    }
 }
 
 /// Recent adjustments, newest first.
@@ -181,13 +191,15 @@ pub async fn seen(pool: &PgPool, user: Uuid, id: Uuid) -> Result<Adjustment> {
     .ok_or(Error::NotFound)
 }
 
-/// The latest adjustment: id, goals before and after, answers before, day undone.
+/// The latest adjustment: id, goals before and after, answers before, day undone, sport_in_goal
+/// before.
 type LatestRow = (
     Uuid,
     Json<Macros>,
     Json<Macros>,
     Option<Json<Answers>>,
     Option<NaiveDate>,
+    bool,
 );
 
 /// Puts back the goals and answers from before the adjustment. Only the latest one, not undone,
@@ -203,13 +215,13 @@ pub async fn undo(pool: &PgPool, user: Uuid, id: Uuid, today: NaiveDate) -> Resu
     .await?
     .ok_or(Error::NotFound)?;
     let row: Option<LatestRow> = sqlx::query_as(
-        "SELECT id, goals_before, goals_after, answers_before, undone_on FROM goal_adjustments
+        "SELECT id, goals_before, goals_after, answers_before, undone_on, sport_in_goal_before FROM goal_adjustments
              WHERE user_id = $1 ORDER BY at DESC LIMIT 1",
     )
     .bind(user)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((latest, before, after, answers, undone)) = row else {
+    let Some((latest, before, after, answers, undone, sport_before)) = row else {
         return Err(Error::NotFound);
     };
     if latest != id {
@@ -246,7 +258,7 @@ pub async fn undo(pool: &PgPool, user: Uuid, id: Uuid, today: NaiveDate) -> Resu
             user,
             &answers,
             [b.kcal, b.protein, b.carbs, b.fat],
-            cur.sport_in_goal,
+            sport_before,
         )
         .await?;
         // The goals' weight follows the weigh-ins, not the answers put back.
@@ -257,13 +269,14 @@ pub async fn undo(pool: &PgPool, user: Uuid, id: Uuid, today: NaiveDate) -> Resu
             .await?;
     } else {
         sqlx::query(
-            "UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5 WHERE user_id = $1",
+            "UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, sport_in_goal = $6 WHERE user_id = $1",
         )
         .bind(user)
         .bind(b.kcal)
         .bind(b.protein)
         .bind(b.carbs)
         .bind(b.fat)
+        .bind(sport_before)
         .execute(&mut *tx)
         .await?;
     }
