@@ -113,8 +113,19 @@ export interface Expenditure {
   gap: number | null
   trend_kg: number | null
   profile_weight_kg: number | null
-  recalc_suggested: boolean
+  /** Mean body fat of the readings of the last 28 days (at least 2), in %. */
+  body_fat_trend: number | null
   proposal: { adjust_pct: number; answers: Answers; estimate: Estimate } | null
+  /** Goals recomputed with the trends of weight and body fat (#193); never with `proposal`. */
+  update: GoalUpdate | null
+}
+export interface Delta { before: number | null; after: number }
+export interface GoalUpdate {
+  answers: Answers
+  estimate: Estimate
+  kcal_change: number
+  weight_kg: Delta | null
+  body_fat_pct: Delta | null
 }
 
 export interface DaySummary {

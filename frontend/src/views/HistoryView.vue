@@ -3,6 +3,8 @@
 // survives leaving and coming back to the tab (unmounted by v-if), for the session only.
 import { ref as sessionRef } from 'vue'
 const metric = sessionRef('kcal')
+// Recomputed goals the user put off ("Plus tard"), for the session.
+const later = sessionRef(new Set<string>())
 </script>
 
 <script setup lang="ts">
@@ -12,7 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLatestLoad } from '../composables/load'
 import { changed } from '../composables/revision'
 import { now } from '../composables/today'
-import { api, type DayTotal, type Expenditure, type WeightPoint } from '../api'
+import { api, type Answers, type DayTotal, type Estimate, type Expenditure, type GoalUpdate, type WeightPoint } from '../api'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import TrendChart from '../charts/TrendChart.vue'
 import MeasurementsCard from '../components/MeasurementsCard.vue'
@@ -61,14 +63,26 @@ function weighed() {
   changed()
 }
 const signed = (v: number) => (v > 0 ? '+' : '') + fmt(v)
-// Apply the proposed personal adjustment (with the trend weight): only on the user's click.
+// Goals recomputed with the trends (#193): "Plus tard" hides this very proposal for the session
+// (a new one, e.g. after another weigh-in, shows again).
+const updateKey = (u: GoalUpdate) => JSON.stringify([u.estimate.kcal, u.weight_kg, u.body_fat_pct])
+const update = computed(() => {
+  const u = exp.value?.update
+  return u && !later.value.has(updateKey(u)) ? u : null
+})
+const updateTitle = computed(() => {
+  const u = update.value
+  if (!u) return ''
+  const what = [u.weight_kg && `ton poids (${fmt1(u.weight_kg.after)} kg)`, u.body_fat_pct && `ta masse grasse (${fmt1(u.body_fat_pct.after)} %)`].filter(Boolean).join(' et ')
+  return `Objectifs recalculés avec ${what} : ${fmt(u.estimate.kcal)} kcal (${u.kcal_change > 0 ? '+' : '−'}${fmt(Math.abs(u.kcal_change))})`
+})
+
+// Apply the proposed personal adjustment or recomputed goals: only on the user's click.
 const applying = ref(false)
-async function applyProposal() {
-  const p = exp.value?.proposal
-  if (!p) return
+async function applyProposal(p: { answers: Answers; estimate: Estimate }) {
   applying.value = true
   try {
-    // The proposal carries the answers it was computed from (adjustment, trend weight).
+    // The proposal carries the answers it was computed from (adjustment, trends).
     const e = p.estimate
     await api.applyProfile({
       answers: p.answers,
@@ -208,20 +222,25 @@ const short = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'sh
             icon="i-iconoir-light-bulb"
             :title="`Ajuster ton objectif à ${fmt(exp.proposal.estimate.kcal)} kcal ?`"
             :description="`Ajustement personnel ${exp.proposal.adjust_pct > 0 ? '+' : ''}${exp.proposal.adjust_pct} % (un pas de 5 % à la fois, pour lisser). Rien ne change sans ton accord.`"
-            :actions="[{ label: 'Appliquer', loading: applying, onClick: applyProposal }]"
+            :actions="[{ label: 'Appliquer', loading: applying, onClick: () => applyProposal(exp!.proposal!) }]"
           />
           <p v-else-if="exp.expected !== null" class="mt-2 text-sm text-muted">L'estimation colle à ce que tu dépenses vraiment : rien à ajuster.</p>
           <p v-else class="mt-2 text-sm text-muted">Remplis le questionnaire pour comparer avec l'estimation.</p>
         </template>
         <p v-else class="mt-1 text-sm text-muted">{{ exp.missing }}</p>
         <UAlert
-          v-if="exp.recalc_suggested"
+          v-if="update"
           class="mt-3"
-          color="neutral"
+          color="primary"
           variant="soft"
           icon="i-iconoir-refresh"
-          :title="`Ton poids a changé de ${fmt1(Math.abs((exp.trend_kg ?? 0) - (exp.profile_weight_kg ?? 0)))} kg depuis le questionnaire.`"
-          :actions="[{ label: 'Le refaire', to: '/objectifs/questionnaire' }]"
+          data-testid="goal-update"
+          :title="updateTitle"
+          description="Tes réponses au questionnaire, avec tes dernières tendances. Rien ne change sans ton accord."
+          :actions="[
+            { label: 'Appliquer', loading: applying, onClick: () => applyProposal(update!) },
+            { label: 'Plus tard', color: 'neutral', variant: 'ghost', onClick: () => later.add(updateKey(update!)) },
+          ]"
         />
       </UCard>
     </div>

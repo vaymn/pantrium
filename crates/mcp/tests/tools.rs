@@ -260,6 +260,40 @@ async fn activity_bonus_follows_sport_in_goal(pool: PgPool) {
     c.cancel().await.unwrap();
 }
 
+/// Goals recomputed with the trends (#193): returned by get_expenditure_estimate, applied with
+/// apply_goals only.
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn expenditure_estimate_returns_the_update(pool: PgPool) {
+    let c = connect(pool).await;
+    let answers = json!({ "sex": "male", "birth_year": 1990, "height_cm": 178, "weight_kg": 95,
+        "body": "unknown", "work": "seated", "walking": "medium", "logs_sport": true, "aim": "maintain" });
+    let (_, est) = call(&c, "estimate_goals", json!({ "answers": answers })).await;
+    let (err, g) = call(&c, "apply_goals", json!({ "answers": answers, "kcal": est["kcal"], "protein": est["protein"], "carbs": est["carbs"], "fat": est["fat"] })).await;
+    assert!(!err, "{g}");
+    let (_, e) = call(&c, "get_expenditure_estimate", json!({})).await;
+    assert_eq!(e["update"], Value::Null);
+    let (err, w) = call(&c, "log_weight", json!({ "kg": 80 })).await;
+    assert!(!err, "{w}");
+    let (_, e) = call(&c, "get_expenditure_estimate", json!({})).await;
+    let u = &e["update"];
+    assert!(u["kcal_change"].as_f64().unwrap() <= -50.0, "{e}");
+    assert_eq!(u["weight_kg"], json!({ "before": 95.0, "after": 80.0 }));
+    // Nothing applied until apply_goals.
+    assert_eq!(
+        call(&c, "get_goals", json!({})).await.1["kcal"],
+        est["kcal"]
+    );
+    let new = &u["estimate"];
+    let (err, g) = call(&c, "apply_goals", json!({ "answers": u["answers"], "kcal": new["kcal"], "protein": new["protein"], "carbs": new["carbs"], "fat": new["fat"] })).await;
+    assert!(!err, "{g}");
+    assert_eq!(g["kcal"], new["kcal"]);
+    assert_eq!(
+        call(&c, "get_expenditure_estimate", json!({})).await.1["update"],
+        Value::Null
+    );
+    c.cancel().await.unwrap();
+}
+
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn measurement_tools(pool: PgPool) {
     let c = connect(pool).await;
