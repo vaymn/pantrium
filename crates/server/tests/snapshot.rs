@@ -21,7 +21,8 @@ use tower::ServiceExt;
 
 struct Client {
     router: Router,
-    auth: String,
+    /// `Authorization` header; `None` sends the request anonymously.
+    auth: Option<String>,
 }
 
 async fn client(pool: &PgPool, email: &str) -> Client {
@@ -43,7 +44,7 @@ async fn client(pool: &PgPool, email: &str) -> Client {
     };
     Client {
         router: build_app(state, None),
-        auth: format!("Bearer {secret}"),
+        auth: Some(format!("Bearer {secret}")),
     }
 }
 
@@ -55,7 +56,8 @@ struct Recorder {
 }
 
 impl Recorder {
-    /// Sends the request, records `name: {status, body}` and returns the raw body.
+    /// Sends the request, records `name: {status, body}` (and `set_cookie`, its value masked, when
+    /// the response sets one) and returns the raw body.
     async fn call(
         &mut self,
         c: &Client,
@@ -67,8 +69,10 @@ impl Recorder {
         let mut req = Request::builder()
             .method(method)
             .uri(format!("/api{uri}"))
-            .header("host", "localhost")
-            .header("authorization", &c.auth);
+            .header("host", "localhost");
+        if let Some(a) = &c.auth {
+            req = req.header("authorization", a);
+        }
         let body = match body {
             Some(b) => {
                 req = req.header("content-type", "application/json");
@@ -83,15 +87,24 @@ impl Recorder {
             .await
             .unwrap();
         let status = res.status();
+        let cookie = res
+            .headers()
+            .get(axum::http::header::SET_COOKIE)
+            .map(|v| mask_cookie(v.to_str().unwrap()));
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         assert!(
-            status.is_success() || status == StatusCode::UNPROCESSABLE_ENTITY,
+            status.is_success()
+                || status == StatusCode::UNPROCESSABLE_ENTITY
+                || status == StatusCode::UNAUTHORIZED,
             "{name}: {status} {v}"
         );
         let masked = self.mask(&v, None);
-        self.out
-            .push(json!({ "name": name, "status": status.as_u16(), "body": masked }));
+        let mut entry = json!({ "name": name, "status": status.as_u16(), "body": masked });
+        if let Some(c) = cookie {
+            entry["set_cookie"] = Value::String(c);
+        }
+        self.out.push(entry);
         v
     }
 
@@ -116,6 +129,9 @@ impl Recorder {
     }
 
     fn mask_str(&mut self, s: &str) -> String {
+        if s.starts_with("pnt_") {
+            return "<secret>".into();
+        }
         if s.len() == 36 && uuid::Uuid::parse_str(s).is_ok() {
             let n = self.ids.len() + 1;
             return self
@@ -136,6 +152,18 @@ impl Recorder {
             };
         }
         s.to_string()
+    }
+}
+
+/// A `Set-Cookie` header with its value masked (attributes kept).
+fn mask_cookie(c: &str) -> String {
+    match c.split_once('=') {
+        Some((name, rest)) => {
+            let (value, attrs) = rest.split_once(';').unwrap_or((rest, ""));
+            let value = if value.is_empty() { "" } else { "<token>" };
+            format!("{name}={value};{attrs}")
+        }
+        None => c.to_string(),
     }
 }
 
@@ -407,14 +435,240 @@ async fn api_snapshot(pool: PgPool) {
     .await;
     r.call(&b, "B profile", "GET", "/profile", None).await;
 
+    // Every other write path the SPA uses.
+    r.call(
+        &a,
+        "patch goals",
+        "PATCH",
+        "/goals",
+        Some(json!({ "kcal": 2400, "weight_kg": 77 })),
+    )
+    .await;
+    let answers = r.call(&a, "-", "GET", "/profile", None).await["answers"].clone();
+    r.out.retain(|e| e["name"] != "-");
+    r.call(
+        &a,
+        "save answers",
+        "PUT",
+        "/profile/answers",
+        Some(json!({ "answers": answers })),
+    )
+    .await;
+    r.call(&a, "dismiss", "POST", "/profile/dismiss", None)
+        .await;
+    r.call(
+        &a,
+        "delete weight",
+        "DELETE",
+        &format!("/weights/{}", day(0)),
+        None,
+    )
+    .await;
+    r.call(&a, "goals after delete", "GET", "/goals", None)
+        .await;
+    let meals = r
+        .call(
+            &a,
+            "meals with dish",
+            "GET",
+            &format!("/meals?day={}", day(0)),
+            None,
+        )
+        .await;
+    let ids: Vec<(String, bool)> = meals
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["id"].as_str().unwrap().to_string(),
+                m["dish_id"].is_string(),
+            )
+        })
+        .collect();
+    let (plain, _) = ids.iter().find(|(_, dish)| !dish).unwrap();
+    let (from_dish, _) = ids.iter().find(|(_, dish)| *dish).unwrap();
+    r.call(
+        &a,
+        "patch meal",
+        "PATCH",
+        &format!("/meals/{plain}"),
+        Some(json!({ "kcal": 2900, "note": "" })),
+    )
+    .await;
+    r.call(
+        &a,
+        "delete dish meal",
+        "DELETE",
+        &format!("/meals/{from_dish}"),
+        None,
+    )
+    .await;
+    r.call(
+        &a,
+        "dish stock back",
+        "GET",
+        &format!("/dishes/{id_dish}", id_dish = d["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    let acts = r
+        .call(&a, "-", "GET", &format!("/activities?day={}", day(0)), None)
+        .await;
+    r.out.retain(|e| e["name"] != "-");
+    let act = acts[0]["id"].as_str().unwrap().to_string();
+    r.call(
+        &a,
+        "patch activity",
+        "PATCH",
+        &format!("/activities/{act}"),
+        Some(json!({ "minutes": null, "kcal": 250 })),
+    )
+    .await;
+    r.call(
+        &a,
+        "delete activity",
+        "DELETE",
+        &format!("/activities/{act}"),
+        None,
+    )
+    .await;
+    let dish_id = d["id"].as_str().unwrap();
+    r.call(
+        &a,
+        "patch dish",
+        "PATCH",
+        &format!("/dishes/{dish_id}"),
+        Some(json!({ "name": "Chili sin carne", "default_slot": null })),
+    )
+    .await;
+    r.call(
+        &a,
+        "patch recipe",
+        "PATCH",
+        &format!("/recipes/{rid}"),
+        Some(json!({ "portions": 3, "steps": ["Tout mélanger"] })),
+    )
+    .await;
+    let own_id = own["id"].as_str().unwrap();
+    r.call(
+        &a,
+        "patch own food",
+        "PATCH",
+        &format!("/foods/mine/{own_id}"),
+        Some(json!({ "kcal": 15 })),
+    )
+    .await;
+    let item = recipe["items"][2]["id"].as_str().unwrap();
+    r.call(
+        &a,
+        "refresh item",
+        "POST",
+        &format!("/recipes/{rid}/items/{item}/refresh"),
+        None,
+    )
+    .await;
+    r.call(
+        &a,
+        "delete measurements",
+        "DELETE",
+        &format!("/measurements/{}", day(10)),
+        None,
+    )
+    .await;
+
+    // Account routes (moved to routes/auth.rs).
+    let anon = Client {
+        router: a.router.clone(),
+        auth: None,
+    };
+    r.call(&anon, "config", "GET", "/auth/config", None).await;
+    r.call(
+        &anon,
+        "login refused",
+        "POST",
+        "/auth/login",
+        Some(json!({ "email": "a@exemple.fr", "password": "faux" })),
+    )
+    .await;
+    r.call(
+        &anon,
+        "login",
+        "POST",
+        "/auth/login",
+        Some(json!({ "email": "a@exemple.fr", "password": "mot de passe test" })),
+    )
+    .await;
+    r.call(&anon, "logout", "POST", "/auth/logout", None).await;
+    r.call(&anon, "signup", "POST", "/auth/signup", Some(json!({ "email": "c@exemple.fr", "password": "une phrase de passe assez longue", "first_name": "Camille" })))
+        .await;
+    r.call(
+        &a,
+        "names",
+        "PATCH",
+        "/auth/me",
+        Some(json!({ "first_name": "Alex" })),
+    )
+    .await;
+    r.call(
+        &a,
+        "password",
+        "POST",
+        "/auth/password",
+        Some(json!({ "current": "mot de passe test", "new": "une autre phrase de passe solide" })),
+    )
+    .await;
+    r.call(&a, "tokens", "GET", "/tokens", None).await;
+    let t = r
+        .call(
+            &a,
+            "create token",
+            "POST",
+            "/tokens",
+            Some(json!({ "name": "Claude" })),
+        )
+        .await;
+    let tid = t["id"].as_str().unwrap();
+    r.call(
+        &a,
+        "rename token",
+        "PATCH",
+        &format!("/tokens/{tid}"),
+        Some(json!({ "name": "Agent" })),
+    )
+    .await;
+    r.call(
+        &a,
+        "revoke token",
+        "DELETE",
+        &format!("/tokens/{tid}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        pantrium_core::clock::today(chrono_tz::Europe::Paris),
+        today,
+        "the day changed during the test (midnight in Paris): run it again"
+    );
+
     let got = serde_json::to_string_pretty(&r.out).unwrap() + "\n";
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/api_snapshot.json");
     if std::env::var_os("UPDATE_SNAPSHOT").is_some() {
         std::fs::write(path, &got).unwrap();
     }
     let want = std::fs::read_to_string(path).expect("run with UPDATE_SNAPSHOT=1 once");
-    assert!(
-        got == want,
-        "API responses changed: run with UPDATE_SNAPSHOT=1 and review the diff"
-    );
+    if got != want {
+        let new = format!("{path}.new");
+        std::fs::write(&new, &got).unwrap();
+        let line = got
+            .lines()
+            .zip(want.lines())
+            .position(|(g, w)| g != w)
+            .map_or(got.lines().count().min(want.lines().count()), |n| n)
+            + 1;
+        panic!(
+            "API responses changed from line {line}: compare {new} with api_snapshot.json; \
+             if intended, run with UPDATE_SNAPSHOT=1 and review the diff"
+        );
+    }
 }

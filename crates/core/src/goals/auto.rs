@@ -74,13 +74,7 @@ pub async fn run(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Option<A
     if (e.kcal - cur.kcal).abs() < super::recompute::UPDATE_MIN_KCAL {
         return Ok(None);
     }
-    let before: Option<Answers> = sqlx::query_as::<_, (Option<Json<Answers>>,)>(
-        "SELECT answers FROM profiles WHERE user_id = $1",
-    )
-    .bind(user)
-    .fetch_optional(&mut *tx)
-    .await?
-    .and_then(|(a,)| a.map(|a| a.0));
+    let before = profile::answers(&mut *tx, user).await?;
     let after = Macros {
         kcal: e.kcal,
         protein: e.protein,

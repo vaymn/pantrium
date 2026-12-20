@@ -201,7 +201,8 @@ async fn list_and_changes(pool: PgPool) {
     ));
 }
 
-/// Body fat (#192): a measurement like the others, in %, 3 to 70, informative only.
+/// Body fat (#192): a measurement like the others, in %, 3 to 70; with `auto_adjust` off it changes
+/// nothing else.
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn body_fat_is_a_measurement(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
@@ -283,7 +284,7 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
         .unwrap();
     assert_eq!(measurements::changes(&all)["body_fat_pct"].change, -1.2);
 
-    // Informative only: neither the goals nor the questionnaire's answers change.
+    // With auto_adjust off (the default): neither the goals nor the questionnaire's answers change.
     assert_eq!(goals::get(&pool, u).await.unwrap(), goals_before);
     assert_eq!(
         pantrium_core::profile::get(&pool, u).await.unwrap().answers,

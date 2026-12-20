@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::db::Lock;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::goals::{store, Goals};
 use crate::model::Macros;
 
@@ -42,6 +42,16 @@ pub async fn get(pool: &PgPool, user: Uuid) -> Result<Profile> {
     })
 }
 
+/// The saved answers, if any, read with the caller's executor (inside its transaction).
+pub(crate) async fn answers(db: impl sqlx::PgExecutor<'_>, user: Uuid) -> Result<Option<Answers>> {
+    let row: Option<(Option<sqlx::types::Json<Answers>>,)> =
+        sqlx::query_as("SELECT answers FROM profiles WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+    Ok(row.and_then(|(a,)| a.map(|a| a.0)))
+}
+
 pub async fn dismiss(pool: &PgPool, user: Uuid) -> Result<Profile> {
     sqlx::query(
         "INSERT INTO profiles (user_id, dismissed) VALUES ($1, true)
@@ -64,8 +74,12 @@ pub async fn save_answers(
 ) -> Result<Profile> {
     // One transaction: the weight read is the one saved, even if a weigh-in comes in between.
     let mut tx = pool.begin().await?;
-    let goals = store::read(&mut *tx, user, Lock::ForShare).await?;
-    if let Some(w) = goals.weight_kg {
+    let weight = match store::read(&mut *tx, user, Lock::ForShare).await {
+        Ok(g) => g.weight_kg,
+        Err(Error::NotFound) => None,
+        Err(e) => return Err(e),
+    };
+    if let Some(w) = weight {
         answers.weight_kg = w;
     }
     estimate(&answers, today)?;

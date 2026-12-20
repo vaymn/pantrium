@@ -13,17 +13,20 @@
 //!
 //! # Dependencies
 //! Three kinds of functions:
-//! - **storage**, one table family each. They never read another entity's tables, except in
-//!   the documented transactional composites: eating a dish logs a meal, deleting a dish meal
-//!   gives the portions back, cooking a recipe creates a dish, recipe lines copy a food;
+//! - **storage**, one table family each, which reads only its own tables, except in documented
+//!   transactional composites: eating a dish logs a meal, deleting a dish meal gives the portions
+//!   back, cooking a recipe creates a dish, recipe lines copy a food;
 //! - **pure rules**, no database (`goals::bonus`, `profile::estimate`, `weights::trend`,
 //!   `goals::expenditure::observe`, `goals::recompute`), unit-tested next to them;
 //! - **use cases**, which compose them: `goals::update`, `profile::{apply, save_answers}`,
 //!   `goals::expenditure::load`, `goals::auto`, `summary::{day, range}`.
 //!
-//! Only `goals` writes the goals (`goals::store` holds the only SQL on that table). The one call
-//! back up is the trigger of the automatic adjustment: `weights::log` and `measurements::log`
-//! call `goals::auto::after_write` once their write is committed.
+//! The goals row is everyone's business, so its SQL lives in one place, `goals::store`, called
+//! by: `goals` itself, `profile` (answers and goals saved together), `weights` (the trend weight,
+//! in the weigh-in's transaction), `auth::signup` and `users::ensure_user` (the row of a new
+//! account). Deciding the goals stays in `goals`. Calls that go back up: `summary::day` runs
+//! `goals::auto` (which reads `summary::range` and the profile), and `weights::log` /
+//! `measurements::log` call `goals::auto::after_write` once their write is committed.
 
 pub mod activities;
 pub mod admin;

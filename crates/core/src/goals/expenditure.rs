@@ -31,6 +31,7 @@ pub const MIN_WEIGH_INS: usize = 4;
 pub const MIN_LOGGED_SHARE: f64 = 0.7;
 /// Gap (kcal/day) between observed and estimated beyond which an adjustment is proposed.
 pub const PROPOSE_GAP_KCAL: f64 = 100.0;
+
 /// A new personal adjustment proposed from the observed expenditure, with the goals it gives.
 #[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
 pub struct Proposal {
@@ -81,7 +82,7 @@ pub struct Expenditure {
     pub update: Option<GoalUpdate>,
 }
 
-/// What the observed expenditure is computed from, loaded by [`super::expenditure`].
+/// What the observed expenditure is computed from, loaded by [`load`].
 pub struct Observation<'a> {
     /// Weigh-ins of the window, sorted by day.
     pub weigh_ins: &'a [Weight],
