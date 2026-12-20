@@ -1,7 +1,7 @@
 //! Goals applied automatically from the trends (#194).
 
 use chrono::{Duration, NaiveDate};
-use pantrium_core::{goals, profile, users, weights, Error};
+use pantrium_core::{goals, profile, summary, users, weights, Error};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -246,11 +246,11 @@ async fn seen_and_day_summary(pool: PgPool) {
     turn_on(&pool, u).await;
     let today = d(TODAY);
     // Reading the day applies it and tells it.
-    let s = goals::auto::day(&pool, u, today, today).await.unwrap();
+    let s = summary::day(&pool, u, today, today).await.unwrap();
     let a = s.goals_adjusted.expect("told");
     assert_eq!(s.base_goals.kcal, a.goals_after.0.kcal);
     goals::auto::seen(&pool, u, a.id).await.unwrap();
-    assert!(goals::auto::day(&pool, u, today, today)
+    assert!(summary::day(&pool, u, today, today)
         .await
         .unwrap()
         .goals_adjusted

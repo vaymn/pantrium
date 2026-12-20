@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::activities::{self, Activity};
 use crate::error::{invalid, Result};
-use crate::goals::{self, Bonus, Goals};
+use crate::goals::{self, auto, Bonus, Goals};
 use crate::meals::{self, Meal};
 use crate::model::{Macros, Slot};
 
@@ -27,8 +27,8 @@ pub struct DaySummary {
     pub meals: Vec<Meal>,
     pub activities: Vec<Activity>,
     /// Goals adjusted automatically lately (#194), not yet acknowledged: tell the user (they can
-    /// undo it in the app). Only filled by [`crate::goals::auto::day`].
-    pub goals_adjusted: Option<crate::goals::auto::Adjustment>,
+    /// undo it in the app).
+    pub goals_adjusted: Option<auto::Adjustment>,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,7 +53,16 @@ pub fn split(t: Macros) -> Option<Split> {
     })
 }
 
-pub async fn day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<DaySummary> {
+/// The day as the app and the agent read it: the automatic adjustment (#194) runs first, then
+/// the latest one not acknowledged yet is told in `goals_adjusted`.
+pub async fn day(
+    pool: &PgPool,
+    user: Uuid,
+    day: NaiveDate,
+    today: NaiveDate,
+) -> Result<DaySummary> {
+    auto::run(pool, user, today).await?;
+    let goals_adjusted = auto::pending(pool, user, today).await?;
     let meals = meals::list_day(pool, user, day).await?;
     let activities = activities::list_day(pool, user, day).await?;
     let base_goals = goals::get(pool, user).await?;
@@ -84,7 +93,7 @@ pub async fn day(pool: &PgPool, user: Uuid, day: NaiveDate) -> Result<DaySummary
         slots,
         meals,
         activities,
-        goals_adjusted: None,
+        goals_adjusted,
     })
 }
 

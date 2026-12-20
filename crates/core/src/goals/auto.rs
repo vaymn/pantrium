@@ -5,8 +5,9 @@
 //!   the personal adjustment proposed by the observed expenditure is **never** applied by itself
 //!   (when there is one, there is no update);
 //! - at most once every 7 days, counted from the last adjustment or from its undoing;
-//! - run when the day is read (app day view, MCP `day_summary`) and after a weigh-in or a body
-//!   fat reading, once it is committed and best-effort ([`after_write`]): no background task.
+//! - run when the day is read ([`crate::summary::day`]: app day view, MCP `day_summary`) and
+//!   after a weigh-in or a body fat reading, once it is committed and best-effort
+//!   ([`after_write`]): no background task.
 //!   The goals row is locked (`FOR UPDATE`) and the 7-day rule checked again under the lock, so
 //!   two reads at once apply it once;
 //! - each adjustment is logged with the goals and answers before, shown to the user until seen,
@@ -114,20 +115,6 @@ async fn too_soon(db: impl sqlx::PgExecutor<'_>, user: Uuid, today: NaiveDate) -
     .fetch_one(db)
     .await?;
     Ok(last.is_some_and(|d| (today - d).num_days() < EVERY_DAYS))
-}
-
-/// The day's summary as the app and the agent read it: runs the automatic adjustment first,
-/// then tells the latest one not acknowledged yet.
-pub async fn day(
-    pool: &PgPool,
-    user: Uuid,
-    day: NaiveDate,
-    today: NaiveDate,
-) -> Result<crate::summary::DaySummary> {
-    run(pool, user, today).await?;
-    let mut s = crate::summary::day(pool, user, day).await?;
-    s.goals_adjusted = pending(pool, user, today).await?;
-    Ok(s)
 }
 
 /// After a weigh-in or a body fat reading, already committed: a failure here is logged, never
