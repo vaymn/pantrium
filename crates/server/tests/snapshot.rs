@@ -664,7 +664,7 @@ async fn api_snapshot(pool: PgPool) {
             .lines()
             .zip(want.lines())
             .position(|(g, w)| g != w)
-            .map_or(got.lines().count().min(want.lines().count()), |n| n)
+            .unwrap_or(got.lines().count().min(want.lines().count()))
             + 1;
         panic!(
             "API responses changed from line {line}: compare {new} with api_snapshot.json; \
