@@ -160,11 +160,7 @@ async fn latest_trend(conn: &mut PgConnection, user: Uuid) -> Result<Option<Weig
 
 async fn sync_goal_weight(conn: &mut PgConnection, user: Uuid) -> Result<()> {
     if let Some(t) = latest_trend(&mut *conn, user).await? {
-        sqlx::query("UPDATE goals SET weight_kg = $2 WHERE user_id = $1")
-            .bind(user)
-            .bind(t.trend)
-            .execute(&mut *conn)
-            .await?;
+        goals::store::set_weight(&mut *conn, user, Some(t.trend)).await?;
     }
     Ok(())
 }

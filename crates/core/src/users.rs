@@ -16,10 +16,7 @@ pub async fn ensure_user(pool: &PgPool, email: &str) -> Result<Uuid> {
     .bind(email)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("INSERT INTO goals (user_id) VALUES ($1) ON CONFLICT DO NOTHING")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    crate::goals::store::create(&mut *tx, id).await?;
     tx.commit().await?;
     Ok(id)
 }

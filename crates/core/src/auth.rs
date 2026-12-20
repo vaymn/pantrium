@@ -298,10 +298,7 @@ pub async fn signup(pool: &PgPool, a: &ValidAccount) -> Result<Session> {
             "Un compte existe déjà avec cette adresse.".into(),
         ));
     };
-    sqlx::query("INSERT INTO goals (user_id) VALUES ($1)")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    crate::goals::store::create(&mut *tx, id).await?;
     let user = User {
         id,
         email,
