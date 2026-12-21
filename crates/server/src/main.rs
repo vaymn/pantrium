@@ -63,6 +63,8 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         ["create-token", user, name] => {
+            // Trimmed and lowercased like a login, without the address check: older accounts
+            // whose login is not an address can still get a token.
             let id = pantrium_core::users::find(&pool, &user.trim().to_lowercase())
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("unknown user {user}"))?;

@@ -1,8 +1,9 @@
-use pantrium_core::own_foods::{self, NewOwnFood, Unit};
+use pantrium_core::foods::own::{self, NewOwnFood};
+use pantrium_core::foods::{ciqual, Unit};
 use pantrium_core::recipes::{
     self, CookRecipe, ItemInput, NewRecipe, RecipePatch, Step, StepInput,
 };
-use pantrium_core::{dishes, foods, users, Error};
+use pantrium_core::{dishes, users, Error};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -85,29 +86,29 @@ async fn refused<T: std::fmt::Debug>(r: pantrium_core::Result<T>, why: &str) {
 async fn own_food_rules(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
     let other = users::ensure_user(&pool, "autre").await.unwrap();
-    own_foods::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
+    own::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
         .await
         .unwrap();
     // Names are unique per user, case-insensitively, but other users may reuse them.
     assert!(matches!(
-        own_foods::create(&pool, u, food("skyr", 1.0, 0.0, 0.0, 0.0)).await,
+        own::create(&pool, u, food("skyr", 1.0, 0.0, 0.0, 0.0)).await,
         Err(Error::Conflict(_))
     ));
-    own_foods::create(&pool, other, food("Skyr", 60.0, 10.0, 4.0, 0.2))
+    own::create(&pool, other, food("Skyr", 60.0, 10.0, 4.0, 0.2))
         .await
         .unwrap();
     // Impossible values per 100 g are refused; per piece, limits are wider.
     assert!(matches!(
-        own_foods::create(&pool, u, food("Faux", 100.0, 120.0, 0.0, 0.0)).await,
+        own::create(&pool, u, food("Faux", 100.0, 120.0, 0.0, 0.0)).await,
         Err(Error::Validation(_))
     ));
     let roast = NewOwnFood {
         unit: Unit::Piece,
         ..food("Rôti", 1500.0, 120.0, 0.0, 90.0)
     };
-    own_foods::create(&pool, u, roast).await.unwrap();
+    own::create(&pool, u, roast).await.unwrap();
     assert!(matches!(
-        own_foods::create(
+        own::create(
             &pool,
             u,
             NewOwnFood {
@@ -118,54 +119,51 @@ async fn own_food_rules(pool: PgPool) {
         .await,
         Err(Error::Validation(_))
     ));
-    assert_eq!(own_foods::list(&pool, other).await.unwrap().len(), 1);
+    assert_eq!(own::list(&pool, other).await.unwrap().len(), 1);
 
     // Accents and ligatures do not make another name (#165), on create and on rename.
-    own_foods::create(&pool, u, food("Œufs bio", 140.0, 12.5, 0.5, 10.0))
+    own::create(&pool, u, food("Œufs bio", 140.0, 12.5, 0.5, 10.0))
         .await
         .unwrap();
     for dup in ["oeufs bio", "OEUFS BIO ", "Œufs bio"] {
         assert!(matches!(
-            own_foods::create(&pool, u, food(dup, 1.0, 0.0, 0.0, 0.0)).await,
+            own::create(&pool, u, food(dup, 1.0, 0.0, 0.0, 0.0)).await,
             Err(Error::Conflict(_))
         ));
     }
-    let creme = own_foods::create(&pool, u, food("Creme", 300.0, 2.0, 3.0, 30.0))
+    let creme = own::create(&pool, u, food("Creme", 300.0, 2.0, 3.0, 30.0))
         .await
         .unwrap();
-    let rename = |name: &str| own_foods::OwnFoodPatch {
+    let rename = |name: &str| own::OwnFoodPatch {
         name: Some(name.into()),
         ..Default::default()
     };
     assert!(matches!(
-        own_foods::update(&pool, u, creme.id, rename("oeufs bio")).await,
+        own::update(&pool, u, creme.id, rename("oeufs bio")).await,
         Err(Error::Conflict(_))
     ));
-    let creme = own_foods::update(&pool, u, creme.id, rename("Crème"))
+    let creme = own::update(&pool, u, creme.id, rename("Crème"))
         .await
         .unwrap();
     assert_eq!(creme.name, "Crème");
     // Concurrent creations of the same name: exactly one wins.
     let (a, b) = tokio::join!(
-        own_foods::create(&pool, u, food("Pâtes fraîches", 280.0, 11.0, 52.0, 3.0)),
-        own_foods::create(&pool, u, food("pates fraiches", 280.0, 11.0, 52.0, 3.0)),
+        own::create(&pool, u, food("Pâtes fraîches", 280.0, 11.0, 52.0, 3.0)),
+        own::create(&pool, u, food("pates fraiches", 280.0, 11.0, 52.0, 3.0)),
     );
     assert!(a.is_ok() != b.is_ok());
 
     // Search: the user's own only, every word, those starting with the query first.
-    let found = own_foods::search(&pool, u, "oeuf", 10).await.unwrap();
+    let found = own::search(&pool, u, "oeuf", 10).await.unwrap();
     assert_eq!(
         found.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
         ["Œufs bio"]
     );
-    assert!(own_foods::search(&pool, other, "oeuf", 10)
+    assert!(own::search(&pool, other, "oeuf", 10)
         .await
         .unwrap()
         .is_empty());
-    assert!(own_foods::search(&pool, u, "o", 10)
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(own::search(&pool, u, "o", 10).await.unwrap().is_empty());
 
     // A value above the limits does not block other changes; the unit changes freely, with
     // values that fit the new one.
@@ -174,24 +172,22 @@ async fn own_food_rules(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let renamed = own_foods::update(&pool, u, creme.id, rename("Crème épaisse"))
+    let renamed = own::update(&pool, u, creme.id, rename("Crème épaisse"))
         .await
         .unwrap();
     assert_eq!(renamed.kcal, 950.0);
     let to_piece = serde_json::from_str(r#"{"unit": "piece", "kcal": 17}"#).unwrap();
-    let c = own_foods::update(&pool, u, creme.id, to_piece)
-        .await
-        .unwrap();
+    let c = own::update(&pool, u, creme.id, to_piece).await.unwrap();
     assert_eq!((c.unit, c.kcal), (Unit::Piece, 17.0));
     let back = serde_json::from_str(r#"{"unit": "g"}"#).unwrap();
-    let roast = own_foods::list(&pool, u)
+    let roast = own::list(&pool, u)
         .await
         .unwrap()
         .into_iter()
         .find(|i| i.name == "Rôti")
         .unwrap();
     assert!(matches!(
-        own_foods::update(&pool, u, roast.id, back).await,
+        own::update(&pool, u, roast.id, back).await,
         Err(Error::Validation(_))
     ));
 }
@@ -323,13 +319,13 @@ async fn recipe_macros_are_computed(pool: PgPool) {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn lines_copy_their_source(pool: PgPool) {
-    foods::load(&pool, DATA).await.unwrap();
+    ciqual::load(&pool, DATA).await.unwrap();
     let u = users::ensure_user(&pool, "moi").await.unwrap();
     let other = users::ensure_user(&pool, "autre").await.unwrap();
-    let skyr = own_foods::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
+    let skyr = own::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
         .await
         .unwrap();
-    let theirs = own_foods::create(&pool, other, food("Secret", 1.0, 0.0, 0.0, 0.0))
+    let theirs = own::create(&pool, other, food("Secret", 1.0, 0.0, 0.0, 0.0))
         .await
         .unwrap();
     let from_food = |id, q, piece: Option<f64>| ItemInput {
@@ -427,7 +423,7 @@ async fn lines_copy_their_source(pool: PgPool) {
     }
 
     // Changing or deleting the sources changes nothing in the recipe.
-    own_foods::update(
+    own::update(
         &pool,
         u,
         skyr.id,
@@ -544,7 +540,7 @@ async fn lines_copy_their_source(pool: PgPool) {
     .await;
 
     // An own food whose unit changed cannot be refreshed into a line counted otherwise.
-    own_foods::update(
+    own::update(
         &pool,
         u,
         skyr.id,
@@ -559,7 +555,7 @@ async fn lines_copy_their_source(pool: PgPool) {
     .await;
 
     // Deleting the sources: the lines keep their values and lose the link.
-    own_foods::delete(&pool, u, skyr.id).await.unwrap();
+    own::delete(&pool, u, skyr.id).await.unwrap();
     sqlx::query("DELETE FROM foods WHERE id = 1")
         .execute(&pool)
         .await
@@ -684,7 +680,7 @@ async fn default_portions_round_to_half(pool: PgPool) {
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn deleting_a_user_cascades_through_recipes(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
-    let skyr = own_foods::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
+    let skyr = own::create(&pool, u, food("Skyr", 60.0, 10.0, 4.0, 0.2))
         .await
         .unwrap();
     let mut r = recipe(
@@ -1342,9 +1338,9 @@ async fn migration_converts_piece_weights(pool: PgPool) {
     assert_eq!((r.items[1].unit, r.items[1].quantity), (Unit::G, 200.0));
     assert_eq!(r.steps[0].items[0].quantity, Some(0.5));
     // Since 0015 both are own foods (typed, not from the reference table), copied into the lines.
-    let o = own_foods::get(&pool, u, onion).await.unwrap();
+    let o = own::get(&pool, u, onion).await.unwrap();
     assert_eq!((o.unit, o.kcal, o.protein), (Unit::Piece, 44.0, 11.0));
-    let rr = own_foods::get(&pool, u, rice).await.unwrap();
+    let rr = own::get(&pool, u, rice).await.unwrap();
     assert_eq!((rr.unit, rr.kcal), (Unit::G, 350.0));
     assert_eq!(r.items[0].own_food.as_ref().map(|f| f.id), Some(onion));
     assert_eq!(r.items[0].per_unit.kcal, 44.0);
@@ -1473,14 +1469,14 @@ async fn migration_copies_ingredients_into_lines(pool: PgPool) {
         (s1.id, None)
     );
     // Only the typed ingredient is left, as an own food.
-    let left: Vec<Uuid> = own_foods::list(&pool, u)
+    let left: Vec<Uuid> = own::list(&pool, u)
         .await
         .unwrap()
         .into_iter()
         .map(|f| f.id)
         .collect();
     assert_eq!(left, [skyr]);
-    assert!(own_foods::get(&pool, u, unused).await.is_err());
+    assert!(own::get(&pool, u, unused).await.is_err());
     // The refreshed egg still copies the reference food per piece.
     let r = recipes::refresh_item(&pool, u, recipe, e.id).await.unwrap();
     assert_eq!(r.items[0].per_unit.kcal, 70.0);

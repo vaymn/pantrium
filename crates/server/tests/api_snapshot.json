@@ -1,0 +1,2380 @@
+[
+  {
+    "body": {
+      "email": "a@exemple.fr",
+      "first_name": null,
+      "id": "<id1>",
+      "is_admin": false,
+      "last_name": null,
+      "must_change_password": false
+    },
+    "name": "me",
+    "status": 200
+  },
+  {
+    "body": {
+      "answers": null,
+      "dismissed": false
+    },
+    "name": "profile (empty)",
+    "status": 200
+  },
+  {
+    "body": {
+      "body_fat_trend": null,
+      "expected": null,
+      "from": null,
+      "gap": null,
+      "intake": null,
+      "logged_days": 0,
+      "missing": "Pèse-toi régulièrement : il faut au moins 14 jours entre la première et la dernière pesée.",
+      "observed": null,
+      "profile_weight_kg": null,
+      "proposal": null,
+      "ready": false,
+      "slope_kg_week": null,
+      "span_days": 0,
+      "sport": 0.0,
+      "to": null,
+      "trend_kg": null,
+      "update": null,
+      "weigh_ins": 0
+    },
+    "name": "expenditure (empty)",
+    "status": 200
+  },
+  {
+    "body": {
+      "adjust_pct": 0,
+      "age": 35,
+      "aim": "maintain",
+      "bmi": 25.2,
+      "bmr": 1743.0,
+      "bmr_cunningham": null,
+      "bmr_mifflin": 1743.0,
+      "body_fat_pct": 22.1,
+      "carbs": 325.0,
+      "fat": 80.0,
+      "floor_applied": false,
+      "kcal": 2450.0,
+      "maintenance": 2440.0,
+      "pace_kg_week": 0.01,
+      "pal": 1.4,
+      "protein": 110.0,
+      "reference_weight_kg": 80.0,
+      "sport_in_goal": false,
+      "sport_kcal": 0.0,
+      "warnings": []
+    },
+    "name": "estimate",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": false,
+      "carbs": 325.0,
+      "fat": 80.0,
+      "kcal": 2450.0,
+      "protein": 110.0,
+      "sport_in_goal": false,
+      "weight_kg": 80.0
+    },
+    "name": "apply",
+    "status": 200
+  },
+  {
+    "body": {
+      "day": "D",
+      "kg": 78.6,
+      "note": null
+    },
+    "name": "log weight",
+    "status": 200
+  },
+  {
+    "body": {
+      "carbs": 350.0,
+      "created_at": "<ts>",
+      "day": "D",
+      "description": "",
+      "dish_id": null,
+      "fat": 100.0,
+      "id": "<id32>",
+      "kcal": 3000.0,
+      "name": "Repas",
+      "note": null,
+      "portions": null,
+      "protein": 150.0,
+      "slot": "lunch"
+    },
+    "name": "log meal",
+    "status": 201
+  },
+  {
+    "body": {
+      "answers": {
+        "adjust_pct": 0,
+        "aim": "maintain",
+        "birth_year": "Y-35",
+        "body": "unknown",
+        "body_fat_pct": null,
+        "conditions": [],
+        "height_cm": 178.0,
+        "logs_sport": true,
+        "pace_kg_week": 0.0,
+        "sex": "male",
+        "sports": [],
+        "walking": "medium",
+        "weight_kg": 80.0,
+        "work": "seated"
+      },
+      "dismissed": false
+    },
+    "name": "profile",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": false,
+      "carbs": 325.0,
+      "fat": 80.0,
+      "kcal": 2450.0,
+      "protein": 110.0,
+      "sport_in_goal": false,
+      "weight_kg": 78.8
+    },
+    "name": "goals",
+    "status": 200
+  },
+  {
+    "body": {
+      "body_fat_trend": null,
+      "expected": 2580.0,
+      "from": "D-20",
+      "gap": 970.0,
+      "intake": 3000.0,
+      "logged_days": 21,
+      "missing": null,
+      "observed": 3550.0,
+      "profile_weight_kg": 80.0,
+      "proposal": {
+        "adjust_pct": 5,
+        "answers": {
+          "adjust_pct": 5,
+          "aim": "maintain",
+          "birth_year": "Y-35",
+          "body": "unknown",
+          "body_fat_pct": null,
+          "conditions": [],
+          "height_cm": 178.0,
+          "logs_sport": true,
+          "pace_kg_week": 0.0,
+          "sex": "male",
+          "sports": [],
+          "walking": "medium",
+          "weight_kg": 78.8,
+          "work": "seated"
+        },
+        "estimate": {
+          "adjust_pct": 5,
+          "age": 35,
+          "aim": "maintain",
+          "bmi": 24.9,
+          "bmr": 1731.0,
+          "bmr_cunningham": null,
+          "bmr_mifflin": 1731.0,
+          "body_fat_pct": 21.7,
+          "carbs": 335.0,
+          "fat": 85.0,
+          "floor_applied": false,
+          "kcal": 2550.0,
+          "maintenance": 2544.0,
+          "pace_kg_week": 0.01,
+          "pal": 1.4,
+          "protein": 110.0,
+          "reference_weight_kg": 78.8,
+          "sport_in_goal": false,
+          "sport_kcal": 0.0,
+          "warnings": []
+        }
+      },
+      "ready": true,
+      "slope_kg_week": -0.5,
+      "span_days": 20,
+      "sport": 157.0,
+      "to": "D",
+      "trend_kg": 78.8,
+      "update": null,
+      "weigh_ins": 21
+    },
+    "name": "expenditure (proposal)",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "day": "D-9",
+        "kg": 79.2,
+        "note": null,
+        "trend": 79.4
+      },
+      {
+        "day": "D-8",
+        "kg": 79.1,
+        "note": null,
+        "trend": 79.4
+      },
+      {
+        "day": "D-7",
+        "kg": 79.1,
+        "note": null,
+        "trend": 79.3
+      },
+      {
+        "day": "D-6",
+        "kg": 79.0,
+        "note": null,
+        "trend": 79.2
+      },
+      {
+        "day": "D-5",
+        "kg": 78.9,
+        "note": null,
+        "trend": 79.1
+      },
+      {
+        "day": "D-4",
+        "kg": 78.9,
+        "note": null,
+        "trend": 79.1
+      },
+      {
+        "day": "D-3",
+        "kg": 78.8,
+        "note": null,
+        "trend": 79.0
+      },
+      {
+        "day": "D-2",
+        "kg": 78.7,
+        "note": null,
+        "trend": 78.9
+      },
+      {
+        "day": "D-1",
+        "kg": 78.6,
+        "note": null,
+        "trend": 78.9
+      },
+      {
+        "day": "D",
+        "kg": 78.6,
+        "note": null,
+        "trend": 78.8
+      }
+    ],
+    "name": "weights",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "activity_count": 1,
+        "burned": 300.0,
+        "carbs": 350.0,
+        "day": "D-6",
+        "fat": 100.0,
+        "goal_carbs": 355.0,
+        "goal_fat": 83.0,
+        "goal_kcal": 2600.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 0,
+        "burned": 0.0,
+        "carbs": 350.0,
+        "day": "D-5",
+        "fat": 100.0,
+        "goal_carbs": 325.0,
+        "goal_fat": 80.0,
+        "goal_kcal": 2450.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 1,
+        "burned": 300.0,
+        "carbs": 350.0,
+        "day": "D-4",
+        "fat": 100.0,
+        "goal_carbs": 355.0,
+        "goal_fat": 83.0,
+        "goal_kcal": 2600.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 0,
+        "burned": 0.0,
+        "carbs": 350.0,
+        "day": "D-3",
+        "fat": 100.0,
+        "goal_carbs": 325.0,
+        "goal_fat": 80.0,
+        "goal_kcal": 2450.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 1,
+        "burned": 300.0,
+        "carbs": 350.0,
+        "day": "D-2",
+        "fat": 100.0,
+        "goal_carbs": 355.0,
+        "goal_fat": 83.0,
+        "goal_kcal": 2600.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 0,
+        "burned": 0.0,
+        "carbs": 350.0,
+        "day": "D-1",
+        "fat": 100.0,
+        "goal_carbs": 325.0,
+        "goal_fat": 80.0,
+        "goal_kcal": 2450.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      },
+      {
+        "activity_count": 1,
+        "burned": 300.0,
+        "carbs": 350.0,
+        "day": "D",
+        "fat": 100.0,
+        "goal_carbs": 355.0,
+        "goal_fat": 83.0,
+        "goal_kcal": 2600.0,
+        "goal_protein": 110.0,
+        "kcal": 3000.0,
+        "protein": 150.0
+      }
+    ],
+    "name": "range",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "carbs": 350.0,
+        "created_at": "<ts>",
+        "day": "D",
+        "description": "",
+        "dish_id": null,
+        "fat": 100.0,
+        "id": "<id32>",
+        "kcal": 3000.0,
+        "name": "Repas",
+        "note": null,
+        "portions": null,
+        "protein": 150.0,
+        "slot": "lunch"
+      }
+    ],
+    "name": "meals",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "created_at": "<ts>",
+        "day": "D",
+        "id": "<id33>",
+        "kcal": 300.0,
+        "minutes": 40.0,
+        "name": "Vélo",
+        "note": "estimé"
+      }
+    ],
+    "name": "activities",
+    "status": 200
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 60.0,
+      "created_at": "<ts>",
+      "default_slot": "dinner",
+      "description": "",
+      "fat": 20.0,
+      "id": "<id34>",
+      "kcal": 600.0,
+      "kind": "batch",
+      "last_used_at": null,
+      "name": "Chili",
+      "portions": 6.0,
+      "portions_left": 6.0,
+      "protein": 40.0,
+      "recipe_id": null
+    },
+    "name": "create dish",
+    "status": 201
+  },
+  {
+    "body": {
+      "dish": {
+        "available": true,
+        "carbs": 60.0,
+        "created_at": "<ts>",
+        "default_slot": "dinner",
+        "description": "",
+        "fat": 20.0,
+        "id": "<id34>",
+        "kcal": 600.0,
+        "kind": "batch",
+        "last_used_at": "<ts>",
+        "name": "Chili",
+        "portions": 6.0,
+        "portions_left": 4.5,
+        "protein": 40.0,
+        "recipe_id": null
+      },
+      "meal": {
+        "carbs": 90.0,
+        "created_at": "<ts>",
+        "day": "D",
+        "description": "",
+        "dish_id": "<id34>",
+        "fat": 30.0,
+        "id": "<id35>",
+        "kcal": 900.0,
+        "name": "Chili",
+        "note": null,
+        "portions": 1.5,
+        "protein": 60.0,
+        "slot": "dinner"
+      }
+    },
+    "name": "eat dish",
+    "status": 201
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 60.0,
+      "created_at": "<ts>",
+      "default_slot": "dinner",
+      "description": "",
+      "fat": 20.0,
+      "id": "<id34>",
+      "kcal": 600.0,
+      "kind": "batch",
+      "last_used_at": "<ts>",
+      "name": "Chili",
+      "portions": 6.0,
+      "portions_left": 4.0,
+      "protein": 40.0,
+      "recipe_id": null
+    },
+    "name": "stock",
+    "status": 200
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 15.0,
+      "created_at": "<ts>",
+      "default_slot": "snack",
+      "description": "",
+      "fat": 3.0,
+      "id": "<id36>",
+      "kcal": 120.0,
+      "kind": "recurring",
+      "last_used_at": null,
+      "name": "Yaourt",
+      "portions": null,
+      "portions_left": null,
+      "protein": 10.0,
+      "recipe_id": null
+    },
+    "name": "create recurring",
+    "status": 201
+  },
+  {
+    "body": [
+      {
+        "available": true,
+        "carbs": 15.0,
+        "created_at": "<ts>",
+        "default_slot": "snack",
+        "description": "",
+        "fat": 3.0,
+        "id": "<id36>",
+        "kcal": 120.0,
+        "kind": "recurring",
+        "last_used_at": null,
+        "name": "Yaourt",
+        "portions": null,
+        "portions_left": null,
+        "protein": 10.0,
+        "recipe_id": null
+      },
+      {
+        "available": true,
+        "carbs": 60.0,
+        "created_at": "<ts>",
+        "default_slot": "dinner",
+        "description": "",
+        "fat": 20.0,
+        "id": "<id34>",
+        "kcal": 600.0,
+        "kind": "batch",
+        "last_used_at": "<ts>",
+        "name": "Chili",
+        "portions": 6.0,
+        "portions_left": 4.0,
+        "protein": 40.0,
+        "recipe_id": null
+      }
+    ],
+    "name": "dishes",
+    "status": 200
+  },
+  {
+    "body": {
+      "activities": [
+        {
+          "created_at": "<ts>",
+          "day": "D",
+          "id": "<id33>",
+          "kcal": 300.0,
+          "minutes": 40.0,
+          "name": "Vélo",
+          "note": "estimé"
+        }
+      ],
+      "base_goals": {
+        "auto_adjust": false,
+        "carbs": 325.0,
+        "fat": 80.0,
+        "kcal": 2450.0,
+        "protein": 110.0,
+        "sport_in_goal": false,
+        "weight_kg": 78.8
+      },
+      "bonus": {
+        "burned": 300.0,
+        "carbs": 30.0,
+        "fat": 3.0,
+        "kcal": 150.0
+      },
+      "day": "D",
+      "goals": {
+        "carbs": 355.0,
+        "fat": 83.0,
+        "kcal": 2600.0,
+        "protein": 110.0
+      },
+      "goals_adjusted": null,
+      "meals": [
+        {
+          "carbs": 350.0,
+          "created_at": "<ts>",
+          "day": "D",
+          "description": "",
+          "dish_id": null,
+          "fat": 100.0,
+          "id": "<id32>",
+          "kcal": 3000.0,
+          "name": "Repas",
+          "note": null,
+          "portions": null,
+          "protein": 150.0,
+          "slot": "lunch"
+        },
+        {
+          "carbs": 90.0,
+          "created_at": "<ts>",
+          "day": "D",
+          "description": "",
+          "dish_id": "<id34>",
+          "fat": 30.0,
+          "id": "<id35>",
+          "kcal": 900.0,
+          "name": "Chili",
+          "note": null,
+          "portions": 1.5,
+          "protein": 60.0,
+          "slot": "dinner"
+        }
+      ],
+      "remaining_kcal": -1300.0,
+      "slots": [
+        {
+          "kcal": 3000.0,
+          "slot": "lunch"
+        },
+        {
+          "kcal": 900.0,
+          "slot": "dinner"
+        }
+      ],
+      "split_pct": {
+        "carbs": 47.0,
+        "fat": 31.0,
+        "protein": 22.0
+      },
+      "totals": {
+        "carbs": 440.0,
+        "fat": 130.0,
+        "kcal": 3900.0,
+        "protein": 210.0
+      }
+    },
+    "name": "day",
+    "status": 200
+  },
+  {
+    "body": {
+      "error": "name must not be empty"
+    },
+    "name": "422",
+    "status": 422
+  },
+  {
+    "body": {
+      "carbs": 0.0,
+      "created_at": "<ts>",
+      "fat": 1.0,
+      "id": "<id37>",
+      "kcal": 14.0,
+      "name": "Œufs de caille",
+      "protein": 1.2,
+      "unit": "piece"
+    },
+    "name": "create own food",
+    "status": 201
+  },
+  {
+    "body": [
+      {
+        "carbs": 0.0,
+        "created_at": "<ts>",
+        "fat": 1.0,
+        "id": "<id37>",
+        "kcal": 14.0,
+        "name": "Œufs de caille",
+        "protein": 1.2,
+        "unit": "piece"
+      }
+    ],
+    "name": "own foods",
+    "status": 200
+  },
+  {
+    "body": {
+      "foods": [
+        {
+          "carbs": 0.5,
+          "fat": 10.0,
+          "group": "oeufs",
+          "id": 1,
+          "incomplete": false,
+          "kcal": 140.0,
+          "name": "Œuf, cru",
+          "protein": 12.5
+        }
+      ],
+      "own": [
+        {
+          "carbs": 0.0,
+          "created_at": "<ts>",
+          "fat": 1.0,
+          "id": "<id37>",
+          "kcal": 14.0,
+          "name": "Œufs de caille",
+          "protein": 1.2,
+          "unit": "piece"
+        }
+      ],
+      "source": "Test"
+    },
+    "name": "food search",
+    "status": 200
+  },
+  {
+    "body": {
+      "carbs": 11.6,
+      "fat": 0.2,
+      "group": "fruits",
+      "id": 2,
+      "incomplete": false,
+      "kcal": 53.0,
+      "name": "Pomme, crue",
+      "protein": 0.3
+    },
+    "name": "food",
+    "status": 200
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "Rapide",
+      "id": "<id38>",
+      "items": [
+        {
+          "edited": false,
+          "food": {
+            "id": 1,
+            "name": "Œuf, cru"
+          },
+          "id": "<id39>",
+          "macros": {
+            "carbs": 1.0,
+            "fat": 20.0,
+            "kcal": 280.0,
+            "protein": 25.0
+          },
+          "name": "Œuf, cru",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.25,
+            "fat": 5.0,
+            "kcal": 70.0,
+            "protein": 6.25
+          },
+          "piece_grams": 50.0,
+          "quantity": 4.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": {
+            "id": 2,
+            "name": "Pomme, crue"
+          },
+          "id": "<id40>",
+          "macros": {
+            "carbs": 17.4,
+            "fat": 0.3,
+            "kcal": 80.0,
+            "protein": 0.5
+          },
+          "name": "Pomme, crue",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 11.6,
+            "fat": 0.2,
+            "kcal": 53.0,
+            "protein": 0.3
+          },
+          "piece_grams": null,
+          "quantity": 150.0,
+          "unit": "g"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id41>",
+          "macros": {
+            "carbs": 0.0,
+            "fat": 6.0,
+            "kcal": 84.0,
+            "protein": 7.2
+          },
+          "name": "Œufs de caille",
+          "own_food": {
+            "id": "<id37>",
+            "name": "Œufs de caille"
+          },
+          "per_unit": {
+            "carbs": 0.0,
+            "fat": 1.0,
+            "kcal": 14.0,
+            "protein": 1.2
+          },
+          "piece_grams": null,
+          "quantity": 6.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id42>",
+          "macros": {
+            "carbs": 0.1,
+            "fat": 8.2,
+            "kcal": 74.0,
+            "protein": 0.1
+          },
+          "name": "Beurre",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.6,
+            "fat": 82.0,
+            "kcal": 740.0,
+            "protein": 0.7
+          },
+          "piece_grams": null,
+          "quantity": 10.0,
+          "unit": "g"
+        }
+      ],
+      "name": "Omelette aux pommes",
+      "per_portion": {
+        "carbs": 9.2,
+        "fat": 17.3,
+        "kcal": 259.0,
+        "protein": 16.4
+      },
+      "portions": 2.0,
+      "steps": [
+        {
+          "items": [
+            {
+              "item_id": "<id39>",
+              "name": "Œuf, cru",
+              "quantity": null,
+              "unit": "piece"
+            },
+            {
+              "item_id": "<id41>",
+              "name": "Œufs de caille",
+              "quantity": null,
+              "unit": "piece"
+            }
+          ],
+          "text": "Battre les œufs"
+        },
+        {
+          "items": [
+            {
+              "item_id": "<id40>",
+              "name": "Pomme, crue",
+              "quantity": 100.0,
+              "unit": "g"
+            },
+            {
+              "item_id": "<id42>",
+              "name": "Beurre",
+              "quantity": null,
+              "unit": "g"
+            }
+          ],
+          "text": "Cuire au beurre avec les pommes"
+        }
+      ],
+      "total": {
+        "carbs": 18.5,
+        "fat": 34.5,
+        "kcal": 518.0,
+        "protein": 32.7
+      }
+    },
+    "name": "create recipe",
+    "status": 201
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "Rapide",
+      "id": "<id38>",
+      "items": [
+        {
+          "edited": false,
+          "food": {
+            "id": 1,
+            "name": "Œuf, cru"
+          },
+          "id": "<id39>",
+          "macros": {
+            "carbs": 1.0,
+            "fat": 20.0,
+            "kcal": 280.0,
+            "protein": 25.0
+          },
+          "name": "Œuf, cru",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.25,
+            "fat": 5.0,
+            "kcal": 70.0,
+            "protein": 6.25
+          },
+          "piece_grams": 50.0,
+          "quantity": 4.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": {
+            "id": 2,
+            "name": "Pomme, crue"
+          },
+          "id": "<id40>",
+          "macros": {
+            "carbs": 17.4,
+            "fat": 0.3,
+            "kcal": 80.0,
+            "protein": 0.5
+          },
+          "name": "Pomme, crue",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 11.6,
+            "fat": 0.2,
+            "kcal": 53.0,
+            "protein": 0.3
+          },
+          "piece_grams": null,
+          "quantity": 150.0,
+          "unit": "g"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id41>",
+          "macros": {
+            "carbs": 0.0,
+            "fat": 6.0,
+            "kcal": 84.0,
+            "protein": 7.2
+          },
+          "name": "Œufs de caille",
+          "own_food": {
+            "id": "<id37>",
+            "name": "Œufs de caille"
+          },
+          "per_unit": {
+            "carbs": 0.0,
+            "fat": 1.0,
+            "kcal": 14.0,
+            "protein": 1.2
+          },
+          "piece_grams": null,
+          "quantity": 6.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id42>",
+          "macros": {
+            "carbs": 0.1,
+            "fat": 8.2,
+            "kcal": 74.0,
+            "protein": 0.1
+          },
+          "name": "Beurre",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.6,
+            "fat": 82.0,
+            "kcal": 740.0,
+            "protein": 0.7
+          },
+          "piece_grams": null,
+          "quantity": 10.0,
+          "unit": "g"
+        }
+      ],
+      "name": "Omelette aux pommes",
+      "per_portion": {
+        "carbs": 9.2,
+        "fat": 17.3,
+        "kcal": 259.0,
+        "protein": 16.4
+      },
+      "portions": 2.0,
+      "steps": [
+        {
+          "items": [
+            {
+              "item_id": "<id39>",
+              "name": "Œuf, cru",
+              "quantity": null,
+              "unit": "piece"
+            },
+            {
+              "item_id": "<id41>",
+              "name": "Œufs de caille",
+              "quantity": null,
+              "unit": "piece"
+            }
+          ],
+          "text": "Battre les œufs"
+        },
+        {
+          "items": [
+            {
+              "item_id": "<id40>",
+              "name": "Pomme, crue",
+              "quantity": 100.0,
+              "unit": "g"
+            },
+            {
+              "item_id": "<id42>",
+              "name": "Beurre",
+              "quantity": null,
+              "unit": "g"
+            }
+          ],
+          "text": "Cuire au beurre avec les pommes"
+        }
+      ],
+      "total": {
+        "carbs": 18.5,
+        "fat": 34.5,
+        "kcal": 518.0,
+        "protein": 32.7
+      }
+    },
+    "name": "recipe",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "created_at": "<ts>",
+        "default_slot": "breakfast",
+        "description": "Rapide",
+        "id": "<id38>",
+        "items": [
+          {
+            "edited": false,
+            "food": {
+              "id": 1,
+              "name": "Œuf, cru"
+            },
+            "id": "<id39>",
+            "macros": {
+              "carbs": 1.0,
+              "fat": 20.0,
+              "kcal": 280.0,
+              "protein": 25.0
+            },
+            "name": "Œuf, cru",
+            "own_food": null,
+            "per_unit": {
+              "carbs": 0.25,
+              "fat": 5.0,
+              "kcal": 70.0,
+              "protein": 6.25
+            },
+            "piece_grams": 50.0,
+            "quantity": 4.0,
+            "unit": "piece"
+          },
+          {
+            "edited": false,
+            "food": {
+              "id": 2,
+              "name": "Pomme, crue"
+            },
+            "id": "<id40>",
+            "macros": {
+              "carbs": 17.4,
+              "fat": 0.3,
+              "kcal": 80.0,
+              "protein": 0.5
+            },
+            "name": "Pomme, crue",
+            "own_food": null,
+            "per_unit": {
+              "carbs": 11.6,
+              "fat": 0.2,
+              "kcal": 53.0,
+              "protein": 0.3
+            },
+            "piece_grams": null,
+            "quantity": 150.0,
+            "unit": "g"
+          },
+          {
+            "edited": false,
+            "food": null,
+            "id": "<id41>",
+            "macros": {
+              "carbs": 0.0,
+              "fat": 6.0,
+              "kcal": 84.0,
+              "protein": 7.2
+            },
+            "name": "Œufs de caille",
+            "own_food": {
+              "id": "<id37>",
+              "name": "Œufs de caille"
+            },
+            "per_unit": {
+              "carbs": 0.0,
+              "fat": 1.0,
+              "kcal": 14.0,
+              "protein": 1.2
+            },
+            "piece_grams": null,
+            "quantity": 6.0,
+            "unit": "piece"
+          },
+          {
+            "edited": false,
+            "food": null,
+            "id": "<id42>",
+            "macros": {
+              "carbs": 0.1,
+              "fat": 8.2,
+              "kcal": 74.0,
+              "protein": 0.1
+            },
+            "name": "Beurre",
+            "own_food": null,
+            "per_unit": {
+              "carbs": 0.6,
+              "fat": 82.0,
+              "kcal": 740.0,
+              "protein": 0.7
+            },
+            "piece_grams": null,
+            "quantity": 10.0,
+            "unit": "g"
+          }
+        ],
+        "name": "Omelette aux pommes",
+        "per_portion": {
+          "carbs": 9.2,
+          "fat": 17.3,
+          "kcal": 259.0,
+          "protein": 16.4
+        },
+        "portions": 2.0,
+        "steps": [
+          {
+            "items": [
+              {
+                "item_id": "<id39>",
+                "name": "Œuf, cru",
+                "quantity": null,
+                "unit": "piece"
+              },
+              {
+                "item_id": "<id41>",
+                "name": "Œufs de caille",
+                "quantity": null,
+                "unit": "piece"
+              }
+            ],
+            "text": "Battre les œufs"
+          },
+          {
+            "items": [
+              {
+                "item_id": "<id40>",
+                "name": "Pomme, crue",
+                "quantity": 100.0,
+                "unit": "g"
+              },
+              {
+                "item_id": "<id42>",
+                "name": "Beurre",
+                "quantity": null,
+                "unit": "g"
+              }
+            ],
+            "text": "Cuire au beurre avec les pommes"
+          }
+        ],
+        "total": {
+          "carbs": 18.5,
+          "fat": 34.5,
+          "kcal": 518.0,
+          "protein": 32.7
+        }
+      }
+    ],
+    "name": "recipes",
+    "status": 200
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 9.23,
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "8 pièces Œuf, cru, 300 g Pomme, crue, 12 pièces Œufs de caille, 20 g Beurre",
+      "fat": 17.25,
+      "id": "<id43>",
+      "kcal": 258.75,
+      "kind": "batch",
+      "last_used_at": null,
+      "name": "Omelette aux pommes",
+      "portions": 4.0,
+      "portions_left": 4.0,
+      "protein": 16.36,
+      "recipe_id": "<id38>"
+    },
+    "name": "cook",
+    "status": 201
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "Rapide",
+      "id": "<id44>",
+      "items": [
+        {
+          "edited": false,
+          "food": {
+            "id": 1,
+            "name": "Œuf, cru"
+          },
+          "id": "<id45>",
+          "macros": {
+            "carbs": 1.0,
+            "fat": 20.0,
+            "kcal": 280.0,
+            "protein": 25.0
+          },
+          "name": "Œuf, cru",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.25,
+            "fat": 5.0,
+            "kcal": 70.0,
+            "protein": 6.25
+          },
+          "piece_grams": 50.0,
+          "quantity": 4.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": {
+            "id": 2,
+            "name": "Pomme, crue"
+          },
+          "id": "<id46>",
+          "macros": {
+            "carbs": 17.4,
+            "fat": 0.3,
+            "kcal": 80.0,
+            "protein": 0.5
+          },
+          "name": "Pomme, crue",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 11.6,
+            "fat": 0.2,
+            "kcal": 53.0,
+            "protein": 0.3
+          },
+          "piece_grams": null,
+          "quantity": 150.0,
+          "unit": "g"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id47>",
+          "macros": {
+            "carbs": 0.0,
+            "fat": 6.0,
+            "kcal": 84.0,
+            "protein": 7.2
+          },
+          "name": "Œufs de caille",
+          "own_food": {
+            "id": "<id37>",
+            "name": "Œufs de caille"
+          },
+          "per_unit": {
+            "carbs": 0.0,
+            "fat": 1.0,
+            "kcal": 14.0,
+            "protein": 1.2
+          },
+          "piece_grams": null,
+          "quantity": 6.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id48>",
+          "macros": {
+            "carbs": 0.1,
+            "fat": 8.2,
+            "kcal": 74.0,
+            "protein": 0.1
+          },
+          "name": "Beurre",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.6,
+            "fat": 82.0,
+            "kcal": 740.0,
+            "protein": 0.7
+          },
+          "piece_grams": null,
+          "quantity": 10.0,
+          "unit": "g"
+        }
+      ],
+      "name": "Omelette aux pommes (copie)",
+      "per_portion": {
+        "carbs": 9.2,
+        "fat": 17.3,
+        "kcal": 259.0,
+        "protein": 16.4
+      },
+      "portions": 2.0,
+      "steps": [
+        {
+          "items": [
+            {
+              "item_id": "<id45>",
+              "name": "Œuf, cru",
+              "quantity": null,
+              "unit": "piece"
+            },
+            {
+              "item_id": "<id47>",
+              "name": "Œufs de caille",
+              "quantity": null,
+              "unit": "piece"
+            }
+          ],
+          "text": "Battre les œufs"
+        },
+        {
+          "items": [
+            {
+              "item_id": "<id46>",
+              "name": "Pomme, crue",
+              "quantity": 100.0,
+              "unit": "g"
+            },
+            {
+              "item_id": "<id48>",
+              "name": "Beurre",
+              "quantity": null,
+              "unit": "g"
+            }
+          ],
+          "text": "Cuire au beurre avec les pommes"
+        }
+      ],
+      "total": {
+        "carbs": 18.5,
+        "fat": 34.5,
+        "kcal": 518.0,
+        "protein": 32.7
+      }
+    },
+    "name": "duplicate",
+    "status": 201
+  },
+  {
+    "body": {
+      "arm_left": null,
+      "arm_right": null,
+      "body_fat_pct": 22.0,
+      "calf_left": null,
+      "calf_right": null,
+      "chest": null,
+      "day": "D-10",
+      "hips": null,
+      "neck": null,
+      "note": null,
+      "shoulders": null,
+      "thigh_left": null,
+      "thigh_right": null,
+      "waist": 90.5
+    },
+    "name": "log measurements D-10",
+    "status": 200
+  },
+  {
+    "body": {
+      "arm_left": null,
+      "arm_right": null,
+      "body_fat_pct": null,
+      "calf_left": null,
+      "calf_right": null,
+      "chest": null,
+      "day": "D",
+      "hips": 100.0,
+      "neck": null,
+      "note": "le matin",
+      "shoulders": null,
+      "thigh_left": null,
+      "thigh_right": null,
+      "waist": 89.0
+    },
+    "name": "log measurements D-0",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "arm_left": null,
+        "arm_right": null,
+        "body_fat_pct": 22.0,
+        "calf_left": null,
+        "calf_right": null,
+        "chest": null,
+        "day": "D-10",
+        "hips": null,
+        "neck": null,
+        "note": null,
+        "shoulders": null,
+        "thigh_left": null,
+        "thigh_right": null,
+        "waist": 90.5
+      },
+      {
+        "arm_left": null,
+        "arm_right": null,
+        "body_fat_pct": null,
+        "calf_left": null,
+        "calf_right": null,
+        "chest": null,
+        "day": "D",
+        "hips": 100.0,
+        "neck": null,
+        "note": "le matin",
+        "shoulders": null,
+        "thigh_left": null,
+        "thigh_right": null,
+        "waist": 89.0
+      }
+    ],
+    "name": "measurements",
+    "status": 200
+  },
+  {
+    "body": {
+      "adjust_pct": 0,
+      "age": 35,
+      "aim": "maintain",
+      "bmi": 30.0,
+      "bmr": 1893.0,
+      "bmr_cunningham": null,
+      "bmr_mifflin": 1893.0,
+      "body_fat_pct": 27.8,
+      "carbs": 330.0,
+      "fat": 90.0,
+      "floor_applied": false,
+      "kcal": 2650.0,
+      "maintenance": 2650.0,
+      "pace_kg_week": 0.0,
+      "pal": 1.4,
+      "protein": 130.0,
+      "reference_weight_kg": 91.4,
+      "sport_in_goal": false,
+      "sport_kcal": 0.0,
+      "warnings": []
+    },
+    "name": "B estimate",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": false,
+      "carbs": 330.0,
+      "fat": 90.0,
+      "kcal": 2650.0,
+      "protein": 130.0,
+      "sport_in_goal": false,
+      "weight_kg": 95.0
+    },
+    "name": "B apply",
+    "status": 200
+  },
+  {
+    "body": {
+      "day": "D-3",
+      "kg": 80.0,
+      "note": null
+    },
+    "name": "B weight",
+    "status": 200
+  },
+  {
+    "body": {
+      "arm_left": null,
+      "arm_right": null,
+      "body_fat_pct": 26.0,
+      "calf_left": null,
+      "calf_right": null,
+      "chest": null,
+      "day": "D-3",
+      "hips": null,
+      "neck": null,
+      "note": null,
+      "shoulders": null,
+      "thigh_left": null,
+      "thigh_right": null,
+      "waist": null
+    },
+    "name": "B body fat",
+    "status": 200
+  },
+  {
+    "body": {
+      "day": "D",
+      "kg": 80.0,
+      "note": null
+    },
+    "name": "B weight",
+    "status": 200
+  },
+  {
+    "body": {
+      "arm_left": null,
+      "arm_right": null,
+      "body_fat_pct": 24.0,
+      "calf_left": null,
+      "calf_right": null,
+      "chest": null,
+      "day": "D",
+      "hips": null,
+      "neck": null,
+      "note": null,
+      "shoulders": null,
+      "thigh_left": null,
+      "thigh_right": null,
+      "waist": null
+    },
+    "name": "B body fat",
+    "status": 200
+  },
+  {
+    "body": {
+      "body_fat_trend": 25.0,
+      "expected": null,
+      "from": "D-3",
+      "gap": null,
+      "intake": null,
+      "logged_days": 0,
+      "missing": "Encore 11 jours de pesées : il en faut 14 entre la première et la dernière.",
+      "observed": null,
+      "profile_weight_kg": 95.0,
+      "proposal": null,
+      "ready": false,
+      "slope_kg_week": null,
+      "span_days": 3,
+      "sport": 0.0,
+      "to": "D",
+      "trend_kg": 80.0,
+      "update": {
+        "answers": {
+          "adjust_pct": 0,
+          "aim": "maintain",
+          "birth_year": "Y-35",
+          "body": "unknown",
+          "body_fat_pct": 25.0,
+          "conditions": [],
+          "height_cm": 178.0,
+          "logs_sport": true,
+          "pace_kg_week": 0.0,
+          "sex": "male",
+          "sports": [],
+          "walking": "medium",
+          "weight_kg": 80.0,
+          "work": "seated"
+        },
+        "body_fat_pct": {
+          "after": 25.0,
+          "before": null
+        },
+        "estimate": {
+          "adjust_pct": 0,
+          "age": 35,
+          "aim": "maintain",
+          "bmi": 25.2,
+          "bmr": 1781.0,
+          "bmr_cunningham": 1820.0,
+          "bmr_mifflin": 1743.0,
+          "body_fat_pct": 25.0,
+          "carbs": 325.0,
+          "fat": 85.0,
+          "floor_applied": false,
+          "kcal": 2500.0,
+          "maintenance": 2494.0,
+          "pace_kg_week": 0.01,
+          "pal": 1.4,
+          "protein": 110.0,
+          "reference_weight_kg": 80.0,
+          "sport_in_goal": false,
+          "sport_kcal": 0.0,
+          "warnings": []
+        },
+        "kcal_change": -150.0,
+        "weight_kg": {
+          "after": 80.0,
+          "before": 95.0
+        }
+      },
+      "weigh_ins": 2
+    },
+    "name": "B expenditure (update)",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": true,
+      "carbs": 330.0,
+      "fat": 90.0,
+      "kcal": 2650.0,
+      "protein": 130.0,
+      "sport_in_goal": false,
+      "weight_kg": 80.0
+    },
+    "name": "B auto on",
+    "status": 200
+  },
+  {
+    "body": {
+      "activities": [],
+      "base_goals": {
+        "auto_adjust": true,
+        "carbs": 325.0,
+        "fat": 85.0,
+        "kcal": 2500.0,
+        "protein": 110.0,
+        "sport_in_goal": false,
+        "weight_kg": 80.0
+      },
+      "bonus": {
+        "burned": 0.0,
+        "carbs": 0.0,
+        "fat": 0.0,
+        "kcal": 0.0
+      },
+      "day": "D",
+      "goals": {
+        "carbs": 325.0,
+        "fat": 85.0,
+        "kcal": 2500.0,
+        "protein": 110.0
+      },
+      "goals_adjusted": {
+        "at": "<ts>",
+        "body_fat_pct": 25.0,
+        "day": "D",
+        "goals_after": {
+          "carbs": 325.0,
+          "fat": 85.0,
+          "kcal": 2500.0,
+          "protein": 110.0
+        },
+        "goals_before": {
+          "carbs": 330.0,
+          "fat": 90.0,
+          "kcal": 2650.0,
+          "protein": 130.0
+        },
+        "id": "<id49>",
+        "seen_at": null,
+        "undone_on": null,
+        "weight_kg": 80.0
+      },
+      "meals": [],
+      "remaining_kcal": 2500.0,
+      "slots": [],
+      "split_pct": null,
+      "totals": {
+        "carbs": 0.0,
+        "fat": 0.0,
+        "kcal": 0.0,
+        "protein": 0.0
+      }
+    },
+    "name": "B day (adjusted)",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "at": "<ts>",
+        "body_fat_pct": 25.0,
+        "day": "D",
+        "goals_after": {
+          "carbs": 325.0,
+          "fat": 85.0,
+          "kcal": 2500.0,
+          "protein": 110.0
+        },
+        "goals_before": {
+          "carbs": 330.0,
+          "fat": 90.0,
+          "kcal": 2650.0,
+          "protein": 130.0
+        },
+        "id": "<id49>",
+        "seen_at": null,
+        "undone_on": null,
+        "weight_kg": 80.0
+      }
+    ],
+    "name": "B adjustments",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": true,
+      "carbs": 330.0,
+      "fat": 90.0,
+      "kcal": 2650.0,
+      "protein": 130.0,
+      "sport_in_goal": false,
+      "weight_kg": 80.0
+    },
+    "name": "B undo",
+    "status": 200
+  },
+  {
+    "body": {
+      "error": "Cet ajustement est déjà annulé."
+    },
+    "name": "B undo again",
+    "status": 422
+  },
+  {
+    "body": {
+      "at": "<ts>",
+      "body_fat_pct": 25.0,
+      "day": "D",
+      "goals_after": {
+        "carbs": 325.0,
+        "fat": 85.0,
+        "kcal": 2500.0,
+        "protein": 110.0
+      },
+      "goals_before": {
+        "carbs": 330.0,
+        "fat": 90.0,
+        "kcal": 2650.0,
+        "protein": 130.0
+      },
+      "id": "<id49>",
+      "seen_at": "<ts>",
+      "undone_on": "D",
+      "weight_kg": 80.0
+    },
+    "name": "B seen",
+    "status": 200
+  },
+  {
+    "body": {
+      "answers": {
+        "adjust_pct": 0,
+        "aim": "maintain",
+        "birth_year": "Y-35",
+        "body": "unknown",
+        "body_fat_pct": null,
+        "conditions": [],
+        "height_cm": 178.0,
+        "logs_sport": true,
+        "pace_kg_week": 0.0,
+        "sex": "male",
+        "sports": [],
+        "walking": "medium",
+        "weight_kg": 95.0,
+        "work": "seated"
+      },
+      "dismissed": false
+    },
+    "name": "B profile",
+    "status": 200
+  },
+  {
+    "body": {
+      "auto_adjust": false,
+      "carbs": 325.0,
+      "fat": 80.0,
+      "kcal": 2400.0,
+      "protein": 110.0,
+      "sport_in_goal": false,
+      "weight_kg": 77.0
+    },
+    "name": "patch goals",
+    "status": 200
+  },
+  {
+    "body": {
+      "answers": {
+        "adjust_pct": 0,
+        "aim": "maintain",
+        "birth_year": "Y-35",
+        "body": "unknown",
+        "body_fat_pct": null,
+        "conditions": [],
+        "height_cm": 178.0,
+        "logs_sport": true,
+        "pace_kg_week": 0.0,
+        "sex": "male",
+        "sports": [],
+        "walking": "medium",
+        "weight_kg": 77.0,
+        "work": "seated"
+      },
+      "dismissed": false
+    },
+    "name": "save answers",
+    "status": 200
+  },
+  {
+    "body": {
+      "answers": {
+        "adjust_pct": 0,
+        "aim": "maintain",
+        "birth_year": "Y-35",
+        "body": "unknown",
+        "body_fat_pct": null,
+        "conditions": [],
+        "height_cm": 178.0,
+        "logs_sport": true,
+        "pace_kg_week": 0.0,
+        "sex": "male",
+        "sports": [],
+        "walking": "medium",
+        "weight_kg": 77.0,
+        "work": "seated"
+      },
+      "dismissed": true
+    },
+    "name": "dismiss",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "delete weight",
+    "status": 204
+  },
+  {
+    "body": {
+      "auto_adjust": false,
+      "carbs": 325.0,
+      "fat": 80.0,
+      "kcal": 2400.0,
+      "protein": 110.0,
+      "sport_in_goal": false,
+      "weight_kg": 78.9
+    },
+    "name": "goals after delete",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "carbs": 350.0,
+        "created_at": "<ts>",
+        "day": "D",
+        "description": "",
+        "dish_id": null,
+        "fat": 100.0,
+        "id": "<id32>",
+        "kcal": 3000.0,
+        "name": "Repas",
+        "note": null,
+        "portions": null,
+        "protein": 150.0,
+        "slot": "lunch"
+      },
+      {
+        "carbs": 90.0,
+        "created_at": "<ts>",
+        "day": "D",
+        "description": "",
+        "dish_id": "<id34>",
+        "fat": 30.0,
+        "id": "<id35>",
+        "kcal": 900.0,
+        "name": "Chili",
+        "note": null,
+        "portions": 1.5,
+        "protein": 60.0,
+        "slot": "dinner"
+      }
+    ],
+    "name": "meals with dish",
+    "status": 200
+  },
+  {
+    "body": {
+      "carbs": 350.0,
+      "created_at": "<ts>",
+      "day": "D",
+      "description": "",
+      "dish_id": null,
+      "fat": 100.0,
+      "id": "<id32>",
+      "kcal": 2900.0,
+      "name": "Repas",
+      "note": null,
+      "portions": null,
+      "protein": 150.0,
+      "slot": "lunch"
+    },
+    "name": "patch meal",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "delete dish meal",
+    "status": 204
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 60.0,
+      "created_at": "<ts>",
+      "default_slot": "dinner",
+      "description": "",
+      "fat": 20.0,
+      "id": "<id34>",
+      "kcal": 600.0,
+      "kind": "batch",
+      "last_used_at": "<ts>",
+      "name": "Chili",
+      "portions": 6.0,
+      "portions_left": 5.5,
+      "protein": 40.0,
+      "recipe_id": null
+    },
+    "name": "dish stock back",
+    "status": 200
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "day": "D",
+      "id": "<id33>",
+      "kcal": 250.0,
+      "minutes": null,
+      "name": "Vélo",
+      "note": "estimé"
+    },
+    "name": "patch activity",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "delete activity",
+    "status": 204
+  },
+  {
+    "body": {
+      "available": true,
+      "carbs": 60.0,
+      "created_at": "<ts>",
+      "default_slot": null,
+      "description": "",
+      "fat": 20.0,
+      "id": "<id34>",
+      "kcal": 600.0,
+      "kind": "batch",
+      "last_used_at": "<ts>",
+      "name": "Chili sin carne",
+      "portions": 6.0,
+      "portions_left": 5.5,
+      "protein": 40.0,
+      "recipe_id": null
+    },
+    "name": "patch dish",
+    "status": 200
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "Rapide",
+      "id": "<id38>",
+      "items": [
+        {
+          "edited": false,
+          "food": {
+            "id": 1,
+            "name": "Œuf, cru"
+          },
+          "id": "<id39>",
+          "macros": {
+            "carbs": 1.0,
+            "fat": 20.0,
+            "kcal": 280.0,
+            "protein": 25.0
+          },
+          "name": "Œuf, cru",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.25,
+            "fat": 5.0,
+            "kcal": 70.0,
+            "protein": 6.25
+          },
+          "piece_grams": 50.0,
+          "quantity": 4.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": {
+            "id": 2,
+            "name": "Pomme, crue"
+          },
+          "id": "<id40>",
+          "macros": {
+            "carbs": 17.4,
+            "fat": 0.3,
+            "kcal": 80.0,
+            "protein": 0.5
+          },
+          "name": "Pomme, crue",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 11.6,
+            "fat": 0.2,
+            "kcal": 53.0,
+            "protein": 0.3
+          },
+          "piece_grams": null,
+          "quantity": 150.0,
+          "unit": "g"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id41>",
+          "macros": {
+            "carbs": 0.0,
+            "fat": 6.0,
+            "kcal": 84.0,
+            "protein": 7.2
+          },
+          "name": "Œufs de caille",
+          "own_food": {
+            "id": "<id37>",
+            "name": "Œufs de caille"
+          },
+          "per_unit": {
+            "carbs": 0.0,
+            "fat": 1.0,
+            "kcal": 14.0,
+            "protein": 1.2
+          },
+          "piece_grams": null,
+          "quantity": 6.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id42>",
+          "macros": {
+            "carbs": 0.1,
+            "fat": 8.2,
+            "kcal": 74.0,
+            "protein": 0.1
+          },
+          "name": "Beurre",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.6,
+            "fat": 82.0,
+            "kcal": 740.0,
+            "protein": 0.7
+          },
+          "piece_grams": null,
+          "quantity": 10.0,
+          "unit": "g"
+        }
+      ],
+      "name": "Omelette aux pommes",
+      "per_portion": {
+        "carbs": 6.2,
+        "fat": 11.5,
+        "kcal": 173.0,
+        "protein": 10.9
+      },
+      "portions": 3.0,
+      "steps": [
+        {
+          "items": [],
+          "text": "Tout mélanger"
+        }
+      ],
+      "total": {
+        "carbs": 18.5,
+        "fat": 34.5,
+        "kcal": 518.0,
+        "protein": 32.7
+      }
+    },
+    "name": "patch recipe",
+    "status": 200
+  },
+  {
+    "body": {
+      "carbs": 0.0,
+      "created_at": "<ts>",
+      "fat": 1.0,
+      "id": "<id37>",
+      "kcal": 15.0,
+      "name": "Œufs de caille",
+      "protein": 1.2,
+      "unit": "piece"
+    },
+    "name": "patch own food",
+    "status": 200
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "default_slot": "breakfast",
+      "description": "Rapide",
+      "id": "<id38>",
+      "items": [
+        {
+          "edited": false,
+          "food": {
+            "id": 1,
+            "name": "Œuf, cru"
+          },
+          "id": "<id39>",
+          "macros": {
+            "carbs": 1.0,
+            "fat": 20.0,
+            "kcal": 280.0,
+            "protein": 25.0
+          },
+          "name": "Œuf, cru",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.25,
+            "fat": 5.0,
+            "kcal": 70.0,
+            "protein": 6.25
+          },
+          "piece_grams": 50.0,
+          "quantity": 4.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": {
+            "id": 2,
+            "name": "Pomme, crue"
+          },
+          "id": "<id40>",
+          "macros": {
+            "carbs": 17.4,
+            "fat": 0.3,
+            "kcal": 80.0,
+            "protein": 0.5
+          },
+          "name": "Pomme, crue",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 11.6,
+            "fat": 0.2,
+            "kcal": 53.0,
+            "protein": 0.3
+          },
+          "piece_grams": null,
+          "quantity": 150.0,
+          "unit": "g"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id41>",
+          "macros": {
+            "carbs": 0.0,
+            "fat": 6.0,
+            "kcal": 90.0,
+            "protein": 7.2
+          },
+          "name": "Œufs de caille",
+          "own_food": {
+            "id": "<id37>",
+            "name": "Œufs de caille"
+          },
+          "per_unit": {
+            "carbs": 0.0,
+            "fat": 1.0,
+            "kcal": 15.0,
+            "protein": 1.2
+          },
+          "piece_grams": null,
+          "quantity": 6.0,
+          "unit": "piece"
+        },
+        {
+          "edited": false,
+          "food": null,
+          "id": "<id42>",
+          "macros": {
+            "carbs": 0.1,
+            "fat": 8.2,
+            "kcal": 74.0,
+            "protein": 0.1
+          },
+          "name": "Beurre",
+          "own_food": null,
+          "per_unit": {
+            "carbs": 0.6,
+            "fat": 82.0,
+            "kcal": 740.0,
+            "protein": 0.7
+          },
+          "piece_grams": null,
+          "quantity": 10.0,
+          "unit": "g"
+        }
+      ],
+      "name": "Omelette aux pommes",
+      "per_portion": {
+        "carbs": 6.2,
+        "fat": 11.5,
+        "kcal": 175.0,
+        "protein": 10.9
+      },
+      "portions": 3.0,
+      "steps": [
+        {
+          "items": [],
+          "text": "Tout mélanger"
+        }
+      ],
+      "total": {
+        "carbs": 18.5,
+        "fat": 34.5,
+        "kcal": 524.0,
+        "protein": 32.7
+      }
+    },
+    "name": "refresh item",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "delete measurements",
+    "status": 204
+  },
+  {
+    "body": {
+      "signup": true
+    },
+    "name": "config",
+    "status": 200
+  },
+  {
+    "body": {
+      "error": "adresse e-mail ou mot de passe incorrect"
+    },
+    "name": "login refused",
+    "status": 401
+  },
+  {
+    "body": {
+      "email": "a@exemple.fr",
+      "first_name": null,
+      "id": "<id1>",
+      "is_admin": false,
+      "last_name": null,
+      "must_change_password": false
+    },
+    "name": "login",
+    "set_cookie": "pantrium_session=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "logout",
+    "set_cookie": "pantrium_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure",
+    "status": 204
+  },
+  {
+    "body": {
+      "email": "c@exemple.fr",
+      "first_name": "Camille",
+      "id": "<id50>",
+      "is_admin": false,
+      "last_name": null,
+      "must_change_password": false
+    },
+    "name": "signup",
+    "set_cookie": "pantrium_session=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure",
+    "status": 201
+  },
+  {
+    "body": {
+      "email": "a@exemple.fr",
+      "first_name": "Alex",
+      "id": "<id1>",
+      "is_admin": false,
+      "last_name": null,
+      "must_change_password": false
+    },
+    "name": "names",
+    "status": 200
+  },
+  {
+    "body": {
+      "ok": true
+    },
+    "name": "password",
+    "status": 200
+  },
+  {
+    "body": [
+      {
+        "created_at": "<ts>",
+        "id": "<id51>",
+        "last_used_at": "<ts>",
+        "name": "tests"
+      }
+    ],
+    "name": "tokens",
+    "status": 200
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "id": "<id52>",
+      "last_used_at": null,
+      "name": "Claude",
+      "secret": "<secret>"
+    },
+    "name": "create token",
+    "status": 201
+  },
+  {
+    "body": {
+      "created_at": "<ts>",
+      "id": "<id52>",
+      "last_used_at": null,
+      "name": "Agent"
+    },
+    "name": "rename token",
+    "status": 200
+  },
+  {
+    "body": null,
+    "name": "revoke token",
+    "status": 204
+  }
+]

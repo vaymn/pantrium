@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{check_quantity, fmt_quantity, Step, StepInput, StepItem};
 use crate::error::{invalid, Result};
-use crate::own_foods::Unit;
+use crate::foods::Unit;
 
 #[derive(sqlx::FromRow)]
 struct StepRow {

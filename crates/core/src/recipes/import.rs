@@ -10,8 +10,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::error::{invalid, Result};
+use crate::foods::{normalize_name, Unit};
 use crate::model::Slot;
-use crate::own_foods::{normalize_name, Unit};
 use crate::recipes::{self, ItemInput, NewRecipe, Recipe, StepDetail, StepInput, StepItemInput};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

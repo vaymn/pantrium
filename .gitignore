@@ -2,3 +2,4 @@
 node_modules/
 frontend/dist/
 .env
+crates/server/tests/api_snapshot.json.new

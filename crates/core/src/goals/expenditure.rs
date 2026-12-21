@@ -1,15 +1,27 @@
-//! The computations on weigh-ins: 7-day trend, weight slope and the observed expenditure with
-//! its proposal. Pure (no database), so every rule is unit-tested here.
+//! The expenditure revealed by the weigh-ins (#124), compared with the questionnaire's estimate:
+//!
+//! - after at least 14 days between the first and last weigh-in, with meals logged on most days,
+//!   the **observed expenditure** = average intake − weight change × 7 700 kcal/kg, the weight
+//!   change being the least-squares slope of the weigh-ins (less noisy than two end points);
+//! - compared with the questionnaire's estimate (#119), it may **propose** a new personal
+//!   adjustment, one 5 % step at a time (smoothed), never applied without the user's agreement;
+//! - else, the goals recomputed with the trends ([`super::recompute`], #193).
+//!
+//! [`observe`] is pure, so every rule is unit-tested here; [`load`] reads what it needs.
 
 use chrono::NaiveDate;
 use schemars::JsonSchema;
 use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
 
-use super::{Weight, WeightPoint};
+use super::recompute::{goal_update, with_trends, GoalUpdate};
+use crate::error::Result;
 use crate::profile::{self, KCAL_PER_KG};
 use crate::summary::DayTotal;
+use crate::weights::{self, slope, Weight};
+use crate::{goals, measurements, summary};
 
-pub const TREND_DAYS: i64 = 7;
 /// Days between the first and the last weigh-in before an observed expenditure is given.
 pub const MIN_SPAN_DAYS: i64 = 14;
 /// The window looked at for the observed expenditure.
@@ -19,41 +31,6 @@ pub const MIN_WEIGH_INS: usize = 4;
 pub const MIN_LOGGED_SHARE: f64 = 0.7;
 /// Gap (kcal/day) between observed and estimated beyond which an adjustment is proposed.
 pub const PROPOSE_GAP_KCAL: f64 = 100.0;
-/// Smallest kcal change worth proposing goals recomputed from the trends (#193).
-pub const UPDATE_MIN_KCAL: f64 = 50.0;
-
-/// 7-day trend of each weigh-in (`ws` sorted by day).
-pub fn trend(ws: &[Weight]) -> Vec<WeightPoint> {
-    ws.iter()
-        .map(|w| {
-            let recent: Vec<f64> = ws
-                .iter()
-                .filter(|o| o.day <= w.day && (w.day - o.day).num_days() < TREND_DAYS)
-                .map(|o| o.kg)
-                .collect();
-            WeightPoint {
-                day: w.day,
-                kg: w.kg,
-                note: w.note.clone(),
-                trend: (recent.iter().sum::<f64>() / recent.len() as f64 * 10.0).round() / 10.0,
-            }
-        })
-        .collect()
-}
-
-/// Least-squares slope of the weigh-ins, in kg per day (`None` under two distinct days).
-pub fn slope(ws: &[Weight]) -> Option<f64> {
-    let first = ws.first()?.day;
-    let pts: Vec<(f64, f64)> = ws
-        .iter()
-        .map(|w| ((w.day - first).num_days() as f64, w.kg))
-        .collect();
-    let n = pts.len() as f64;
-    let mx = pts.iter().map(|p| p.0).sum::<f64>() / n;
-    let my = pts.iter().map(|p| p.1).sum::<f64>() / n;
-    let sxx: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
-    (sxx > 0.0).then(|| pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / sxx)
-}
 
 /// A new personal adjustment proposed from the observed expenditure, with the goals it gives.
 #[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
@@ -64,28 +41,6 @@ pub struct Proposal {
     pub answers: profile::Answers,
     /// The questionnaire's result for these answers (the goals to save).
     pub estimate: profile::Estimate,
-}
-
-/// A value of the answers before and after the update.
-#[derive(Debug, Clone, Copy, Serialize, JsonSchema, PartialEq)]
-pub struct Delta {
-    pub before: Option<f64>,
-    pub after: f64,
-}
-
-/// Goals recomputed from the saved answers with the latest trends (#193): weight and body fat.
-#[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
-pub struct GoalUpdate {
-    /// The answers to save: the saved ones with the trends.
-    pub answers: profile::Answers,
-    /// The questionnaire's result for these answers (the goals to save).
-    pub estimate: profile::Estimate,
-    /// New kcal goal − current kcal goal.
-    pub kcal_change: f64,
-    /// Weight (kg) of the answers → trend of the weigh-ins, when it changed.
-    pub weight_kg: Option<Delta>,
-    /// Body fat (%) of the answers → trend of the readings, when it changed.
-    pub body_fat_pct: Option<Delta>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
@@ -127,7 +82,7 @@ pub struct Expenditure {
     pub update: Option<GoalUpdate>,
 }
 
-/// What the observed expenditure is computed from, loaded by [`super::expenditure`].
+/// What the observed expenditure is computed from, loaded by [`load`].
 pub struct Observation<'a> {
     /// Weigh-ins of the window, sorted by day.
     pub weigh_ins: &'a [Weight],
@@ -251,62 +206,36 @@ pub fn observe(o: Observation) -> Expenditure {
     e
 }
 
-/// The saved answers with the latest trends: weight, and body fat when readings give one.
-fn with_trends(a: &profile::Answers, trend_kg: Option<f64>, fat: Option<f64>) -> profile::Answers {
-    let mut current = a.clone();
-    if let Some(t) = trend_kg {
-        current.weight_kg = t;
-    }
-    if let Some(f) = fat {
-        current.body_fat_pct = Some(f);
-    }
-    current
-}
-
-/// Goals recomputed with the trends, when a trend changed the answers and the kcal goal moves by
-/// [`UPDATE_MIN_KCAL`] or more. The trends themselves must move the estimate that much: goals set
-/// by hand away from the estimate are not undone because of a 0.1 kg change.
-fn goal_update(
-    a: &profile::Answers,
-    trend_kg: Option<f64>,
-    fat: Option<f64>,
-    goal_kcal: f64,
-    today: NaiveDate,
-) -> Option<GoalUpdate> {
-    let answers = with_trends(a, trend_kg, fat);
-    let moved = |x: f64, y: f64| (x * 10.0).round() != (y * 10.0).round();
-    let weight_kg = moved(answers.weight_kg, a.weight_kg).then_some(Delta {
-        before: Some(a.weight_kg),
-        after: answers.weight_kg,
-    });
-    let body_fat_pct = match (a.body_fat_pct, answers.body_fat_pct) {
-        (before, Some(after)) if before.is_none_or(|b| moved(b, after)) => {
-            Some(Delta { before, after })
-        }
-        _ => None,
+/// Observed vs estimated expenditure over the last 28 days, and a proposal if they differ:
+/// loads what [`observe`] needs.
+pub async fn load(pool: &PgPool, user: Uuid, today: NaiveDate) -> Result<Expenditure> {
+    let start = today - chrono::Duration::days(WINDOW_DAYS - 1);
+    let ws = weights::between(pool, user, start, today).await?;
+    let trend_kg = weights::latest_trend(&mut *pool.acquire().await?, user)
+        .await?
+        .map(|t| t.trend);
+    let answers = profile::get(pool, user).await?.answers;
+    let goals = goals::get(pool, user).await?;
+    let days = match (ws.first(), ws.last()) {
+        (Some(first), Some(last)) => summary::range(pool, user, first.day, last.day).await?,
+        _ => Vec::new(),
     };
-    if weight_kg.is_none() && body_fat_pct.is_none() {
-        return None;
-    }
-    // Answers the questionnaire would now refuse: nothing to propose.
-    let estimate = profile::estimate(&answers, today).ok()?;
-    let saved = profile::estimate(a, today).ok()?;
-    let kcal_change = (estimate.kcal - goal_kcal).round();
-    let by_trends = (estimate.kcal - saved.kcal).round();
-    (kcal_change.abs() >= UPDATE_MIN_KCAL && by_trends.abs() >= UPDATE_MIN_KCAL).then_some(
-        GoalUpdate {
-            answers,
-            estimate,
-            kcal_change,
-            weight_kg,
-            body_fat_pct,
-        },
-    )
+    Ok(observe(Observation {
+        weigh_ins: &ws,
+        days: &days,
+        trend_kg,
+        answers,
+        body_fat_trend: measurements::body_fat_trend(pool, user, today).await?,
+        goal_kcal: goals.kcal,
+        sport_in_goal: goals.sport_in_goal,
+        today,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::goals::recompute::{Delta, UPDATE_MIN_KCAL};
 
     fn d(n: i64) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 1, 1).unwrap() + chrono::Duration::days(n)
@@ -318,32 +247,6 @@ mod tests {
             note: None,
         }
     }
-
-    #[test]
-    fn trend_is_the_mean_of_the_last_seven_days() {
-        let t = trend(&[w(0, 80.0), w(3, 81.0), w(6, 79.0), w(7, 78.0)]);
-        assert_eq!(t[0].trend, 80.0);
-        assert_eq!(t[2].trend, 80.0); // 80, 81, 79
-        assert_eq!(t[3].trend, 79.3); // day 0 is out: 81, 79, 78
-    }
-
-    #[test]
-    fn slope_of_a_steady_loss() {
-        // −0.5 kg per week, with ±0.3 kg of water noise.
-        let ws: Vec<Weight> = (0..21)
-            .map(|n| {
-                w(
-                    n,
-                    80.0 - n as f64 * 0.5 / 7.0 + if n % 2 == 0 { 0.3 } else { -0.3 },
-                )
-            })
-            .collect();
-        let s = slope(&ws).unwrap() * 7.0;
-        assert!((s + 0.5).abs() < 0.05, "{s}");
-        assert_eq!(slope(&[w(0, 80.0)]), None);
-    }
-
-    // ---- observe ----
 
     use crate::profile::{Aim, Answers, Body, Sex, Walking, Work};
 

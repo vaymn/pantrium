@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use pantrium_core::{adjust, clock, goals, profile};
+use pantrium_core::{clock, goals, profile};
 use uuid::Uuid;
 
 use crate::{ApiResult, AppState, AuthUser};
@@ -38,8 +38,8 @@ async fn update_goals(
 async fn list_adjustments(
     State(s): State<AppState>,
     AuthUser(user): AuthUser,
-) -> ApiResult<Vec<adjust::Adjustment>> {
-    Ok(Json(adjust::list(&s.pool, user.id).await?))
+) -> ApiResult<Vec<goals::auto::Adjustment>> {
+    Ok(Json(goals::auto::list(&s.pool, user.id).await?))
 }
 /// Puts back the goals from before the latest adjustment.
 async fn undo_adjustment(
@@ -48,15 +48,15 @@ async fn undo_adjustment(
     Path(id): Path<Uuid>,
 ) -> ApiResult<goals::Goals> {
     Ok(Json(
-        adjust::undo(&s.pool, user.id, id, clock::today(s.tz)).await?,
+        goals::auto::undo(&s.pool, user.id, id, clock::today(s.tz)).await?,
     ))
 }
 async fn seen_adjustment(
     State(s): State<AppState>,
     AuthUser(user): AuthUser,
     Path(id): Path<Uuid>,
-) -> ApiResult<adjust::Adjustment> {
-    Ok(Json(adjust::seen(&s.pool, user.id, id).await?))
+) -> ApiResult<goals::auto::Adjustment> {
+    Ok(Json(goals::auto::seen(&s.pool, user.id, id).await?))
 }
 
 async fn get_profile(

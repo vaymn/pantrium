@@ -1,6 +1,7 @@
 //! Own foods, food search, recipes, importing and cooking them.
 
-use pantrium_core::{foods, import, own_foods, recipes};
+use pantrium_core::foods::{self, own};
+use pantrium_core::recipes::{self, import};
 use rmcp::{
     handler::server::wrapper::Parameters,
     model::CallToolResult,
@@ -8,7 +9,7 @@ use rmcp::{
     service::RequestContext,
     tool, tool_router, ErrorData as McpError, RoleServer,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{reply, IdArg, Pantrium, Update};
@@ -32,14 +33,6 @@ pub struct SearchFoods {
     pub limit: Option<i64>,
 }
 
-#[derive(Serialize)]
-struct FoodSearch {
-    /// The user's own foods matching (use with own_food_id).
-    own: Vec<own_foods::OwnFood>,
-    /// Reference foods (use with food_id).
-    foods: Vec<foods::Food>,
-}
-
 #[tool_router(router = recipe_tools, vis = "pub(crate)")]
 impl Pantrium {
     #[tool(
@@ -49,7 +42,7 @@ impl Pantrium {
         &self,
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
-        reply(own_foods::list(&self.pool, self.uid(&ctx)?).await)
+        reply(own::list(&self.pool, self.uid(&ctx)?).await)
     }
 
     #[tool(
@@ -58,9 +51,9 @@ impl Pantrium {
     async fn create_own_food(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(i): Parameters<own_foods::NewOwnFood>,
+        Parameters(i): Parameters<own::NewOwnFood>,
     ) -> Result<CallToolResult, McpError> {
-        reply(own_foods::create(&self.pool, self.uid(&ctx)?, i).await)
+        reply(own::create(&self.pool, self.uid(&ctx)?, i).await)
     }
 
     #[tool(
@@ -71,16 +64,8 @@ impl Pantrium {
         ctx: RequestContext<RoleServer>,
         Parameters(a): Parameters<SearchFoods>,
     ) -> Result<CallToolResult, McpError> {
-        let user = self.uid(&ctx)?;
         let limit = a.limit.unwrap_or(10);
-        let found = async {
-            Ok::<_, pantrium_core::Error>(FoodSearch {
-                own: own_foods::search(&self.pool, user, &a.query, limit.clamp(1, 50) as usize)
-                    .await?,
-                foods: foods::search(&self.pool, &a.query, limit).await?,
-            })
-        };
-        reply(found.await)
+        reply(foods::search(&self.pool, self.uid(&ctx)?, &a.query, limit).await)
     }
 
     #[tool(
@@ -89,9 +74,9 @@ impl Pantrium {
     async fn update_own_food(
         &self,
         ctx: RequestContext<RoleServer>,
-        Parameters(u): Parameters<Update<own_foods::OwnFoodPatch>>,
+        Parameters(u): Parameters<Update<own::OwnFoodPatch>>,
     ) -> Result<CallToolResult, McpError> {
-        reply(own_foods::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
+        reply(own::update(&self.pool, self.uid(&ctx)?, u.id, u.changes).await)
     }
 
     #[tool(
@@ -103,7 +88,7 @@ impl Pantrium {
         Parameters(a): Parameters<IdArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            own_foods::delete(&self.pool, self.uid(&ctx)?, a.id)
+            own::delete(&self.pool, self.uid(&ctx)?, a.id)
                 .await
                 .map(|_| "deleted"),
         )

@@ -108,7 +108,7 @@ impl Pantrium {
         Parameters(a): Parameters<DayArg>,
     ) -> Result<CallToolResult, McpError> {
         reply(
-            pantrium_core::adjust::day(
+            summary::day(
                 &self.pool,
                 self.uid(&ctx)?,
                 a.day.unwrap_or_else(|| self.today()),
