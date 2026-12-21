@@ -108,7 +108,7 @@ Beyond the artifact: **recipes** (#183): lines that each hold their own copy of 
 
 ## Current state and next steps
 
-Done and released on `main` (latest 0.16.0, deployed): every ticket up to #194, plus the install test and e2e suite. Highlights:
+Done and released on `main` (latest 0.16.1, deployed): every ticket up to #194, plus the install test and e2e suite. Highlights:
 - M1–M7: core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`; ingredients by weight or by piece (#109).
 - M8 "Confort UX": French decimals, tab pills with icons (icons only on phones), toasts, dishes on the day view + Plats tab (#113), History with 4 tiles and one chart + metric picker on phones (#114, #115), Recipes sub-tabs and simple cards (#116), one URL per view with vue-router (#118), onboarding questionnaire proposing goals (#119; method and sources in the issue).
 - #124: weigh-ins, 7-day trend, observed expenditure and a proposed adjustment (History card, MCP tools).
