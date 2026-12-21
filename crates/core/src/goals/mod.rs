@@ -1,10 +1,31 @@
+//! Daily goals: everything that decides them lives here.
+//!
+//! - [`Goals`]: the targets (kcal, protein, carbs, fat), the body weight (it follows the weigh-in
+//!   trend), `sport_in_goal` and `auto_adjust`; [`update`] is the user's own change;
+//! - [`bonus`](activity_bonus): logged activities raise the day's goal (unless sport is in it);
+//! - the questionnaire ([`crate::profile`]) proposes goals, saved by `profile::apply`;
+//! - [`expenditure`]: what the weigh-ins reveal, and the proposal it may make (#124);
+//! - [`recompute`]: the saved answers with the weight and body fat trends (#193);
+//! - [`auto`]: that update applied automatically, when the user turned it on (#194). Triggered by
+//!   the day view and after a weigh-in or a body fat reading.
+//!
+//! `store` holds the only SQL on the `goals` table.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::invalid;
-use crate::error::{Error, Result};
+pub mod auto;
+mod bonus;
+pub mod expenditure;
+pub mod recompute;
+pub(crate) mod store;
+
+pub use bonus::{activity_bonus, adjusted, Bonus, BONUS_CAP_KCAL, BONUS_SHARE};
+
+use crate::db::Lock;
+use crate::error::{invalid, Result};
 use crate::model::{check_max, patch, patch_nullable, Macros};
 
 /// A daily goal: kcal 800–10 000, each macro ≤ 1 000 g. Shared with the questionnaire.
@@ -17,40 +38,6 @@ pub(crate) fn check_goal(field: &str, v: f64) -> Result<f64> {
         Ok(v.round())
     } else {
         check_max(field, v, 1_000.0, "g")
-    }
-}
-
-pub const BONUS_SHARE: f64 = 0.5;
-pub const BONUS_CAP_KCAL: f64 = 400.0;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq)]
-pub struct Bonus {
-    /// Total kcal burned by the day's activities.
-    pub burned: f64,
-    pub kcal: f64,
-    pub carbs: f64,
-    pub fat: f64,
-}
-
-/// Activity bonus: half of the burned kcal, capped, split 80 % carbs / 20 % fat.
-pub fn activity_bonus(burned: f64) -> Bonus {
-    let burned = burned.max(0.0);
-    let kcal = (burned * BONUS_SHARE).round().min(BONUS_CAP_KCAL);
-    Bonus {
-        burned,
-        kcal,
-        carbs: (kcal * 0.8 / 4.0).round(),
-        fat: (kcal * 0.2 / 9.0).round(),
-    }
-}
-
-/// Daily goals adjusted by the day's activity bonus (protein unchanged).
-pub fn adjusted(base: Macros, bonus: Bonus) -> Macros {
-    Macros {
-        kcal: base.kcal + bonus.kcal,
-        protein: base.protein,
-        carbs: base.carbs + bonus.carbs,
-        fat: base.fat + bonus.fat,
     }
 }
 
@@ -126,25 +113,13 @@ pub struct GoalsPatch {
 }
 
 pub async fn get(pool: &PgPool, user: Uuid) -> Result<Goals> {
-    sqlx::query_as(
-        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust FROM goals WHERE user_id = $1",
-    )
-    .bind(user)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(Error::NotFound)
+    store::read(pool, user, Lock::No).await
 }
 
 /// Under the row lock: a weigh-in or the questionnaire saving meanwhile is not overwritten.
 pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
     let mut tx = pool.begin().await?;
-    let cur: Goals = sqlx::query_as(
-        "SELECT kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust FROM goals WHERE user_id = $1 FOR UPDATE",
-    )
-    .bind(user)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::NotFound)?;
+    let cur = store::read(&mut *tx, user, Lock::ForUpdate).await?;
     let pick = |f: &str, v: Option<f64>, d: f64| patch(v, d, |v| check_goal(f, v));
     let g = Goals {
         kcal: pick("kcal", p.kcal, cur.kcal)?,
@@ -155,49 +130,7 @@ pub async fn update(pool: &PgPool, user: Uuid, p: GoalsPatch) -> Result<Goals> {
         sport_in_goal: cur.sport_in_goal,
         auto_adjust: p.auto_adjust.unwrap_or(cur.auto_adjust),
     };
-    sqlx::query("UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6, auto_adjust = $7 WHERE user_id = $1")
-        .bind(user)
-        .bind(g.kcal)
-        .bind(g.protein)
-        .bind(g.carbs)
-        .bind(g.fat)
-        .bind(g.weight_kg)
-        .bind(g.auto_adjust)
-        .execute(&mut *tx)
-        .await?;
+    store::write(&mut *tx, user, &g).await?;
     tx.commit().await?;
     Ok(g)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bonus_is_half_and_capped() {
-        assert_eq!(activity_bonus(300.0).kcal, 150.0);
-        assert_eq!(activity_bonus(2000.0).kcal, 400.0);
-        let b = activity_bonus(400.0);
-        assert_eq!((b.carbs, b.fat), (40.0, 4.0));
-    }
-
-    #[test]
-    fn adjusted_keeps_protein() {
-        let base = Macros {
-            kcal: 2200.0,
-            protein: 140.0,
-            carbs: 240.0,
-            fat: 75.0,
-        };
-        let g = adjusted(base, activity_bonus(400.0));
-        assert_eq!(
-            g,
-            Macros {
-                kcal: 2400.0,
-                protein: 140.0,
-                carbs: 280.0,
-                fat: 79.0
-            }
-        );
-    }
 }

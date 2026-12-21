@@ -22,8 +22,8 @@ async fn same_day_completes_the_entry(pool: PgPool) {
     let m = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "waist": 90.04 })),
+        today,
     )
     .await
     .unwrap();
@@ -33,8 +33,8 @@ async fn same_day_completes_the_entry(pool: PgPool) {
     let m = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "hips": 101.5, "note": "à jeun" })),
+        today,
     )
     .await
     .unwrap();
@@ -44,7 +44,7 @@ async fn same_day_completes_the_entry(pool: PgPool) {
     );
 
     // Waist again: replaces only the waist.
-    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 89 })))
+    let m = measurements::log(&pool, u, input(serde_json::json!({ "waist": 89 })), today)
         .await
         .unwrap();
     assert_eq!(
@@ -56,8 +56,8 @@ async fn same_day_completes_the_entry(pool: PgPool) {
     let m = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "hips": null, "note": "" })),
+        today,
     )
     .await
     .unwrap();
@@ -74,25 +74,25 @@ async fn invalid_entries_are_refused(pool: PgPool) {
     let refused = |r: pantrium_core::Result<measurements::Measurement>| {
         assert!(matches!(r, Err(Error::Validation(_))), "{r:?}")
     };
-    refused(measurements::log(&pool, u, today, input(serde_json::json!({}))).await);
+    refused(measurements::log(&pool, u, input(serde_json::json!({})), today).await);
     refused(
         measurements::log(
             &pool,
             u,
-            today,
             input(serde_json::json!({ "note": "rien" })),
+            today,
         )
         .await,
     );
-    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null }))).await);
-    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 9 }))).await);
-    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 301 }))).await);
+    refused(measurements::log(&pool, u, input(serde_json::json!({ "waist": null })), today).await);
+    refused(measurements::log(&pool, u, input(serde_json::json!({ "waist": 9 })), today).await);
+    refused(measurements::log(&pool, u, input(serde_json::json!({ "waist": 301 })), today).await);
     refused(
         measurements::log(
             &pool,
             u,
-            today,
             input(serde_json::json!({ "day": "2026-03-11", "waist": 90 })),
+            today,
         )
         .await,
     );
@@ -103,10 +103,10 @@ async fn invalid_entries_are_refused(pool: PgPool) {
         .is_empty());
 
     // Clearing the last measurement is refused and keeps the entry as it was.
-    measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+    measurements::log(&pool, u, input(serde_json::json!({ "waist": 90 })), today)
         .await
         .unwrap();
-    refused(measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null }))).await);
+    refused(measurements::log(&pool, u, input(serde_json::json!({ "waist": null })), today).await);
     let kept = measurements::list(&pool, u, today, today).await.unwrap();
     assert_eq!(kept[0].waist, Some(90.0));
 }
@@ -116,7 +116,7 @@ async fn entries_belong_to_their_user(pool: PgPool) {
     let me = users::ensure_user(&pool, "moi").await.unwrap();
     let other = users::ensure_user(&pool, "autre").await.unwrap();
     let today = d(TODAY);
-    measurements::log(&pool, me, today, input(serde_json::json!({ "waist": 90 })))
+    measurements::log(&pool, me, input(serde_json::json!({ "waist": 90 })), today)
         .await
         .unwrap();
 
@@ -132,8 +132,8 @@ async fn entries_belong_to_their_user(pool: PgPool) {
     measurements::log(
         &pool,
         other,
-        today,
         input(serde_json::json!({ "waist": 70 })),
+        today,
     )
     .await
     .unwrap();
@@ -161,8 +161,8 @@ async fn goals_and_weight_are_untouched(pool: PgPool) {
     measurements::log(
         &pool,
         u,
-        d(TODAY),
         input(serde_json::json!({ "waist": 90, "hips": 100 })),
+        d(TODAY),
     )
     .await
     .unwrap();
@@ -181,8 +181,8 @@ async fn list_and_changes(pool: PgPool) {
         measurements::log(
             &pool,
             u,
-            today,
             input(serde_json::json!({ "day": day, "waist": waist })),
+            today,
         )
         .await
         .unwrap();
@@ -201,7 +201,8 @@ async fn list_and_changes(pool: PgPool) {
     ));
 }
 
-/// Body fat (#192): a measurement like the others, in %, 3 to 70, informative only.
+/// Body fat (#192): a measurement like the others, in %, 3 to 70; with `auto_adjust` off it changes
+/// nothing else.
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn body_fat_is_a_measurement(pool: PgPool) {
     let u = users::ensure_user(&pool, "moi").await.unwrap();
@@ -223,13 +224,13 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
     let m = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "body_fat_pct": 21.44 })),
+        today,
     )
     .await
     .unwrap();
     assert_eq!((m.body_fat_pct, m.waist), (Some(21.4), None));
-    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+    let m = measurements::log(&pool, u, input(serde_json::json!({ "waist": 90 })), today)
         .await
         .unwrap();
     assert_eq!((m.body_fat_pct, m.waist), (Some(21.4), Some(90.0)));
@@ -238,8 +239,8 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
         let r = measurements::log(
             &pool,
             u,
-            today,
             input(serde_json::json!({ "body_fat_pct": bad })),
+            today,
         )
         .await;
         assert!(
@@ -251,8 +252,8 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
     let m = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "body_fat_pct": null })),
+        today,
     )
     .await
     .unwrap();
@@ -260,12 +261,12 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
     measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "body_fat_pct": 22 })),
+        today,
     )
     .await
     .unwrap();
-    let m = measurements::log(&pool, u, today, input(serde_json::json!({ "waist": null })))
+    let m = measurements::log(&pool, u, input(serde_json::json!({ "waist": null })), today)
         .await
         .unwrap();
     assert_eq!((m.body_fat_pct, m.waist), (Some(22.0), None));
@@ -273,8 +274,8 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
     let earlier = measurements::log(
         &pool,
         u,
-        today,
         input(serde_json::json!({ "day": "2026-03-01", "body_fat_pct": 23.2 })),
+        today,
     )
     .await
     .unwrap();
@@ -283,7 +284,7 @@ async fn body_fat_is_a_measurement(pool: PgPool) {
         .unwrap();
     assert_eq!(measurements::changes(&all)["body_fat_pct"].change, -1.2);
 
-    // Informative only: neither the goals nor the questionnaire's answers change.
+    // With auto_adjust off (the default): neither the goals nor the questionnaire's answers change.
     assert_eq!(goals::get(&pool, u).await.unwrap(), goals_before);
     assert_eq!(
         pantrium_core::profile::get(&pool, u).await.unwrap().answers,
@@ -302,8 +303,8 @@ async fn body_fat_trend_needs_two_recent_readings(pool: PgPool) {
             measurements::log(
                 &pool,
                 u,
-                d(TODAY),
                 input(serde_json::json!({ "day": day, "body_fat_pct": fat })),
+                d(TODAY),
             )
             .await
             .unwrap();
@@ -312,7 +313,7 @@ async fn body_fat_trend_needs_two_recent_readings(pool: PgPool) {
     // Too old (29 days before), then a single recent one: no trend.
     log("2026-02-09", 30.0).await;
     log("2026-03-01", 22.0).await;
-    measurements::log(&pool, u, today, input(serde_json::json!({ "waist": 90 })))
+    measurements::log(&pool, u, input(serde_json::json!({ "waist": 90 })), today)
         .await
         .unwrap();
     assert_eq!(

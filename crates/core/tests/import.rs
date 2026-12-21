@@ -1,9 +1,10 @@
-use pantrium_core::import::{
+use pantrium_core::foods::own::{self, NewOwnFood};
+use pantrium_core::foods::{ciqual, normalize_name, Unit};
+use pantrium_core::recipes::import::{
     import_recipe, ImportIngredient, ImportRecipe, ImportStep, ImportStepDetail,
     ImportStepIngredient,
 };
-use pantrium_core::own_foods::{self, normalize_name, NewOwnFood, Unit};
-use pantrium_core::{foods, recipes, users, Error};
+use pantrium_core::{recipes, users, Error};
 use sqlx::PgPool;
 
 fn known(name: &str, quantity: f64) -> ImportIngredient {
@@ -78,7 +79,7 @@ fn names_are_normalized() {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn import_copies_sources_and_estimates(pool: PgPool) {
-    foods::load(
+    ciqual::load(
         &pool,
         "# source: Test\n3\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n",
     )
@@ -86,7 +87,7 @@ async fn import_copies_sources_and_estimates(pool: PgPool) {
     .unwrap();
     let u = users::ensure_user(&pool, "moi").await.unwrap();
     let other = users::ensure_user(&pool, "autre").await.unwrap();
-    let lentils = own_foods::create(
+    let lentils = own::create(
         &pool,
         u,
         NewOwnFood {
@@ -100,7 +101,7 @@ async fn import_copies_sources_and_estimates(pool: PgPool) {
     )
     .await
     .unwrap();
-    let theirs = own_foods::create(
+    let theirs = own::create(
         &pool,
         other,
         NewOwnFood {
@@ -151,7 +152,7 @@ async fn import_copies_sources_and_estimates(pool: PgPool) {
         [("Oignon", None), ("Lentilles corail", Some(100.0))]
     );
     // Importing creates no own food.
-    assert_eq!(own_foods::list(&pool, u).await.unwrap().len(), 1);
+    assert_eq!(own::list(&pool, u).await.unwrap().len(), 1);
 
     // A reference food by piece; someone else's own food is refused.
     let mut omelette = dahl(

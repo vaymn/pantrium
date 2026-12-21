@@ -5,7 +5,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use pantrium_core::{foods, own_foods};
+use pantrium_core::foods;
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiResult, AppState, AuthUser};
@@ -26,9 +26,8 @@ struct SearchQuery {
 struct SearchResult {
     /// Attribution to show with the results ("Anses, Table Ciqual 2025"), null without data.
     source: Option<String>,
-    /// The user's own foods matching.
-    own: Vec<own_foods::OwnFood>,
-    foods: Vec<foods::Food>,
+    #[serde(flatten)]
+    found: foods::Found,
 }
 
 async fn search_foods(
@@ -38,9 +37,8 @@ async fn search_foods(
 ) -> ApiResult<SearchResult> {
     let limit = q.limit.unwrap_or(20);
     Ok(Json(SearchResult {
-        source: foods::source(&s.pool).await?,
-        own: own_foods::search(&s.pool, user.id, &q.q, limit.clamp(1, 50) as usize).await?,
-        foods: foods::search(&s.pool, &q.q, limit).await?,
+        source: foods::ciqual::source(&s.pool).await?,
+        found: foods::search(&s.pool, user.id, &q.q, limit).await?,
     }))
 }
 
@@ -49,6 +47,6 @@ async fn get_food(
     State(s): State<AppState>,
     AuthUser(_): AuthUser,
     Path(id): Path<i32>,
-) -> ApiResult<foods::Food> {
-    Ok(Json(foods::get(&s.pool, id).await?))
+) -> ApiResult<foods::ciqual::Food> {
+    Ok(Json(foods::ciqual::get(&s.pool, id).await?))
 }

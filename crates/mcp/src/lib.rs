@@ -111,7 +111,11 @@ impl Pantrium {
 
     /// Every tool, used by `#[tool_handler]`.
     fn tool_router() -> ToolRouter<Self> {
-        Self::journal_tools() + Self::dish_tools() + Self::recipe_tools() + Self::goal_tools()
+        Self::journal_tools()
+            + Self::dish_tools()
+            + Self::recipe_tools()
+            + Self::goal_tools()
+            + Self::body_tools()
     }
 
     /// Today in the user's time zone, the default day of the tools.

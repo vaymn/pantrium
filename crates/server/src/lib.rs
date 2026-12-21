@@ -10,7 +10,7 @@ pub use auth::{AdminUser, AnyUser, AuthUser, SESSION_COOKIE};
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 use pantrium_core::Error;
@@ -118,7 +118,6 @@ type ApiResult<T> = Result<Json<T>, ApiError>;
 /// A `201 Created` response with the new resource.
 type Created<T> = (StatusCode, Json<T>);
 
-/// The whole application: `/api`, `/mcp` (bearer token) and, if given, the built SPA.
 /// Version of this build: `PANTRIUM_VERSION` at compile time (set by `deploy/build-release.sh`
 /// from `git describe`, e.g. `0.9.0` or `0.9.0-3-gabc1234`), else the crate version. No leading `v`.
 pub fn version() -> &'static str {
@@ -126,6 +125,7 @@ pub fn version() -> &'static str {
     v.strip_prefix('v').unwrap_or(v)
 }
 
+/// The whole application: `/api`, `/mcp` (bearer token) and, if given, the built SPA.
 pub fn app(state: AppState, static_dir: Option<&str>) -> Router {
     let mcp = pantrium_mcp::http_service(state.pool.clone(), state.tz, state.allowed_hosts.clone());
     let mut app = Router::new()
@@ -151,21 +151,11 @@ pub fn app(state: AppState, static_dir: Option<&str>) -> Router {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/auth/login", post(auth::login))
-        .route("/auth/logout", post(auth::logout))
-        .route("/auth/me", get(auth::me).patch(auth::update_me))
-        .route("/auth/password", post(auth::change_password))
-        .route("/auth/signup", post(auth::signup))
-        .route("/auth/config", get(auth::config))
-        .route("/tokens", get(auth::list_tokens).post(auth::create_token))
-        .route(
-            "/tokens/{id}",
-            axum::routing::delete(auth::revoke_token).patch(auth::rename_token),
-        )
         .route(
             "/health",
             get(|| async { Json(serde_json::json!({ "ok": true, "version": version() })) }),
         )
+        .merge(routes::auth::routes())
         .merge(routes::admin::routes())
         .merge(routes::meals::routes())
         .merge(routes::activities::routes())

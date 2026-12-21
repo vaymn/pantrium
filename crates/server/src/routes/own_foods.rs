@@ -1,7 +1,7 @@
 //! The user's own foods (a catalogue of foods the reference table lacks).
 
 use axum::{extract::State, routing::get, Json, Router};
-use pantrium_core::own_foods;
+use pantrium_core::foods::own;
 
 use crate::{ApiResult, AppState, AuthUser};
 
@@ -17,13 +17,8 @@ pub(crate) fn routes() -> Router<AppState> {
 async fn list_own_foods(
     State(s): State<AppState>,
     AuthUser(user): AuthUser,
-) -> ApiResult<Vec<own_foods::OwnFood>> {
-    Ok(Json(own_foods::list(&s.pool, user.id).await?))
+) -> ApiResult<Vec<own::OwnFood>> {
+    Ok(Json(own::list(&s.pool, user.id).await?))
 }
 
-super::entity_handlers!(
-    own_foods,
-    own_foods::OwnFood,
-    own_foods::NewOwnFood,
-    own_foods::OwnFoodPatch
-);
+super::entity_handlers!(own, own::OwnFood, own::NewOwnFood, own::OwnFoodPatch);

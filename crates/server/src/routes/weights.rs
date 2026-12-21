@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveDate;
-use pantrium_core::{clock, weights};
+use pantrium_core::{clock, goals, weights};
 
 use crate::{ApiError, ApiResult, AppState, AuthUser};
 
@@ -25,7 +25,7 @@ async fn log_weight(
     Json(w): Json<weights::NewWeight>,
 ) -> ApiResult<weights::Weight> {
     Ok(Json(
-        weights::log(&s.pool, user.id, clock::today(s.tz), w).await?,
+        weights::log(&s.pool, user.id, w, clock::today(s.tz)).await?,
     ))
 }
 async fn list_weights(
@@ -46,8 +46,8 @@ async fn delete_weight(
 async fn expenditure(
     State(s): State<AppState>,
     AuthUser(user): AuthUser,
-) -> ApiResult<weights::Expenditure> {
+) -> ApiResult<goals::expenditure::Expenditure> {
     Ok(Json(
-        weights::expenditure(&s.pool, user.id, clock::today(s.tz)).await?,
+        goals::expenditure::load(&s.pool, user.id, clock::today(s.tz)).await?,
     ))
 }

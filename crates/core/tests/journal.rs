@@ -135,7 +135,9 @@ async fn day_summary_applies_activity_bonus(pool: PgPool) {
     };
     activities::create(&pool, u, act).await.unwrap();
 
-    let s = summary::day(&pool, u, d("2026-11-28")).await.unwrap();
+    let s = summary::day(&pool, u, d("2026-11-28"), d("2026-11-28"))
+        .await
+        .unwrap();
     assert_eq!(s.totals.kcal, 1400.0);
     assert_eq!(s.bonus.kcal, 150.0);
     assert_eq!(s.goals.kcal, 2350.0);
@@ -306,12 +308,12 @@ async fn concurrent_edits_are_not_lost(pool: PgPool) {
             weights::log(
                 &pool,
                 u,
-                d("2026-11-28"),
                 weights::NewWeight {
                     day: None,
                     kg,
                     note: None,
                 },
+                d("2026-11-28")
             ),
         );
         g.unwrap();

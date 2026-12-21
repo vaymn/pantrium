@@ -11,7 +11,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::db::Lock;
 use crate::error::{Error, Result};
+use crate::goals::{store, Goals};
+use crate::model::Macros;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct Profile {
@@ -39,6 +42,16 @@ pub async fn get(pool: &PgPool, user: Uuid) -> Result<Profile> {
     })
 }
 
+/// The saved answers, if any, read with the caller's executor (inside its transaction).
+pub(crate) async fn answers(db: impl sqlx::PgExecutor<'_>, user: Uuid) -> Result<Option<Answers>> {
+    let row: Option<(Option<sqlx::types::Json<Answers>>,)> =
+        sqlx::query_as("SELECT answers FROM profiles WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+    Ok(row.and_then(|(a,)| a.map(|a| a.0)))
+}
+
 pub async fn dismiss(pool: &PgPool, user: Uuid) -> Result<Profile> {
     sqlx::query(
         "INSERT INTO profiles (user_id, dismissed) VALUES ($1, true)
@@ -61,12 +74,11 @@ pub async fn save_answers(
 ) -> Result<Profile> {
     // One transaction: the weight read is the one saved, even if a weigh-in comes in between.
     let mut tx = pool.begin().await?;
-    let weight: Option<f64> =
-        sqlx::query_scalar("SELECT weight_kg FROM goals WHERE user_id = $1 FOR SHARE")
-            .bind(user)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
+    let weight = match store::read(&mut *tx, user, Lock::ForShare).await {
+        Ok(g) => g.weight_kg,
+        Err(Error::NotFound) => None,
+        Err(e) => return Err(e),
+    };
     if let Some(w) = weight {
         answers.weight_kg = w;
     }
@@ -101,12 +113,7 @@ pub struct Apply {
 
 /// Saves the answers and the goals in one transaction (goals, weight and whether sport is in
 /// the goal, which turns the activity bonus off).
-pub async fn apply(
-    pool: &PgPool,
-    user: Uuid,
-    p: Apply,
-    today: NaiveDate,
-) -> Result<crate::goals::Goals> {
+pub async fn apply(pool: &PgPool, user: Uuid, p: Apply, today: NaiveDate) -> Result<Goals> {
     let e = estimate(&p.answers, today)?;
     let amount = crate::goals::check_goal;
     let (kcal, protein, carbs, fat) = (
@@ -116,26 +123,26 @@ pub async fn apply(
         amount("fat", p.fat)?,
     );
     let mut tx = pool.begin().await?;
-    let g = write(
-        &mut tx,
-        user,
-        &p.answers,
-        [kcal, protein, carbs, fat],
-        e.sport_in_goal,
-    )
-    .await?;
+    let targets = Macros {
+        kcal,
+        protein,
+        carbs,
+        fat,
+    };
+    let g = write(&mut tx, user, &p.answers, targets, e.sport_in_goal).await?;
     tx.commit().await?;
     Ok(g)
 }
 
-/// Writes answers and goals (checked by the caller) inside the caller's transaction.
+/// Writes answers and goals (checked by the caller) inside the caller's transaction; the goals'
+/// weight becomes the answers' one.
 pub(crate) async fn write(
     tx: &mut sqlx::PgConnection,
     user: Uuid,
     answers: &Answers,
-    [kcal, protein, carbs, fat]: [f64; 4],
+    targets: Macros,
     sport_in_goal: bool,
-) -> Result<crate::goals::Goals> {
+) -> Result<Goals> {
     sqlx::query(
         "INSERT INTO profiles (user_id, answers, updated_at) VALUES ($1, $2, now())
          ON CONFLICT (user_id) DO UPDATE SET answers = $2, updated_at = now()",
@@ -144,19 +151,6 @@ pub(crate) async fn write(
     .bind(sqlx::types::Json(answers))
     .execute(&mut *tx)
     .await?;
-    let g: crate::goals::Goals = sqlx::query_as(
-        "UPDATE goals SET kcal = $2, protein = $3, carbs = $4, fat = $5, weight_kg = $6, sport_in_goal = $7
-         WHERE user_id = $1 RETURNING kcal, protein, carbs, fat, weight_kg, sport_in_goal, auto_adjust",
-    )
-    .bind(user)
-    .bind(kcal)
-    .bind(protein)
-    .bind(carbs)
-    .bind(fat)
-    .bind(answers.weight_kg)
-    .bind(sport_in_goal)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::NotFound)?;
-    Ok(g)
+    store::set_weight(&mut *tx, user, Some(answers.weight_kg)).await?;
+    store::set_targets(&mut *tx, user, targets, sport_in_goal).await
 }

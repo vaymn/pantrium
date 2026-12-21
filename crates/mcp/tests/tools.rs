@@ -420,7 +420,7 @@ async fn recipe_tools(pool: PgPool) {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn import_recipe_tool(pool: PgPool) {
-    pantrium_core::foods::load(
+    pantrium_core::foods::ciqual::load(
         &pool,
         "# source: Test\n1\tŒuf, cru\toeufs\t140\t12,5\t0,5\t10\n2\tRiz basmati, cuit\tcéréales\t130\t3\t28\t0,3\n",
     )

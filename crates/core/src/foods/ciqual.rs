@@ -8,11 +8,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
-use crate::own_foods::normalize_name;
+use super::normalize_name;
 use crate::Result;
 
 /// The data file embedded at build time.
-pub const DATA: &str = include_str!("../data/ciqual.tsv");
+pub const DATA: &str = include_str!("../../data/ciqual.tsv");
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct Food {

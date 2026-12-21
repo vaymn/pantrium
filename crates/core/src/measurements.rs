@@ -5,7 +5,9 @@
 //!   replaces the old value, `null` clears it;
 //! - an entry always holds at least one measurement (an entry whose last value is cleared is
 //!   refused: delete the day instead);
-//! - informative only: goals, the questionnaire and the observed expenditure never read them.
+//! - circumferences are informative only; body fat readings give the body fat trend
+//!   ([`body_fat_trend`]) that the recomputed goals use ([`crate::goals::recompute`], #193), never
+//!   written into the questionnaire's answers by themselves.
 
 use std::collections::BTreeMap;
 
@@ -186,8 +188,8 @@ const COLUMNS: &str =
 pub async fn log(
     pool: &PgPool,
     user: Uuid,
-    today: NaiveDate,
     m: NewMeasurements,
+    today: NaiveDate,
 ) -> Result<Measurement> {
     let day = m.day.unwrap_or(today);
     if day > today {
@@ -241,7 +243,7 @@ pub async fn log(
     tx.commit().await?;
     // A new body fat trend may move the goals (when automatic adjustments are on).
     if saved.body_fat_pct.is_some() {
-        crate::adjust::after_write(pool, user, today).await;
+        crate::goals::auto::after_write(pool, user, today).await;
     }
     Ok(saved)
 }
