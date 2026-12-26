@@ -77,7 +77,7 @@ const STATE_LABEL: Record<State, string> = {
 }
 const STATE_COLOR: Record<State, string> = {
   empty: 'var(--ui-border-accented)', future: 'transparent', under: 'var(--ui-info)', target: 'var(--ui-success)',
-  over: 'var(--over-mild)', 'far-over': 'var(--ui-error)',
+  over: 'var(--over-mild)', 'far-over': 'var(--over-far)',
 }
 const long = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 function label(c: Cell) {
@@ -159,7 +159,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
         </template>
       </div>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-        <span v-for="s in (['under', 'target', 'over', 'far-over'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
+        <span v-for="s in (['under', 'target'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
         <!-- Macro bars are only drawn in the cells on wider screens. -->
         <span class="cal-legend-macros hidden sm:inline"><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
       </div>

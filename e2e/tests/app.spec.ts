@@ -392,6 +392,21 @@ test('calendar: a moderate excess and a large one have their own colour', async 
     colours.push(await cell.locator('.cal-dot').evaluate((el) => getComputedStyle(el).backgroundColor))
   }
   expect(new Set(colours).size).toBe(4)
+  // Orange for the moderate excess, red for the large one, not the other way round.
+  const tokens = await page.evaluate(() =>
+    ['--color-orange-400', '--color-red-500'].map((name) => {
+      const probe = document.createElement('span')
+      probe.style.background = `var(${name})`
+      document.body.append(probe)
+      const colour = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return colour
+    }),
+  )
+  expect(colours.slice(2)).toEqual(tokens)
+  // The legend leaves the excess out.
+  await expect(page.getByText('dans la cible')).toBeVisible()
+  await expect(page.getByText(/au-dessus/)).toHaveCount(0)
   expect(colours).not.toContain('rgba(0, 0, 0, 0)')
   await page.screenshot({ path: info.outputPath('calendar-states.png'), fullPage: true })
 })
