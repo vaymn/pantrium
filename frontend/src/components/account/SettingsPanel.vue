@@ -3,7 +3,8 @@
 // the API tokens (create, rename, revoke). First, the automatic deletion of the dishes out of stock (#204).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { api, type ApiToken } from '../../api'
+import { api, errorMessage, type ApiToken } from '../../api'
+import { useLatestLoad } from '../../composables/load'
 import { changed, revision } from '../../composables/revision'
 import { copyText } from '../../copy'
 
@@ -41,34 +42,26 @@ async function refresh() {
 // Off by default, saved as soon as switched. null = not loaded yet.
 const cleanup = ref<boolean | null>(null)
 const switching = ref(false)
-const cleanupError = ref('')
-async function loadCleanup() {
-  try {
-    cleanup.value = (await api.dishCleanup()).enabled
-    cleanupError.value = ''
-  } catch (e) {
-    cleanupError.value = e instanceof Error ? e.message : 'Échec.'
-  }
-}
+const switchError = ref('')
+const { error: cleanupError } = useLatestLoad(api.dishCleanup, (c) => {
+  // An answer asked for before the click must not flip the switch back; `changed()` loads again.
+  if (!switching.value) cleanup.value = c.enabled
+})
 async function setCleanup(on: boolean) {
   switching.value = true
-  cleanupError.value = ''
+  switchError.value = ''
   try {
     cleanup.value = (await api.setDishCleanup(on)).enabled
     changed()
   } catch (e) {
-    cleanupError.value = e instanceof Error ? e.message : "Échec de l'enregistrement."
+    switchError.value = errorMessage(e, "Échec de l'enregistrement.")
   } finally {
     switching.value = false
   }
 }
 
-function load() {
-  refresh()
-  loadCleanup()
-}
-onMounted(load)
-watch(revision, load)
+onMounted(refresh)
+watch(revision, refresh)
 
 async function create() {
   error.value = ''
@@ -129,7 +122,7 @@ async function revoke(t: ApiToken) {
           description="Un plat préparé resté à 0 portion pendant 48 h est supprimé. Remettre une portion annule la suppression. Les repas déjà notés sont conservés."
           @update:model-value="setCleanup"
         />
-        <UAlert v-if="cleanupError" color="error" variant="soft" :title="cleanupError" icon="i-iconoir-warning-circle" />
+        <UAlert v-if="switchError || cleanupError" color="error" variant="soft" :title="switchError || cleanupError" icon="i-iconoir-warning-circle" />
       </div>
     </UCard>
 

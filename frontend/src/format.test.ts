@@ -5,8 +5,8 @@ describe('deletedIn', () => {
   const from = Date.parse('2026-12-26T12:00:00Z')
   it.each([
     [48, 'supprimé dans 2\u00a0jours'],
-    [36.5, 'supprimé dans 2\u00a0jours'],
-    [30, 'supprimé dans 1\u00a0jour'],
+    [47.1, 'supprimé dans 2\u00a0jours'],
+    [36.5, 'supprimé dans 37\u00a0h'],
     [23, 'supprimé dans 23\u00a0h'],
     [0.2, 'supprimé dans 1\u00a0h'],
     [-0.5, "supprimé d'ici une heure"],

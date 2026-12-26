@@ -49,7 +49,7 @@ export function deletedIn(at: string, from = Date.now()): string {
   const hours = Math.ceil((new Date(at).getTime() - from) / 3_600_000)
   // Due: the server deletes it at its next hourly run.
   if (hours <= 0) return "supprimé d'ici une heure"
-  if (hours < 24) return `supprimé dans ${hours}\u00a0h`
-  const days = Math.round(hours / 24)
-  return `supprimé dans ${days}\u00a0jour${days > 1 ? 's' : ''}`
+  // In hours below two days: rounded to the day, a deadline could be half a day off.
+  if (hours < 48) return `supprimé dans ${hours}\u00a0h`
+  return `supprimé dans ${Math.floor(hours / 24)}\u00a0jours`
 }

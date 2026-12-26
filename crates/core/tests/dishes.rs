@@ -458,9 +458,20 @@ async fn the_delay_starts_when_the_cleanup_is_switched_on(pool: PgPool) {
 
     dishes::set_cleanup(&pool, u, ON).await.unwrap();
     assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+    let due = || async {
+        dishes::get(&pool, u, d.id)
+            .await
+            .unwrap()
+            .deletes_at
+            .unwrap()
+    };
+    let left = due().await - chrono::Utc::now();
+    assert!((47 * 60 + 58..=48 * 60).contains(&left.num_minutes()));
     wait_hours(&pool, 47).await;
     // On again while it is on: the delay keeps running.
+    let before = due().await;
     dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    assert_eq!(due().await, before);
     assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
     let off = dishes::Cleanup { enabled: false };
     assert!(!dishes::set_cleanup(&pool, u, off).await.unwrap().enabled);
@@ -489,8 +500,9 @@ async fn a_dish_restocked_during_the_cleanup_is_kept(pool: PgPool) {
         async move { dishes::delete_emptied(&pool).await.unwrap() }
     });
     // Until it is really waiting on the lock.
+    let mut waiting = false;
     for _ in 0..200 {
-        let waiting: bool = sqlx::query_scalar(
+        waiting = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock')",
         )
@@ -502,7 +514,7 @@ async fn a_dish_restocked_during_the_cleanup_is_kept(pool: PgPool) {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert!(!job.is_finished());
+    assert!(waiting && !job.is_finished());
     tx.commit().await.unwrap();
     assert_eq!(job.await.unwrap(), 0);
     assert!(dishes::get(&pool, u, d.id).await.is_ok());

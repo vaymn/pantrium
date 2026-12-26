@@ -641,6 +641,8 @@ test('dishes: three on the day view, managed in the Plats tab', async ({ page },
 
 test('dishes: automatic deletion of the empty ones, switched on in the settings', async ({ page }, info) => {
   await login(page)
+  // The account is shared: off to start with, even after a failed attempt left it on.
+  expect((await page.request.put('/api/dishes/cleanup', { data: { enabled: false } })).ok()).toBeTruthy()
   const name = `Curry ${uid()}`
   const r = await page.request.post('/api/dishes', {
     data: { kind: 'batch', name, portions: 1, macros_for: 'portion', kcal: 400, protein: 20, carbs: 40, fat: 15 },
