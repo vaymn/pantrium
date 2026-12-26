@@ -12,7 +12,11 @@ const USAGE: &str = "usage:
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                // Its start-up chatter is at `info`; its errors still show.
+                .add_directive("tokio_cron_scheduler=warn".parse()?),
+        )
         // stdout is reserved for command output (e.g. the token printed by create-token).
         .with_writer(std::io::stderr)
         .init();
@@ -109,9 +113,12 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
         signup_limiter: Default::default(),
     };
 
+    let jobs_pool = state.pool.clone();
     let app = app(state, Some(&static_dir)).layer(tower_http::trace::TraceLayer::new_for_http());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on {bind}");
+    // Once the port is ours: a second server started by mistake stops before running any job.
+    pantrium_server::jobs::start(jobs_pool).await?;
     // The peer address feeds the login throttling (auth::client_ip).
     axum::serve(
         listener,
