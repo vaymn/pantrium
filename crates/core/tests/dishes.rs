@@ -339,3 +339,183 @@ async fn portions_and_per_portion_macros_are_bounded(pool: PgPool) {
         Err(pantrium_core::Error::Validation(_))
     ));
 }
+
+/// Moves the dish's and the setting's dates back, as if `hours` had passed.
+async fn wait_hours(pool: &PgPool, hours: i32) {
+    for q in [
+        "UPDATE dishes SET emptied_at = emptied_at - make_interval(hours => $1)",
+        "UPDATE users SET dishes_cleanup_since = dishes_cleanup_since - make_interval(hours => $1)",
+    ] {
+        sqlx::query(q).bind(hours).execute(pool).await.unwrap();
+    }
+}
+
+const ON: dishes::Cleanup = dishes::Cleanup { enabled: true };
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn emptied_batches_are_deleted_after_48_hours(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let other = users::ensure_user(&pool, "autre").await.unwrap();
+    assert!(!dishes::cleanup(&pool, u).await.unwrap().enabled);
+    assert!(dishes::set_cleanup(&pool, u, ON).await.unwrap().enabled);
+    let empty = dishes::create(&pool, u, soup(1.0)).await.unwrap();
+    let left = dishes::create(&pool, u, soup(2.0)).await.unwrap();
+    let recurring = NewDish {
+        kind: DishKind::Recurring,
+        portions: None,
+        macros_for: MacrosFor::Portion,
+        ..soup(1.0)
+    };
+    let recurring = dishes::create(&pool, u, recurring).await.unwrap();
+    // The other user has not switched it on.
+    let theirs = dishes::create(&pool, other, soup(1.0)).await.unwrap();
+    let eaten = dishes::eat(&pool, u, eat(empty.id, 1.0)).await.unwrap();
+    for d in [&left, &recurring] {
+        let e = dishes::eat(&pool, u, eat(d.id, 1.0)).await.unwrap();
+        assert_eq!(e.dish.deletes_at, None);
+    }
+    let e = dishes::eat(&pool, other, eat(theirs.id, 1.0))
+        .await
+        .unwrap();
+    assert_eq!(e.dish.deletes_at, None);
+    let due = eaten.dish.deletes_at.unwrap() - chrono::Utc::now();
+    assert!((47 * 60 + 58..=48 * 60).contains(&due.num_minutes()));
+
+    wait_hours(&pool, 47).await;
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+    wait_hours(&pool, 1).await;
+    // Two runs at once: deleted, and counted, once.
+    let (a, b) = tokio::join!(dishes::delete_emptied(&pool), dishes::delete_emptied(&pool));
+    assert_eq!(a.unwrap() + b.unwrap(), 1);
+    assert!(matches!(
+        dishes::get(&pool, u, empty.id).await,
+        Err(Error::NotFound)
+    ));
+    assert_eq!(dishes::list(&pool, u).await.unwrap().len(), 2);
+    assert_eq!(dishes::list(&pool, other).await.unwrap().len(), 1);
+
+    // The meal stays, with its values; deleting it later has no stock to give back to.
+    let meals = meals::list_day(&pool, u, day()).await.unwrap();
+    let meal = meals.iter().find(|m| m.id == eaten.meal.id).unwrap();
+    assert_eq!((meal.kcal, meal.dish_id), (1200.0, None));
+    meals::delete(&pool, u, meal.id).await.unwrap();
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn any_restock_cancels_the_deletion(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    let patch = |json: &str| serde_json::from_str(json).unwrap();
+    for restock in ["stock", "update", "meal"] {
+        let d = dishes::create(&pool, u, soup(1.0)).await.unwrap();
+        let meal = dishes::eat(&pool, u, eat(d.id, 1.0)).await.unwrap().meal;
+        wait_hours(&pool, 40).await;
+        // Writes that leave it empty do not restart the delay.
+        let before = dishes::get(&pool, u, d.id).await.unwrap().deletes_at;
+        assert!(before.is_some());
+        let r = dishes::update(&pool, u, d.id, patch(r#"{"name": "Soupe 2"}"#))
+            .await
+            .unwrap();
+        assert_eq!(r.deletes_at, before);
+        let r = dishes::adjust_stock(&pool, u, d.id, -1.0).await.unwrap();
+        assert_eq!(r.deletes_at, before);
+
+        match restock {
+            "stock" => drop(dishes::adjust_stock(&pool, u, d.id, 0.5).await.unwrap()),
+            "update" => drop(
+                dishes::update(&pool, u, d.id, patch(r#"{"portions_left": 1}"#))
+                    .await
+                    .unwrap(),
+            ),
+            _ => meals::delete(&pool, u, meal.id).await.unwrap(),
+        }
+        let r = dishes::get(&pool, u, d.id).await.unwrap();
+        assert_eq!(r.deletes_at, None, "{restock}");
+        wait_hours(&pool, 100).await;
+        assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0, "{restock}");
+
+        // Empty again: 48 hours from now, whichever write empties it.
+        let r = if restock == "stock" {
+            dishes::adjust_stock(&pool, u, d.id, -1.0).await.unwrap()
+        } else {
+            dishes::update(&pool, u, d.id, patch(r#"{"portions_left": 0}"#))
+                .await
+                .unwrap()
+        };
+        let due = r.deletes_at.unwrap() - chrono::Utc::now();
+        assert!(due.num_minutes() >= 47 * 60 + 58, "{restock}");
+        dishes::delete(&pool, u, d.id).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn the_delay_starts_when_the_cleanup_is_switched_on(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    let d = dishes::create(&pool, u, soup(1.0)).await.unwrap();
+    dishes::eat(&pool, u, eat(d.id, 1.0)).await.unwrap();
+    wait_hours(&pool, 1000).await;
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+
+    dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+    let due = || async {
+        dishes::get(&pool, u, d.id)
+            .await
+            .unwrap()
+            .deletes_at
+            .unwrap()
+    };
+    let left = due().await - chrono::Utc::now();
+    assert!((47 * 60 + 58..=48 * 60).contains(&left.num_minutes()));
+    wait_hours(&pool, 47).await;
+    // On again while it is on: the delay keeps running.
+    let before = due().await;
+    dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    assert_eq!(due().await, before);
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+    let off = dishes::Cleanup { enabled: false };
+    assert!(!dishes::set_cleanup(&pool, u, off).await.unwrap().enabled);
+    wait_hours(&pool, 1000).await;
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 0);
+    dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    wait_hours(&pool, 48).await;
+    assert_eq!(dishes::delete_emptied(&pool).await.unwrap(), 1);
+}
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn a_dish_restocked_during_the_cleanup_is_kept(pool: PgPool) {
+    let u = users::ensure_user(&pool, "moi").await.unwrap();
+    dishes::set_cleanup(&pool, u, ON).await.unwrap();
+    let d = dishes::create(&pool, u, soup(1.0)).await.unwrap();
+    dishes::eat(&pool, u, eat(d.id, 1.0)).await.unwrap();
+    wait_hours(&pool, 49).await;
+    // A restock not committed yet: the cleanup waits for the row, then sees the new stock.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE dishes SET portions_left = 1, emptied_at = NULL")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let job = tokio::spawn({
+        let pool = pool.clone();
+        async move { dishes::delete_emptied(&pool).await.unwrap() }
+    });
+    // Until it is really waiting on the lock.
+    let mut waiting = false;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(waiting && !job.is_finished());
+    tx.commit().await.unwrap();
+    assert_eq!(job.await.unwrap(), 0);
+    assert!(dishes::get(&pool, u, d.id).await.is_ok());
+}
