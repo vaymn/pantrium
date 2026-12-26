@@ -5,6 +5,7 @@
 //! servers on one database) are harmless. To add a job: one more [`schedule`] call in [`start`].
 
 use std::future::Future;
+use std::sync::Arc;
 
 use pantrium_core::{auth, Error};
 use sqlx::PgPool;
@@ -14,16 +15,16 @@ use tokio_cron_scheduler::{Job, JobScheduler, JobSchedulerError};
 /// library freezes the UTC offset when the job is created: it would drift at the next DST change.
 const HOURLY: &str = "0 0 * * * *";
 
-/// Runs every job once, then on its schedule until the process ends.
-pub async fn start(pool: PgPool) -> Result<JobScheduler, JobSchedulerError> {
+/// Runs every job once, then on its schedule until the process ends: the scheduler's own tasks
+/// keep it alive, there is no handle to hold.
+pub async fn start(pool: PgPool) -> Result<(), JobSchedulerError> {
     let scheduler = JobScheduler::new().await?;
     schedule(&scheduler, "purge expired sessions", HOURLY, move || {
         let pool = pool.clone();
         async move { auth::purge_sessions(&pool).await }
     })
     .await?;
-    scheduler.start().await?;
-    Ok(scheduler)
+    scheduler.start().await
 }
 
 /// Runs `job` now, in the background, then at every `cron` time. Every run is its own Tokio task:
@@ -38,13 +39,17 @@ where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<u64, Error>> + Send + 'static,
 {
-    let first = run(name, job());
+    // `job` is called inside the spawned future, not before: a panic in its synchronous part would
+    // otherwise stop the server at startup, or poison the library's lock and end the schedule.
+    let job = Arc::new(job);
+    let once = move || {
+        let job = job.clone();
+        async move { run(name, job()).await }
+    };
+    tokio::spawn(once());
     scheduler
-        .add(Job::new_async(cron, move |_, _| {
-            Box::pin(run(name, job()))
-        })?)
+        .add(Job::new_async(cron, move |_, _| Box::pin(once()))?)
         .await?;
-    tokio::spawn(first);
     Ok(())
 }
 
@@ -60,7 +65,6 @@ async fn run(name: &'static str, job: impl Future<Output = Result<u64, Error>>) 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::Arc;
     use std::time::Duration;
 
     use super::*;
@@ -80,8 +84,8 @@ mod tests {
     #[tokio::test]
     async fn a_failing_job_stops_neither_the_others_nor_its_next_runs() {
         let scheduler = JobScheduler::new().await.unwrap();
-        let counters: [Arc<AtomicU32>; 3] = Default::default();
-        let [failing, panicking, working] = counters.clone();
+        let counters: [Arc<AtomicU32>; 4] = Default::default();
+        let [failing, panicking, panicking_early, working] = counters.clone();
         schedule(&scheduler, "failing", EVERY_SECOND, move || {
             failing.fetch_add(1, Ordering::SeqCst);
             async { Err(Error::NotFound) }
@@ -97,6 +101,18 @@ mod tests {
         })
         .await
         .unwrap();
+        // Before returning its future.
+        schedule(
+            &scheduler,
+            "panicking early",
+            EVERY_SECOND,
+            move || -> std::future::Ready<Result<u64, Error>> {
+                panicking_early.fetch_add(1, Ordering::SeqCst);
+                panic!("on purpose")
+            },
+        )
+        .await
+        .unwrap();
         schedule(&scheduler, "working", EVERY_SECOND, move || {
             working.fetch_add(1, Ordering::SeqCst);
             async { Ok(1) }
@@ -109,6 +125,36 @@ mod tests {
             counters.iter().all(|n| n.load(Ordering::SeqCst) >= 3)
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_failure_is_logged_with_the_job_name() {
+        #[derive(Clone, Default)]
+        struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        // This thread only: `run` is awaited here, on the test's single-threaded runtime.
+        let guard = tracing::subscriber::set_default(subscriber);
+        run("purge", async { Err(Error::NotFound) }).await;
+        drop(guard);
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            text.contains("ERROR") && text.contains("job \"purge\" failed"),
+            "{text}"
+        );
     }
 
     #[tokio::test]
@@ -133,7 +179,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let _scheduler = start(pool.clone()).await.unwrap();
+        start(pool.clone()).await.unwrap();
         eventually("the expired session is gone", || async {
             let left: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
                 .fetch_one(&pool)
