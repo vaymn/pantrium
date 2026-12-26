@@ -2,6 +2,7 @@
 //! `pantrium-core`. Every data route takes an [`AuthUser`], so nothing is reachable anonymously.
 
 mod auth;
+pub mod jobs;
 pub mod limit;
 mod routes;
 

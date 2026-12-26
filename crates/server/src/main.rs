@@ -109,9 +109,12 @@ async fn serve(pool: sqlx::PgPool) -> anyhow::Result<()> {
         signup_limiter: Default::default(),
     };
 
+    let jobs_pool = state.pool.clone();
     let app = app(state, Some(&static_dir)).layer(tower_http::trace::TraceLayer::new_for_http());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on {bind}");
+    // Once the port is ours: a second server started by mistake stops before running any job.
+    let _jobs = pantrium_server::jobs::start(jobs_pool).await?;
     // The peer address feeds the login throttling (auth::client_ip).
     axum::serve(
         listener,
