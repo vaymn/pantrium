@@ -371,6 +371,31 @@ test('calendar: month grid, day summary, open a day', async ({ page }, info) => 
   await expect(page.locator('.meal', { hasText: name })).toBeVisible()
 })
 
+test('calendar: a moderate excess and a large one have their own colour', async ({ page }, info) => {
+  await login(page)
+  // Fixed totals for a past month: one day per state, for a goal of 2000 kcal.
+  const kcal = [1500, 2000, 2400, 2700]
+  await page.route(/\/api\/days\?from=2026-10-01/, (route) =>
+    route.fulfill({
+      json: kcal.map((k, i) => ({
+        day: `2026-10-0${i + 1}`, kcal: k, protein: 100, carbs: 200, fat: 70, burned: 0, activity_count: 0,
+        goal_kcal: 2000, goal_protein: 140, goal_carbs: 240, goal_fat: 75,
+      })),
+    }),
+  )
+  await page.goto('/calendrier/2026-10')
+  const states = ['sous l’objectif', 'dans la cible', 'au-dessus, jusqu’à 25 %', 'au-dessus de plus de 25 %']
+  const colours: string[] = []
+  for (const [i, state] of states.entries()) {
+    const cell = page.locator('.cal-cell').nth(i)
+    await expect(cell).toHaveAttribute('aria-label', new RegExp(`, ${state};`))
+    colours.push(await cell.locator('.cal-dot').evaluate((el) => getComputedStyle(el).backgroundColor))
+  }
+  expect(new Set(colours).size).toBe(4)
+  expect(colours).not.toContain('rgba(0, 0, 0, 0)')
+  await page.screenshot({ path: info.outputPath('calendar-states.png'), fullPage: true })
+})
+
 test('recipe steps: add, reorder, read back after reload', async ({ page }, info) => {
   await login(page)
   const id = uid()
