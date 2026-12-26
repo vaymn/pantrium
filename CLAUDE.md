@@ -110,12 +110,13 @@ Beyond the artifact: **recipes** (#183): lines that each hold their own copy of 
 
 ## Current state and next steps
 
-Done and released on `main` (latest 0.16.1, deployed): every ticket up to #194, plus the install test and e2e suite. Highlights:
+Done and released on `main` (latest 0.17.0, deployed): every ticket up to #204, plus the install test and e2e suite. Highlights:
 - M1–M7: core/API/MCP, dishes, auth + remote MCP + deploy scripts + CI, forms + history, recipes, calendar view, prefilled "Manger"; ordered recipe steps with ingredients per step, read-only recipe card with adjustable portions, duplicate, full-screen cooking mode, MCP `import_recipe`; ingredients by weight or by piece (#109).
 - M8 "Confort UX": French decimals, tab pills with icons (icons only on phones), toasts, dishes on the day view + Plats tab (#113), History with 4 tiles and one chart + metric picker on phones (#114, #115), Recipes sub-tabs and simple cards (#116), one URL per view with vue-router (#118), onboarding questionnaire proposing goals (#119; method and sources in the issue).
 - #124: weigh-ins, 7-day trend, observed expenditure and a proposed adjustment (History card, MCP tools).
 - Accounts and admin (#139–#144), Ciqual and own foods (#183), body measurements with body fat (#186, #192), goals recomputed from the trends (#193) and applied automatically on request (#194).
 - #199: backend layout cleaned up (goals in one module, `foods/`, API snapshot test), no behaviour change.
+- Calendar: orange for a moderate excess of the goal (up to +25 %), red beyond (#202); hourly scheduled jobs in the server (#203); opt-in deletion of the empty dishes after 48 h (#204).
 
 **Next:** no open ticket; ask the user.
 Rejected for now: per-step durations, cooking history, tags/search, suggestions.
