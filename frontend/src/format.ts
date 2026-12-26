@@ -43,3 +43,13 @@ export function fmtQty(q: number, unit: Unit): string {
 export const unitLabel = (unit: Unit | undefined) => (unit === 'piece' ? 'pièce(s)' : 'g')
 /** What an ingredient's macros are given for. */
 export const perLabel = (unit: Unit) => (unit === 'piece' ? 'pièce' : '100 g')
+
+/** When an out-of-stock dish will be deleted ("supprimé dans 2 jours", "supprimé dans 5 h"). */
+export function deletedIn(at: string, from = Date.now()): string {
+  const hours = Math.ceil((new Date(at).getTime() - from) / 3_600_000)
+  // Due: the server deletes it at its next hourly run.
+  if (hours <= 0) return "supprimé d'ici une heure"
+  if (hours < 24) return `supprimé dans ${hours}\u00a0h`
+  const days = Math.round(hours / 24)
+  return `supprimé dans ${days}\u00a0jour${days > 1 ? 's' : ''}`
+}

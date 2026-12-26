@@ -185,6 +185,8 @@ export interface Dish extends Macros {
   last_used_at: string | null
   available: boolean
   recipe_id: string | null
+  /** Out of stock, with the automatic cleanup on: when it will be deleted unless restocked. */
+  deletes_at: string | null
 }
 
 export interface NewDish extends Macros {
@@ -413,6 +415,8 @@ export const api = {
   createDish: (d: NewDish) => req<Dish>('POST', '/dishes', d),
   updateDish: (id: string, p: DishPatch) => req<Dish>('PATCH', `/dishes/${id}`, p),
   deleteDish: (id: string) => req<void>('DELETE', `/dishes/${id}`),
+  dishCleanup: () => req<{ enabled: boolean }>('GET', '/dishes/cleanup'),
+  setDishCleanup: (enabled: boolean) => req<{ enabled: boolean }>('PUT', '/dishes/cleanup', { enabled }),
   adjustStock: (id: string, delta: number) => req<Dish>('POST', `/dishes/${id}/stock`, { delta }),
   eatDish: (id: string, b: { day: string; slot?: Slot; portions?: number }) =>
     req<{ meal: Meal; dish: Dish }>('POST', `/dishes/${id}/eat`, b),

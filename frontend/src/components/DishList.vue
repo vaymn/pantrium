@@ -5,7 +5,7 @@
 // - Plats tab (`manage` true): every dish, stock adjustable, create / edit.
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type Dish } from '../api'
-import { fmt, fmt1, fmtPortions } from '../format'
+import { deletedIn, fmt, fmt1, fmtPortions } from '../format'
 
 const props = defineProps<{ dishes: Dish[]; manage?: boolean }>()
 // `eat` opens the add-meal form with the dish preselected (the user checks the slot, then saves).
@@ -104,6 +104,7 @@ watch(maxHeight, () => nextTick(onScroll))
         <button type="button" class="info" @click="emit('open', d)">
           <b class="text-highlighted">{{ d.name }}</b>
           <span class="text-sm text-muted num">{{ fmt(d.kcal) }} kcal · P {{ fmt1(d.protein) }} · G {{ fmt1(d.carbs) }} · L {{ fmt1(d.fat) }} / portion</span>
+          <span v-if="manage && d.deletes_at" class="text-sm text-muted" data-testid="deleted-in">{{ deletedIn(d.deletes_at) }}</span>
         </button>
         <div class="flex items-center justify-between gap-2">
           <template v-if="d.kind === 'batch'">

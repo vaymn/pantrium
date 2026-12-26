@@ -196,7 +196,7 @@ async fn update_schema_and_unknown_fields(pool: PgPool) {
 
 #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
 async fn dish_tools(pool: PgPool) {
-    let c = connect(pool).await;
+    let c = connect(pool.clone()).await;
     let (err, d) = call(
         &c,
         "create_dish",
@@ -216,6 +216,20 @@ async fn dish_tools(pool: PgPool) {
     assert_eq!(e["meal"]["kcal"], 300.0);
     let (_, list) = call(&c, "list_dishes", json!({})).await;
     assert_eq!(list[0]["name"], "Soupe");
+    assert!(list[0]["deletes_at"].is_null());
+    // Out of stock with the automatic cleanup on: the agent can tell when it goes.
+    sqlx::query("UPDATE users SET dishes_cleanup_since = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    call(
+        &c,
+        "adjust_dish_stock",
+        json!({ "id": d["id"], "delta": -3 }),
+    )
+    .await;
+    let (_, list) = call(&c, "list_dishes", json!({})).await;
+    assert!(list[0]["deletes_at"].is_string(), "{list}");
     let (err, _) = call(
         &c,
         "eat_dish",
