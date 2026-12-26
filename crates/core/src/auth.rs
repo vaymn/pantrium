@@ -216,14 +216,20 @@ async fn new_session(conn: &mut sqlx::PgConnection, user: User) -> Result<Sessio
         .bind(expires_at)
         .execute(&mut *conn)
         .await?;
-    sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
-        .execute(&mut *conn)
-        .await?;
     Ok(Session {
         token,
         user,
         expires_at,
     })
+}
+
+/// Deletes the expired sessions of every user and returns how many (scheduled job). Only
+/// housekeeping: [`session_user`] refuses an expired session whether it is still stored or not.
+pub async fn purge_sessions(pool: &PgPool) -> Result<u64> {
+    Ok(sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
+        .execute(pool)
+        .await?
+        .rows_affected())
 }
 
 /// A new account, as typed on the signup page.

@@ -345,3 +345,39 @@ async fn signup_creates_an_isolated_account_and_logs_in(pool: PgPool) {
     long.first_name = Some("a".repeat(81));
     assert!(matches!(long.validate(), Err(Error::Validation(_))));
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn expired_sessions_are_refused_then_purged(pool: PgPool) {
+    auth::set_password(&pool, "moi@exemple.fr", "un mot de passe")
+        .await
+        .unwrap();
+    let login = || async {
+        auth::login(&pool, "moi@exemple.fr", "un mot de passe")
+            .await
+            .unwrap()
+            .unwrap()
+            .token
+    };
+    let old = login().await;
+    sqlx::query("UPDATE sessions SET expires_at = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let valid = login().await;
+    let count = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+
+    // Still stored (logging in does not purge), but refused.
+    assert_eq!(count().await, 2);
+    assert!(auth::session_user(&pool, &old).await.unwrap().is_none());
+
+    // Two purges at once: the row is deleted, and counted, once.
+    let (a, b) = tokio::join!(auth::purge_sessions(&pool), auth::purge_sessions(&pool));
+    assert_eq!(a.unwrap() + b.unwrap(), 1);
+    assert_eq!(count().await, 1);
+    assert!(auth::session_user(&pool, &valid).await.unwrap().is_some());
+}
