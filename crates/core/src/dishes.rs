@@ -1,7 +1,9 @@
 //! Dishes: meal prep batches (portions counted down) and recurring dishes (no counter).
 //! Macros are stored per portion, unrounded: rounding happens on display and when a meal is logged,
 //! so a batch entered as totals adds back up to those totals.
-//! Every write that touches `portions_left` runs in a transaction with the dish row locked.
+//! Every write that touches `portions_left` runs in a transaction with the dish row locked, and
+//! keeps `emptied_at` with it ([`emptied_at`]): batches left empty are deleted after
+//! 48 hours for the users who asked for it ([`Cleanup`]), by a scheduled job.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
@@ -10,7 +12,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::db::{delete_owned, fetch_owned, Lock};
-use crate::error::{invalid, Result};
+use crate::error::{invalid, Error, Result};
 use crate::meals::{self, Meal, NewMeal};
 use crate::model::{
     check_amount, check_max, check_meal_macro, check_name, patch, patch_name, patch_text, Macros,
@@ -49,6 +51,15 @@ pub struct Dish {
     pub available: bool,
     /// Recipe it was cooked from, if any.
     pub recipe_id: Option<Uuid>,
+    /// Out of stock, with the automatic cleanup on: when it will be deleted unless restocked.
+    pub deletes_at: Option<DateTime<Utc>>,
+}
+
+/// Automatic deletion of the batches out of stock (off by default).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cleanup {
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -150,8 +161,38 @@ pub struct Eaten {
     pub dish: Dish,
 }
 
-const COLS: &str = "id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, \
-                    created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available, recipe_id";
+/// How long a batch stays at 0 portions before the cleanup deletes it (a PostgreSQL interval).
+macro_rules! cleanup_delay {
+    () => {
+        "interval '48 hours'"
+    };
+}
+
+/// When the dish is due for deletion: the delay counts from the day it ran out or, if later, from
+/// when the setting was switched on. `NULL` if either is missing (`GREATEST` ignores nulls).
+macro_rules! deletes_at {
+    () => {
+        concat!(
+            "(SELECT GREATEST(dishes.emptied_at, u.dishes_cleanup_since) + ",
+            cleanup_delay!(),
+            " FROM users u WHERE u.id = dishes.user_id
+              AND dishes.emptied_at IS NOT NULL AND u.dishes_cleanup_since IS NOT NULL)"
+        )
+    };
+}
+
+const COLS: &str = concat!(
+    "id, kind, name, description, default_slot, portions, portions_left, kcal, protein, carbs, fat, \
+     created_at, last_used_at, (kind = 'recurring' OR portions_left > 0) AS available, recipe_id, ",
+    deletes_at!(),
+    " AS deletes_at"
+);
+
+/// SQL value of `emptied_at` in an `UPDATE dishes` that sets the stock to `left` (an expression):
+/// the date it ran out, kept while it stays at 0, cleared by any portion put back.
+pub(crate) fn emptied_at(left: &str) -> String {
+    format!("CASE WHEN {left} = 0 THEN COALESCE(emptied_at, now()) END")
+}
 
 fn check_portions(field: &str, v: f64) -> Result<f64> {
     let v = check_max(field, v, 1000.0, "portions")?;
@@ -253,7 +294,9 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: DishPatch) -> Result
     let amount = |f: &str, v: Option<f64>, d: f64| patch(v, d, |v| check_meal_macro(f, v));
     let q = format!(
         "UPDATE dishes SET name = $3, description = $4, default_slot = $5, portions = $6, portions_left = $7,
-         kcal = $8, protein = $9, carbs = $10, fat = $11 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
+         kcal = $8, protein = $9, carbs = $10, fat = $11, emptied_at = {}
+         WHERE user_id = $1 AND id = $2 RETURNING {COLS}",
+        emptied_at("$7")
     );
     let dish = sqlx::query_as(&q)
         .bind(user)
@@ -285,7 +328,8 @@ pub async fn adjust_stock(pool: &PgPool, user: Uuid, id: Uuid, delta: f64) -> Re
         return invalid("a recurring dish has no portions");
     };
     let q = format!(
-        "UPDATE dishes SET portions_left = $3 WHERE user_id = $1 AND id = $2 RETURNING {COLS}"
+        "UPDATE dishes SET portions_left = $3, emptied_at = {} WHERE user_id = $1 AND id = $2 RETURNING {COLS}",
+        emptied_at("$3")
     );
     let dish = sqlx::query_as(&q)
         .bind(user)
@@ -300,6 +344,50 @@ pub async fn adjust_stock(pool: &PgPool, user: Uuid, id: Uuid, delta: f64) -> Re
 /// Deletes a dish. Meals already taken from it are kept (unlinked).
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
     delete_owned(pool, "dishes", user, id).await
+}
+
+/// The user's setting for the automatic cleanup.
+pub async fn cleanup(pool: &PgPool, user: Uuid) -> Result<Cleanup> {
+    let enabled =
+        sqlx::query_scalar("SELECT dishes_cleanup_since IS NOT NULL FROM users WHERE id = $1")
+            .bind(user)
+            .fetch_optional(pool)
+            .await?
+            .ok_or(Error::NotFound)?;
+    Ok(Cleanup { enabled })
+}
+
+/// Switching it on starts the delay for the dishes already out of stock; on again while it is on
+/// changes nothing.
+pub async fn set_cleanup(pool: &PgPool, user: Uuid, c: Cleanup) -> Result<Cleanup> {
+    let enabled = sqlx::query_scalar(
+        "UPDATE users SET dishes_cleanup_since = CASE WHEN $2 THEN COALESCE(dishes_cleanup_since, now()) END
+         WHERE id = $1 RETURNING dishes_cleanup_since IS NOT NULL",
+    )
+    .bind(user)
+    .bind(c.enabled)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::NotFound)?;
+    Ok(Cleanup { enabled })
+}
+
+/// Deletes the batches due for it, for every user, and returns how many (scheduled job). One
+/// statement: a dish restocked meanwhile has its conditions checked again on the new row.
+/// Meals taken from them are kept, as with [`delete`].
+pub async fn delete_emptied(pool: &PgPool) -> Result<u64> {
+    Ok(sqlx::query(concat!(
+        "DELETE FROM dishes USING users u
+         WHERE u.id = dishes.user_id AND kind = 'batch' AND portions_left = 0
+           AND emptied_at + ",
+        cleanup_delay!(),
+        " <= now() AND u.dishes_cleanup_since + ",
+        cleanup_delay!(),
+        " <= now()"
+    ))
+    .execute(pool)
+    .await?
+    .rows_affected())
 }
 
 /// Logs `portions` of a dish as a meal and, for a batch, takes them out of the stock.
@@ -344,7 +432,11 @@ pub async fn eat(pool: &PgPool, user: Uuid, e: EatDish) -> Result<Eaten> {
         Some((dish.id, qty)),
     )
     .await?;
-    let q = format!("UPDATE dishes SET portions_left = $3, last_used_at = now() WHERE user_id = $1 AND id = $2 RETURNING {COLS}");
+    let q = format!(
+        "UPDATE dishes SET portions_left = $3, emptied_at = {}, last_used_at = now()
+         WHERE user_id = $1 AND id = $2 RETURNING {COLS}",
+        emptied_at("$3")
+    );
     let dish = sqlx::query_as(&q)
         .bind(user)
         .bind(dish.id)

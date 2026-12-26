@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // Settings (#141): how to connect an agent through MCP, with ready-to-copy configurations, and
-// the API tokens (create, rename, revoke).
+// the API tokens (create, rename, revoke). First, the automatic deletion of the dishes out of stock (#204).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { api, type ApiToken } from '../../api'
-import { revision } from '../../composables/revision'
+import { api, errorMessage, type ApiToken } from '../../api'
+import { useLatestLoad } from '../../composables/load'
+import { changed, revision } from '../../composables/revision'
 import { copyText } from '../../copy'
 
 const toast = useToast()
@@ -38,6 +39,27 @@ async function refresh() {
     error.value = e instanceof Error ? e.message : 'Échec.'
   }
 }
+// Off by default, saved as soon as switched. null = not loaded yet.
+const cleanup = ref<boolean | null>(null)
+const switching = ref(false)
+const switchError = ref('')
+const { error: cleanupError } = useLatestLoad(api.dishCleanup, (c) => {
+  // An answer asked for before the click must not flip the switch back; `changed()` loads again.
+  if (!switching.value) cleanup.value = c.enabled
+})
+async function setCleanup(on: boolean) {
+  switching.value = true
+  switchError.value = ''
+  try {
+    cleanup.value = (await api.setDishCleanup(on)).enabled
+    changed()
+  } catch (e) {
+    switchError.value = errorMessage(e, "Échec de l'enregistrement.")
+  } finally {
+    switching.value = false
+  }
+}
+
 onMounted(refresh)
 watch(revision, refresh)
 
@@ -89,6 +111,21 @@ async function revoke(t: ApiToken) {
 
 <template>
   <div class="flex flex-col gap-4">
+    <UCard>
+      <template #header><h2 class="font-bold text-highlighted">Plats</h2></template>
+      <div class="flex flex-col gap-3">
+        <USwitch
+          :model-value="cleanup ?? false"
+          :loading="switching"
+          :disabled="cleanup === null"
+          label="Supprimer automatiquement les plats épuisés"
+          description="Un plat préparé resté à 0 portion pendant 48 h est supprimé. Remettre une portion annule la suppression. Les repas déjà notés sont conservés."
+          @update:model-value="setCleanup"
+        />
+        <UAlert v-if="switchError || cleanupError" color="error" variant="soft" :title="switchError || cleanupError" icon="i-iconoir-warning-circle" />
+      </div>
+    </UCard>
+
     <UCard>
       <template #header><h2 class="font-bold text-highlighted">Connexion MCP</h2></template>
       <div class="flex flex-col gap-4">

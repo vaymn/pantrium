@@ -175,6 +175,16 @@ pub async fn update(pool: &PgPool, user: Uuid, id: Uuid, p: MealPatch) -> Result
 /// (capped at the dish's total), in the same transaction.
 pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
     let mut tx = pool.begin().await?;
+    // The dish first, then the meal: the order `dishes::eat` and a dish deletion take them in
+    // (the other way round could deadlock with the scheduled cleanup).
+    sqlx::query(
+        "SELECT 1 FROM dishes WHERE user_id = $1
+           AND id = (SELECT dish_id FROM meals WHERE user_id = $1 AND id = $2) FOR UPDATE",
+    )
+    .bind(user)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     let row: Option<(Option<Uuid>, Option<f64>)> = sqlx::query_as(
         "DELETE FROM meals WHERE user_id = $1 AND id = $2 RETURNING dish_id, portions",
     )
@@ -184,10 +194,12 @@ pub async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<()> {
     .await?;
     let (dish_id, portions) = row.ok_or(Error::NotFound)?;
     if let (Some(dish_id), Some(portions)) = (dish_id, portions) {
-        sqlx::query(
-            "UPDATE dishes SET portions_left = LEAST(portions, portions_left + $3)
+        const LEFT: &str = "LEAST(portions, portions_left + $3)";
+        sqlx::query(&format!(
+            "UPDATE dishes SET portions_left = {LEFT}, emptied_at = {}
              WHERE user_id = $1 AND id = $2 AND kind = 'batch'",
-        )
+            crate::dishes::emptied_at(LEFT)
+        ))
         .bind(user)
         .bind(dish_id)
         .bind(portions)

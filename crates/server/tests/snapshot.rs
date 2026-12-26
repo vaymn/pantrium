@@ -273,6 +273,8 @@ async fn api_snapshot(pool: PgPool) {
     r.call(&a, "create recurring", "POST", "/dishes", Some(rec))
         .await;
     r.call(&a, "dishes", "GET", "/dishes", None).await;
+    r.call(&a, "dishes cleanup", "GET", "/dishes/cleanup", None)
+        .await;
     r.call(&a, "day", "GET", &format!("/days/{}", day(0)), None)
         .await;
     r.call(&a, "422", "POST", "/meals", Some(json!({ "day": day(0), "slot": "lunch", "name": " ", "kcal": 1, "protein": 0, "carbs": 0, "fat": 0 })))

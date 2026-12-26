@@ -58,3 +58,29 @@ async fn dish_flow(pool: PgPool) {
         StatusCode::NO_CONTENT
     );
 }
+
+#[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
+async fn cleanup_setting_and_due_date(pool: PgPool) {
+    let app = app(pool).await;
+    let (st, c) = call(&app, "GET", "/dishes/cleanup", None).await;
+    assert_eq!((st, c), (StatusCode::OK, json!({ "enabled": false })));
+    let dish = json!({ "kind": "batch", "name": "Chili", "portions": 1, "default_slot": "dinner",
+                       "kcal": 600, "protein": 40, "carbs": 60, "fat": 20 });
+    let (_, d) = call(&app, "POST", "/dishes", Some(dish)).await;
+    let id = d["id"].as_str().unwrap().to_string();
+    let stock = format!("/dishes/{id}/stock");
+    let (_, d) = call(&app, "POST", &stock, Some(json!({ "delta": -1 }))).await;
+    assert_eq!(d["portions_left"], 0.0);
+    assert!(d["deletes_at"].is_null());
+
+    let on = Some(json!({ "enabled": true }));
+    let (st, c) = call(&app, "PUT", "/dishes/cleanup", on).await;
+    assert_eq!((st, c), (StatusCode::OK, json!({ "enabled": true })));
+    let (_, list) = call(&app, "GET", "/dishes", None).await;
+    assert!(list[0]["deletes_at"].is_string());
+    let (_, d) = call(&app, "POST", &stock, Some(json!({ "delta": 1 }))).await;
+    assert!(d["deletes_at"].is_null());
+
+    let (st, _) = call(&app, "PUT", "/dishes/cleanup", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+}

@@ -415,6 +415,7 @@
       "carbs": 60.0,
       "created_at": "<ts>",
       "default_slot": "dinner",
+      "deletes_at": null,
       "description": "",
       "fat": 20.0,
       "id": "<id34>",
@@ -437,6 +438,7 @@
         "carbs": 60.0,
         "created_at": "<ts>",
         "default_slot": "dinner",
+        "deletes_at": null,
         "description": "",
         "fat": 20.0,
         "id": "<id34>",
@@ -474,6 +476,7 @@
       "carbs": 60.0,
       "created_at": "<ts>",
       "default_slot": "dinner",
+      "deletes_at": null,
       "description": "",
       "fat": 20.0,
       "id": "<id34>",
@@ -495,6 +498,7 @@
       "carbs": 15.0,
       "created_at": "<ts>",
       "default_slot": "snack",
+      "deletes_at": null,
       "description": "",
       "fat": 3.0,
       "id": "<id36>",
@@ -517,6 +521,7 @@
         "carbs": 15.0,
         "created_at": "<ts>",
         "default_slot": "snack",
+        "deletes_at": null,
         "description": "",
         "fat": 3.0,
         "id": "<id36>",
@@ -534,6 +539,7 @@
         "carbs": 60.0,
         "created_at": "<ts>",
         "default_slot": "dinner",
+        "deletes_at": null,
         "description": "",
         "fat": 20.0,
         "id": "<id34>",
@@ -548,6 +554,13 @@
       }
     ],
     "name": "dishes",
+    "status": 200
+  },
+  {
+    "body": {
+      "enabled": false
+    },
+    "name": "dishes cleanup",
     "status": 200
   },
   {
@@ -1211,6 +1224,7 @@
       "carbs": 9.23,
       "created_at": "<ts>",
       "default_slot": "breakfast",
+      "deletes_at": null,
       "description": "8 pièces Œuf, cru, 300 g Pomme, crue, 12 pièces Œufs de caille, 20 g Beurre",
       "fat": 17.25,
       "id": "<id43>",
@@ -1943,6 +1957,7 @@
       "carbs": 60.0,
       "created_at": "<ts>",
       "default_slot": "dinner",
+      "deletes_at": null,
       "description": "",
       "fat": 20.0,
       "id": "<id34>",
@@ -1982,6 +1997,7 @@
       "carbs": 60.0,
       "created_at": "<ts>",
       "default_slot": null,
+      "deletes_at": null,
       "description": "",
       "fat": 20.0,
       "id": "<id34>",

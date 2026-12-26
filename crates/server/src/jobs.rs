@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use pantrium_core::{auth, Error};
+use pantrium_core::{auth, dishes, Error};
 use sqlx::PgPool;
 use tokio_cron_scheduler::{Job, JobScheduler, JobSchedulerError};
 
@@ -19,9 +19,15 @@ const HOURLY: &str = "0 0 * * * *";
 /// keep it alive, there is no handle to hold.
 pub async fn start(pool: PgPool) -> Result<(), JobSchedulerError> {
     let scheduler = JobScheduler::new().await?;
+    let db = pool.clone();
     schedule(&scheduler, "purge expired sessions", HOURLY, move || {
-        let pool = pool.clone();
+        let pool = db.clone();
         async move { auth::purge_sessions(&pool).await }
+    })
+    .await?;
+    schedule(&scheduler, "delete emptied dishes", HOURLY, move || {
+        let pool = pool.clone();
+        async move { dishes::delete_emptied(&pool).await }
     })
     .await?;
     scheduler.start().await
@@ -168,7 +174,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "pantrium_core::MIGRATOR")]
-    async fn expired_sessions_are_purged_at_startup(pool: PgPool) {
+    async fn every_job_runs_at_startup(pool: PgPool) {
         let user = auth::set_password(&pool, "moi@exemple.fr", "un mot de passe")
             .await
             .unwrap();
@@ -179,14 +185,27 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(
+            "UPDATE users SET dishes_cleanup_since = now() - interval '3 days';
+             INSERT INTO dishes (user_id, kind, name, portions, portions_left, kcal, protein, carbs, fat, emptied_at)
+             SELECT id, 'batch', 'Soupe', 4, 0, 100, 1, 1, 1, now() - interval '3 days' FROM users",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         start(pool.clone()).await.unwrap();
-        eventually("the expired session is gone", || async {
-            let left: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        eventually(
+            "the expired session and the emptied dish are gone",
+            || async {
+                let left: i64 = sqlx::query_scalar(
+                    "SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM dishes)",
+                )
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-            left == 0
-        })
+                left == 0
+            },
+        )
         .await;
     }
 }

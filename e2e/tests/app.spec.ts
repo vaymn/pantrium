@@ -639,6 +639,49 @@ test('dishes: three on the day view, managed in the Plats tab', async ({ page },
   await expect(page.locator('.area-week .dishrow', { hasText: `Plat 1 ${id}` })).toContainText('3/4')
 })
 
+test('dishes: automatic deletion of the empty ones, switched on in the settings', async ({ page }, info) => {
+  await login(page)
+  // The account is shared: off to start with, even after a failed attempt left it on.
+  expect((await page.request.put('/api/dishes/cleanup', { data: { enabled: false } })).ok()).toBeTruthy()
+  const name = `Curry ${uid()}`
+  const r = await page.request.post('/api/dishes', {
+    data: { kind: 'batch', name, portions: 1, macros_for: 'portion', kcal: 400, protein: 20, carbs: 40, fat: 15 },
+  })
+  expect(r.ok()).toBeTruthy()
+
+  // Off by default: an empty dish says nothing.
+  await page.goto('/plats')
+  const row = page.locator('.dishrow', { hasText: name })
+  const due = row.getByTestId('deleted-in')
+  await row.getByRole('button', { name: `Une portion de moins pour ${name}` }).click()
+  await expect(row).toContainText('0/1')
+  await expect(due).toHaveCount(0)
+
+  await page.goto('/compte/parametres')
+  const cleanup = page.getByRole('switch', { name: 'Supprimer automatiquement les plats épuisés' })
+  await expect(cleanup).toBeEnabled()
+  await expect(cleanup).not.toBeChecked()
+  await cleanup.click()
+  await expect(cleanup).toBeChecked()
+  await page.reload()
+  await expect(cleanup).toBeChecked()
+  await page.screenshot({ path: info.outputPath('settings-cleanup.png'), fullPage: true })
+
+  await page.goto('/plats')
+  await expect(due).toHaveText(/^supprimé dans 2\sjours$/)
+  await page.screenshot({ path: info.outputPath('dishes-deleted-in.png'), fullPage: true })
+  // A portion put back cancels it.
+  await row.getByRole('button', { name: `Une portion de plus pour ${name}` }).click()
+  await expect(row).toContainText('1/1')
+  await expect(due).toHaveCount(0)
+
+  // Off again for the other tests.
+  await page.goto('/compte/parametres')
+  await expect(cleanup).toBeChecked()
+  await cleanup.click()
+  await expect(cleanup).not.toBeChecked()
+})
+
 test('urls: every view can be opened directly, back and forward follow', async ({ page }, info) => {
   await login(page)
   const vue = page.getByRole('group', { name: 'Vue' })

@@ -24,7 +24,7 @@ pub struct AdjustStock {
 #[tool_router(router = dish_tools, vis = "pub(crate)")]
 impl Pantrium {
     #[tool(
-        description = "List prepared dishes: batches with portions left and recurring dishes, available first. Macros are per portion."
+        description = "List prepared dishes: batches with portions left and recurring dishes, available first. Macros are per portion. `deletes_at`: an empty batch will be deleted then unless restocked (the user's setting, changed in the app only); null otherwise."
     )]
     async fn list_dishes(
         &self,
