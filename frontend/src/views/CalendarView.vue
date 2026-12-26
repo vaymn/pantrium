@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useLatestLoad } from '../composables/load'
 import { now } from '../composables/today'
 import { api, type DayTotal } from '../api'
+import { intakeState, type Intake } from '../calendar'
 import { fmt, fmt1, iso, parse } from '../format'
 
 // Opens that day in the day view (`/jour` for today, which follows midnight).
@@ -43,14 +44,13 @@ watch(month, () => (selected.value = null))
 // Selection only exists on phones.
 watch(wide, () => (selected.value = null))
 
-type State = 'empty' | 'future' | 'under' | 'target' | 'over'
+type State = 'empty' | 'future' | Intake
 interface Cell { day: string; date: number; total: DayTotal | null; state: State }
 
 function stateOf(t: DayTotal | undefined, day: string): State {
   if (day > now.value) return 'future'
   if (!t || t.kcal <= 0 || t.goal_kcal <= 0) return 'empty'
-  const ratio = t.kcal / t.goal_kcal
-  return ratio < 0.95 ? 'under' : ratio > 1.05 ? 'over' : 'target'
+  return intakeState(t.kcal, t.goal_kcal)
 }
 
 // Weeks of 7 cells; null cells pad the first and last week.
@@ -72,10 +72,12 @@ const weeks = computed(() => {
 })
 
 const STATE_LABEL: Record<State, string> = {
-  empty: 'rien de noté', future: 'à venir', under: 'sous l’objectif', target: 'dans la cible', over: 'au-dessus de l’objectif',
+  empty: 'rien de noté', future: 'à venir', under: 'sous l’objectif', target: 'dans la cible',
+  over: 'au-dessus, jusqu’à 25 %', 'far-over': 'au-dessus de plus de 25 %',
 }
 const STATE_COLOR: Record<State, string> = {
-  empty: 'var(--ui-border-accented)', future: 'transparent', under: 'var(--ui-info)', target: 'var(--ui-success)', over: 'var(--ui-error)',
+  empty: 'var(--ui-border-accented)', future: 'transparent', under: 'var(--ui-info)', target: 'var(--ui-success)',
+  over: 'var(--over-mild)', 'far-over': 'var(--over-far)',
 }
 const long = (d: string) => parse(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 function label(c: Cell) {
@@ -157,7 +159,7 @@ const WEEKDAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
         </template>
       </div>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-        <span v-for="s in (['under', 'target', 'over'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
+        <span v-for="s in (['under', 'target'] as const)" :key="s"><i class="cal-dot" :style="{ background: STATE_COLOR[s] }" />{{ STATE_LABEL[s] }}</span>
         <!-- Macro bars are only drawn in the cells on wider screens. -->
         <span class="cal-legend-macros hidden sm:inline"><span class="macro-dot" style="background: var(--prot)" />P <span class="macro-dot ml-2" style="background: var(--carb)" />G <span class="macro-dot ml-2" style="background: var(--fat)" />L</span>
       </div>

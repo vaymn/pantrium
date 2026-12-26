@@ -47,6 +47,8 @@
 :root {
   --accent: var(--ui-primary);
   --over: var(--ui-error);
+  --over-mild: var(--color-orange-400); /* Nuxt UI's warning is yellow */
+  --over-far: var(--color-red-500); /* not --ui-error: its dark shade is too close to the orange */
   --ink: var(--ui-text-highlighted);
   --muted: var(--ui-text-muted);
   --line: var(--ui-border);
